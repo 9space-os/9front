@@ -42,7 +42,8 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 0066 on them there (2026-11-23); the 58 not archived on `2f3a62877`
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
-`git am --3way`).
+`git am --3way`); 0076 to 0079 on them there (2026-11-28, commits on
+`upstream`).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -188,6 +189,10 @@ change is then front's.
 | 0073 | syspipe: c is volatile (the clone leaked or a walked chan closed twice) | bug fix |
 | 0074 | kernel: more locals changed after waserror and read after the jump back are volatile (sdmmc retried for ever, dosyscall's traced time) | bug fix |
 | 0075 | mkrunetype: shift code points as uint (it read below mydecomp and never ended with clang); findlongchain follows an exception to its first code point | bug fix |
+| 0076 | tr2post: print pointers with %#p, not %x (cut to 32 bits on amd64 and arm64) | bug fix |
+| 0077 | text2post: print the magnification with %g, not %s (a double taken for a char *) | bug fix |
+| 0078 | p9bitpost: c85 is a uchar array, cast it for %s | cleanup |
+| 0079 | cpiofs: rdmagic's buf is uchar, cast it for %s | cleanup |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1110,3 +1115,33 @@ code point (`mydespecial[k*3+1]`, as `runenorm.c` walks it): fixed too.
 Maxdecomp stays 6, the four tables are byte for byte the same (built for
 Linux with plan9port by gcc and clang; UBSan finds nothing). Found by the
 self-build and its review; reviewed twice.
+
+### 0076 tr2post: print pointers with %#p, not %x
+
+Five debug prints (`findtfn`, `conv`, the font lookups in `utils.c`) gave
+a `char *` or a `Biobufhdr *` to `0x%x`, which takes an int: on amd64 and
+arm64 the pointer printed was cut to its low 32 bits. `%#p` takes a
+pointer and keeps the `0x`. Found by clang's `-Wplan9-format` (kencc's
+format check in clang, toolchain/clang NOTES.md part 9); the postscript
+mkfiles build without `-F`, so kencc never checked these files. Compiled
+with gcc and clang, not run.
+
+### 0077 text2post: print the magnification with %g, not %s
+
+With `-m` text2post wrote `/magnification %s def` with the double
+`magnification`: print took it for a `char *` (a crash, or garbage in the
+PostScript). `%g` writes the number PostScript wants. Found by clang's
+`-Wplan9-format` (built without `-F`). Compiled with gcc and clang, not run.
+
+### 0078 p9bitpost: c85 is a uchar array, cast it for %s
+
+`cmap2ascii85`'s buffer `c85` is `uchar[6]`, and `%s` takes a `char *`.
+The lines beside them cast it already (`strlen`, `strcmp`, `strcpy`), and
+the two `Bprint`s do now too. What is printed does not change. Found by
+clang's `-Wplan9-format` (built without `-F`).
+
+### 0079 cpiofs: rdmagic's buf is uchar, cast it for %s
+
+The `sysfatal` for an unknown header prints `buf`, a `uchar[8]`, with
+`%s`. kencc warns about it too (`format mismatch s IND UCHAR`). What is
+printed does not change. Found again by clang's `-Wplan9-format`.
