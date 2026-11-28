@@ -140,7 +140,7 @@ smbsessionsetupandx(Req *r, uchar *h, uchar *p, uchar *e)
 	}
 	sessionuid = (namehash(getuser()) & 0x7FFF) | 1;
 	r->uid = sessionuid;
-	if(bs >= 1024 || bs <= BUFFERSIZE)
+	if(bs >= 1024 && bs <= BUFFERSIZE)
 		remotebuffersize = bs;
 	if(!pack(r->rh, r->rp, r->re, "#0b{*2b_@2ww}#1w{fff}{.}",
 		xcmd, remoteuser ? 0 : SMB_SETUP_GUEST,
