@@ -1452,6 +1452,7 @@ static Ndbtuple*
 iplookuphost(Network *np, char *host)
 {
 	char *attr, *dnsname;
+	char tmp[Maxhost], *x;
 	Ndbtuple *t, *nt;
 	Ndbs s;
 
@@ -1459,7 +1460,6 @@ iplookuphost(Network *np, char *host)
 	 *  turn '[ip address]' into just 'ip address'
 	 */
 	if(*host == '['){
-		char tmp[Maxhost], *x;
 
 		nstrcpy(tmp, host, sizeof tmp);
 		host = tmp;
