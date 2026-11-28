@@ -988,7 +988,7 @@ struct Popcode {
 };
 
 /* mask of bits [lo, hi] */
-#define IBM(lo,hi)	( ((((~0UL)>>(31-hi))<<(31-hi))<<(lo))>>(lo) )
+#define IBM(lo,hi)	( ((((~0U)>>(31-hi))<<(31-hi))<<(lo))>>(lo) )	/* GCC port: ~0U, the shifts need 32 bits */
 
 #define PLM	IBM(6,8)
 #define XXM1	IBM(6,11)
