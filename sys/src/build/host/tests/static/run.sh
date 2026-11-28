@@ -33,12 +33,17 @@ manifests(){
 }
 check "manifests match sys/src/build/gen/gen{libc,libs,cmds,build,kernel,musl}.py (amd64, 386, arm64)" manifests
 
-# 2. no 32-bit ulong compared against the 64-bit ~0UL (sys/src/build/host/fix/fixulongmax.py)
+# 2. no 32-bit ulong compared against a 64-bit all-ones UL or L literal
+#    (sys/src/build/host/fix/fixulongmax.py): ~0UL, ~0ul, -1UL, ~0L in a
+#    comparison, or a macro that is one (dhcp.h's Lforever, snoopy's
+#    ANYPORT); marked GCC port lines are the fixed ones, an enum's value
+#    (venti's Unspecified) is clang's -Wtautological-constant-out-of-range-compare's
 ulongmax(){
-	! grep -rnP "[!=]=\s*~0UL\b(?!L)|~0UL\s*[!=]=" sys/src/9/port sys/src/9/pc sys/src/9/ip \
-		sys/src/lib* sys/src/cmd --include=*.c | grep -vE "/cmd/(cc|[5678kqv][ac]|gs)/"
+	! git grep -nP '[!=]=\s*\(?(~0|-1)[uU]?[lL]\b(?![lL])|(~0|-1)[uU]?[lL]\b(?![lL])\s*[!=]=|^#define\s+\w+\s+\(?(~0|-1)[uU]?[lL]\)?\s*($|/)' -- \
+		'sys/src/9/*.[ch]' 'sys/src/lib*.[ch]' 'sys/src/cmd/*.[ch]' 'sys/src/games/*.[ch]' |
+		grep -vE "sys/src/cmd/(cc|[5678kqv][ac]|gs)/|sys/src/9/xen/" | grep -v 'GCC port'
 }
-check "no ulong == / != ~0UL (kernel, libraries, commands)" ulongmax
+check "no ulong == / != a 64-bit ~0UL, -1UL, ~0L (kernel, libraries, commands)" ulongmax
 
 # 3. explicit casts to an unnamed member's type: gcc does not adjust the
 #    address like 8c; every remaining cast must be reviewed (allow list)
