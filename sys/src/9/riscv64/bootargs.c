@@ -170,9 +170,9 @@ devtreeprop(char *path, char *key, void *val, int len)
 	if((strncmp(path, "/memory", 7) == 0 || strncmp(path, "/memory@0", 9) == 0)
 	&& strcmp(key, "reg") == 0){
 		if(findconf("*maxmem") < 0 && len == 16){
-			p += 4;	/* ignore */
-			addr = (uvlong)beget4(p+4)<<32 | beget4(p);
-			addr += beget4(p+8);
+			/* #address-cells and #size-cells 2: base and size, high words first */
+			addr = (uvlong)beget4(p)<<32 | beget4(p+4);
+			addr += (uvlong)beget4(p+8)<<32 | beget4(p+12);
 			snprint(maxmem, sizeof(maxmem), "%#llux", addr);
 			addconf("*maxmem", maxmem);
 		}
@@ -195,6 +195,14 @@ devtreeprop(char *path, char *key, void *val, int len)
 		for(i = 0; i < nelem(soc.dwmmc); i++)
 			if(addr != 0 && addr == soc.dwmmc[i])
 				soc.dwmmcirq[i] = beget4(p);
+		return;
+	}
+	/* the ethernets' addresses u-boot puts in at bootm (its ethaddr, eth1addr) */
+	if(strcmp(key, "local-mac-address") == 0 && len == 6 && (q = strrchr(path, '@')) != nil){
+		addr = strtoull(q+1, nil, 16);
+		for(i = 0; i < nelem(soc.ether); i++)
+			if(addr != 0 && addr == soc.ether[i])
+				memmove(soc.etherea[i], p, 6);
 		return;
 	}
 	/* the plic's sources (plic.c): FU540 53, FU740 69, the icicle 186 */

@@ -465,7 +465,19 @@ i8250interrupt(Ureg*, void* arg)
 	uart = arg;
 
 	ctlr = uart->regs;
-	for(iir = csr8r(ctlr, Iir); !(iir & Ip); iir = csr8r(ctlr, Iir)){
+	for(;;){
+		iir = csr8r(ctlr, Iir);
+		/*
+		 * DesignWare's busy detect (an Lcr write while it sent),
+		 * 0x07, has Ip set but holds the interrupt line until its
+		 * uart status is read: an endless interrupt else
+		 */
+		if(soc.uartdw && (iir & 0x0F) == 0x07){
+			inr(ctlr, Usr);
+			continue;
+		}
+		if(iir & Ip)
+			break;
 		switch(iir & IirMASK){
 		case Ims:		/* Ms interrupt */
 			r = csr8r(ctlr, Msr);
@@ -517,14 +529,6 @@ i8250interrupt(Ureg*, void* arg)
 			break;
 
 		default:
-			/*
-			 * DesignWare's busy detect (an Lcr write while it
-			 * sent): only reading its uart status clears it
-			 */
-			if(soc.uartdw && (iir & 0x0F) == 0x07){
-				inr(ctlr, Usr);
-				break;
-			}
 			iprint("weird uart interrupt 0x%2.2uX\n", iir);
 			break;
 		}

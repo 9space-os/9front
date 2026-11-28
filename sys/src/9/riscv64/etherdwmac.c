@@ -8,8 +8,9 @@
  * machine has them (soc.ether, soc.etherirq); the dma is coherent
  * (dmaflush for others). Clocks and resets are the firmware's (u-boot
  * probes both); the phy's rgmii delays and tx clock inversion are the
- * board's (soc.etherphy, from the board's device tree), as is the mac address
- * u-boot left in the registers unless plan9.ini has ea=.
+ * board's (soc.etherphy, from the board's device tree). The mac address:
+ * plan9.ini's ea=, else the device tree's local-mac-address (u-boot's
+ * ethaddr, soc.etherea), else what u-boot left in the registers.
  */
 #include "u.h"
 #include "../port/lib.h"
@@ -711,7 +712,12 @@ pnp(Ether *edev)
 		return -1;
 	ctlr->active = 1;
 
-	/* the mac address u-boot left, unless plan9.ini gives one */
+	/*
+	 * the mac address: plan9.ini's ea=, else the device tree's
+	 * (u-boot's ethaddr), else what u-boot left in the registers
+	 */
+	if(memcmp(edev->ea, zea, Eaddrlen) == 0)
+		memmove(edev->ea, soc.etherea[ctlr->ctlrno], Eaddrlen);
 	if(memcmp(edev->ea, zea, Eaddrlen) == 0){
 		hi = rr(ctlr, Addrhi0);
 		lo = rr(ctlr, Addrlo0);

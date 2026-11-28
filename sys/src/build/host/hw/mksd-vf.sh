@@ -56,8 +56,12 @@ done
 } > "$TMP/plan9.ini"
 # boot2 for StarFive's u-boot, with its bootdev, devnum, bootpart (mmc 1:3):
 # plan9.ini to CONFADDR (riscv64/mem.h, cleared first), the image to the
-# loadaddr (not kernel_addr_r, the load address itself: bootm "overlap")
-echo 'boot2=mw.b 0x40100000 0x0 0x10000; fatload ${bootdev} ${devnum}:${bootpart} 0x40100000 plan9.ini; fatload ${bootdev} ${devnum}:${bootpart} 0x60000000 9vf.u; bootm 0x60000000 - ${fdtcontroladdr}' \
+# loadaddr (not kernel_addr_r, the load address itself: bootm "overlap");
+# u-boot's own device tree says 4 GB (on the 8 GB board too), its
+# memory_size is right: fdt memory puts it there. bootargs cleared: bootm
+# would put u-boot's (Linux's console=ttyS0,115200) into the device tree's
+# /chosen, whose settings win over plan9.ini's (bootargs.c)
+echo 'boot2=setenv bootargs; mw.b 0x40100000 0x0 0x10000; fatload ${bootdev} ${devnum}:${bootpart} 0x40100000 plan9.ini; fatload ${bootdev} ${devnum}:${bootpart} 0x60000000 9vf.u; fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size}; bootm 0x60000000 - ${fdtcontroladdr}' \
 	> "$TMP/vf2_uEnv.txt"
 cp "$U" "$TMP/9vf.u"
 
