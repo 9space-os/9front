@@ -172,10 +172,10 @@ lockscreen(void)
 		sysfatal("initdraw failed");
 	screen = _screen->image;	/* fullscreen */
 
+	r = screen->r;
+	p = Pt(r.max.x / 2, r.max.y * 2 / 3);
 	if((fd = open(pic, OREAD)) >= 0){
 		if((i = readimage(display, fd, 0)) != nil){
- 			r = screen->r;
-			p = Pt(r.max.x / 2, r.max.y * 2 / 3); 
 			dx = (Dx(screen->r) - Dx(i->r)) / 2;
 			r.min.x += dx;
 			r.max.x -= dx;
