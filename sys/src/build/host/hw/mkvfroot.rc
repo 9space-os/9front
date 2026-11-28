@@ -1,0 +1,64 @@
+#!/bin/rc
+# 9space onto the VisionFive 2's sd card, from the board itself, as the
+# installer does (rc/bin/inst: partdisk, prepdisk, mountgefs, copydist)
+# and sys/src/build/host/guest/boot/mkdisk.rc's disk/mkfs: the
+# distribution (stage-dist.sh's tree, served by the host's ufs as src9)
+# into a gefs on partition 4, the rest of the card. Partitions 1 to 3
+# (StarFive's slots, the FAT boot partition) stay. Run on the board booted
+# over the network root: rc /rc/bin/mkvfroot host!port
+rfork en
+fn fail { echo mkvfroot: failed: $*; exit failed }
+d='#S/sdM0'
+user=glenda
+src=/n/src9
+if(~ $#* 0)
+	fail usage: mkvfroot tcp!host!port
+srv $1 src9 && mount -nc /srv/src9 $src || fail mount src9
+test -f $src/sys/lib/sysconfig/proto/distproto || fail no distproto in src9
+
+echo '###' partition
+disk/fdisk -p $d/data
+disk/fdisk -aw $d/data || fail fdisk	# a Plan 9 partition in the free space (none if it is there)
+disk/fdisk -p $d/data > $d/ctl
+disk/prep -bw -a nvram -a fs $d/plan9 || fail prep
+disk/prep -p $d/plan9 > $d/ctl
+ls -l $d
+
+echo '###' ream gefs
+sname=gefs.newfs
+gefs -n $sname -r $user -SAf $d/fs || fail ream
+gefs -n $sname -SAf $d/fs || fail gefs
+mount -c /srv/$sname /n/newfs %main || fail mount
+mount -c /srv/$sname /n/newfs.adm %adm || fail mount adm
+echo fork empty other > /n/newfs.adm/ctl
+echo retain other none > /n/newfs.adm/ctl
+mount -c /srv/$sname /n/newfs.other %other
+userfile='-1:adm:adm:'^$user^'
+0:none::
+1:tor:tor:
+2:'^$user^':'^$user:^'
+10000:sys::'^$user^'
+10001:map:map:
+10002:doc::
+10003:upas:upas:'^$user^'
+10004:font::
+10005:bootes:bootes:'
+echo $"userfile > /n/newfs.adm/users
+echo sync > /n/newfs.adm/ctl
+echo users > /n/newfs.adm/ctl
+
+echo '###' copy the distribution
+# mkfs warns about a file it cannot read, create or write: every warning a failure here
+protos=($src/sys/lib/sysconfig/proto/distproto)
+test -f $src/gccproto && protos=($protos $src/gccproto)
+disk/mkfs -z 4096 -U -s $src -d /n/newfs <{cat $protos} >[2]/tmp/mkfs.err
+st=$status
+sed 20q /tmp/mkfs.err
+if(! ~ $st '' || grep -s '^mkfs: ' /tmp/mkfs.err) fail mkfs $st
+mkdir -p /n/newfs.other/usr/$user/tmp
+chmod 700 /n/newfs.other/usr/$user^('' /tmp)
+chgrp $user /n/newfs.other/usr/$user^('' /tmp)
+chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
+du -s /n/newfs
+echo sync > /n/newfs.adm/ctl
+echo '###' mkvfroot: done
