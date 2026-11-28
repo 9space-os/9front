@@ -17,6 +17,6 @@ Soc soc = {
 
 /* sbi's system reset resets the machine (main.c: exit) */
 void
-socreset(void)
+socreset(int)
 {
 }

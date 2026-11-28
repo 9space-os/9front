@@ -56,7 +56,7 @@ enum {
 	Sysrst		= 0x2f8,
 	Aoncrg		= 0x17000000,
 	Aonrst		= 0x38,
-	Clken		= 1<<31,
+	Clken		= 1u<<31,
 };
 
 static void
@@ -76,11 +76,13 @@ rstoff(uintptr crg, int assert, int id)
 	int i;
 
 	r = vmap(crg, 0x400);
-	r[assert/4 + id/32] &= ~(1<<(id%32));
+	r[assert/4 + id/32] &= ~(1u<<(id%32));
 	coherence();
 	/* the status word after the assert words: 1 once released */
-	for(i = 0; i < 1000 && (r[assert/4 + (crg == Syscrg ? 4 : 1) + id/32] & 1<<(id%32)) == 0; i++)
+	for(i = 0; i < 1000 && (r[assert/4 + (crg == Syscrg ? 4 : 1) + id/32] & 1u<<(id%32)) == 0; i++)
 		microdelay(1);
+	if(i == 1000 && !active.exiting)	/* not on exit's path (socreset) */
+		print("jh7110: reset %d of %#p not released (its clock off?)\n", id, crg);
 }
 
 /*
@@ -142,7 +144,8 @@ socmmcon(int n)
  * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,
  * its resets (109, 110) released; unlocked, reset enabled, loaded,
  * started by its interrupt enable. It counts down from the load value
- * twice on the 24MHz oscillator before it resets.
+ * twice on the 24MHz oscillator before it resets: in ms milliseconds
+ * (at most 357 s); a second call rearms it.
  */
 enum {
 	Wdt		= 0x13070000,
@@ -156,7 +159,7 @@ enum {
 };
 
 void
-socreset(void)
+socreset(int ms)
 {
 	volatile u32int *wdt;	/* volatile: device registers */
 
@@ -168,7 +171,7 @@ socreset(void)
 	wdt[Wdtlock] = Wdtunlock;
 	wdt[Wdtctl] = Wdtresen;
 	wdt[Wdtintclr] = 1;
-	wdt[Wdtload] = 24000000/10;	/* twice: 0.2 s */
+	wdt[Wdtload] = 24000*ms/2;	/* counted down twice */
 	wdt[Wdtctl] = Wdtresen | Wdtinten;
 	wdt[Wdtlock] = 1;
 	coherence();

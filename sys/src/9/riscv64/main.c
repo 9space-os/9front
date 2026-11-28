@@ -239,9 +239,14 @@ exit(int)
 		poolreset(secrmem);
 
 		/* the board's own reset (the watchdog on vf), should sbi's do nothing */
-		socreset();
+		socreset(200);
 		sbireset(SRSTCOLD);
 	}
+	/*
+	 * should cpu0 never get here (stuck at splhi on a lock this hart
+	 * holds), the watchdog resets after a while; cpu0 rearms it shorter
+	 */
+	socreset(5000);
 	/* back to the firmware, which can start us again */
 	sbihartstop();
 	for(;;)

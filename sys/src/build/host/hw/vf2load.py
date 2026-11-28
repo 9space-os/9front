@@ -36,13 +36,17 @@ tty, logpath, image = sys.argv[1:4]
 after = float(sys.argv[4]) if len(sys.argv) > 4 else 60
 def ttyopen():
 	f = os.open(tty, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-	a = termios.tcgetattr(f)
-	a[0] = 0; a[1] = 0; a[3] = 0
-	a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-	a[4] = a[5] = termios.B115200
-	a[6][termios.VMIN] = 0; a[6][termios.VTIME] = 0
-	termios.tcsetattr(f, termios.TCSANOW, a)
-	os.set_blocking(f, True)
+	try:
+		a = termios.tcgetattr(f)
+		a[0] = 0; a[1] = 0; a[3] = 0
+		a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+		a[4] = a[5] = termios.B115200
+		a[6][termios.VMIN] = 0; a[6][termios.VTIME] = 0
+		termios.tcsetattr(f, termios.TCSANOW, a)
+		os.set_blocking(f, True)
+	except (OSError, termios.error):	# termios.error is no OSError
+		os.close(f)
+		raise OSError('cannot set up ' + tty)
 	return f
 
 
@@ -163,14 +167,19 @@ if os.environ.get('NOSTOP'):
 # watchdog reset), so a board that came up from the card needs no power cycle
 if os.environ.get('REBOOT'):
 	# bootfs's prompt knows only !rc (bootrc's ask); in rc (that one, or
-	# a running system's) the reboot. Pauses: what comes while bootrc is
-	# still busy with the line before gets lost
+	# a running system's) the reboot. Each line only once its prompt is
+	# there: what comes while bootrc lists the disks gets mixed in
+	buf = b''
 	os.write(fd, b'\r')
-	read(2)
-	os.write(fd, b'!rc\r')
-	read(2)
+	wait(b'] ', 5)
+	if b'bootargs is' in buf:
+		buf = b''
+		os.write(fd, b'!rc\r')
+		wait(b'% ', 5)
+	buf = b''
 	os.write(fd, b'echo reboot >/dev/reboot\r')
-	read(1)
+	wait(b'exiting', 5)
+	buf = b''
 
 # at a prompt already: a return gives it again; else wait for the countdown
 os.write(fd, b'\r')
@@ -185,6 +194,8 @@ if not wait(b'StarFive #', 2):
 if not wait(b'StarFive #', 10):
 	sys.exit('no prompt')
 server = os.environ.get('TFTP')	# TFTP=host: IMAGE is a name in its tftp root
+if os.environ.get('INI') and not server:
+	sys.exit('INI= needs TFTP=')
 if server:
 	cmd('setenv autoload no', 5)
 	for i in range(3):	# the phy's autonegotiation outlasts u-boot's wait after a power-up
@@ -224,9 +235,13 @@ for c in [x for x in os.environ.get('BEFORE', '').split(';') if x.strip()]:	# BE
 	cmd(c.strip(), 10)
 # INI=name: plan9.ini by TFTP (one setting a line, spaces allowed), else the card's
 ini = os.environ.get('INI')
-for c in ('mw.b 0x40100000 0x0 0x10000',) + (('tftpboot 0x40100000 ' + ini,) if ini else
-	('mmc dev 1', 'fatload mmc 1:3 0x40100000 plan9.ini')):
-	cmd(c, 10)
+cmd('mw.b 0x40100000 0x0 0x10000', 10)
+if ini:
+	if not cmd('tftpboot 0x40100000 ' + ini, 60) or b'Bytes transferred' not in buf:
+		sys.exit('tftpboot of ' + ini + ' failed')
+else:
+	for c in ('mmc dev 1', 'fatload mmc 1:3 0x40100000 plan9.ini'):
+		cmd(c, 10)
 buf = b''
 os.write(fd, b'bootm 0x60000000 - ${fdtcontroladdr}\r')
 end = time.time() + after

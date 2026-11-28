@@ -34,6 +34,6 @@ pciintrdisable(int, void (*)(Ureg*, void*), void*)
 
 /* sbi's system reset resets the machine (main.c: exit) */
 void
-socreset(void)
+socreset(int)
 {
 }

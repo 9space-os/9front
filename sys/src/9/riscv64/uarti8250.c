@@ -460,12 +460,22 @@ i8250interrupt(Ureg*, void* arg)
 {
 	Ctlr *ctlr;
 	Uart *uart;
-	int iir, lsr, old, r;
+	int iir, lsr, old, r, n;
 
 	uart = arg;
 
 	ctlr = uart->regs;
-	for(;;){
+	for(n = 0;; n++){
+		/*
+		 * a uart that stays pending (its clock gated: Iir reads
+		 * the same for ever) would hold cpu0 here: masked instead
+		 */
+		if(n >= 1000){
+			iprint("%s: interrupt stuck (iir %#ux), masked\n", uart->name, csr8r(ctlr, Iir));
+			ctlr->sticky[Ier] = 0;
+			csr8w(ctlr, Ier, 0);
+			break;
+		}
 		iir = csr8r(ctlr, Iir);
 		/*
 		 * DesignWare's busy detect (an Lcr write while it sent),

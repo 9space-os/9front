@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""ymodem.py FD-or-TTY FILE: send FILE by YMODEM (1K blocks, CRC16) to a
-receiver that is already waiting (u-boot's loady prints C's). Used as a
-module by vf2load.py: send(fd, path, log)."""
+"""YMODEM sender (1K blocks, CRC16) for a receiver that is already
+waiting (u-boot's loady prints C's): vf2load.py's module, send(fd, path, log)."""
 import os, sys, time, select
 
 SOH, STX, EOT, ACK, NAK, CAN, CRC = 1, 2, 4, 6, 0x15, 0x18, ord('C')
@@ -37,6 +36,8 @@ def waitfor(fd, want, t, log=None):
 
 
 def block(num, data, size):
+	if len(data) > size:
+		raise ValueError('block %d: %d bytes, more than %d' % (num, len(data), size))
 	data = data.ljust(size, b'\x1a' if num else b'\0')
 	hdr = bytes([STX if size == 1024 else SOH, num & 0xff, 0xff - (num & 0xff)])
 	c = crc16(data)
@@ -49,7 +50,8 @@ def sendblock(fd, pkt, log, tries=10):
 		c = waitfor(fd, (ACK, NAK, CAN), 10, log)
 		if c == ACK:
 			return True
-		if c == CAN:
+		# a cancel is two CANs: a single one may be line noise
+		if c == CAN and waitfor(fd, (CAN,), 1, log) == CAN:
 			raise RuntimeError('receiver cancelled')
 	raise RuntimeError('no ack')
 

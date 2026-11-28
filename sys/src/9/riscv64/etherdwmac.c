@@ -729,9 +729,13 @@ pnp(Ether *edev)
 		edev->ea[4] = hi;
 		edev->ea[5] = hi>>8;
 	}
-	if(memcmp(edev->ea, zea, Eaddrlen) == 0 || (edev->ea[0] & 1) != 0)
+	if(memcmp(edev->ea, zea, Eaddrlen) == 0 || (edev->ea[0] & 1) != 0){
+		/* no usable port without one */
 		print("#l%d: dwmac: no mac address (plan9.ini ether%d=ea=)\n",
 			edev->ctlrno, edev->ctlrno);
+		ctlr->active = 0;
+		return -1;
+	}
 
 	/* the mdio clock range u-boot chose, else the slowest (csr 250-300MHz) */
 	ctlr->cr = rr(ctlr, Mdioaddr) & Mdiocrmask;

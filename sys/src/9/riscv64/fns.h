@@ -119,7 +119,7 @@ extern int pcicfgrw32(int tbdf, int rno, int data, int read);
 extern void pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
 /* soc*.c */
-extern void socreset(void);
+extern void socreset(int);	/* arm the board's own reset in ms, if it has one */
 extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */
 extern void socmmcon(int);	/* sddwmmc: the board's (socvf.c) */
 
