@@ -280,7 +280,7 @@ upafree(uvlong pa, uvlong size)
 ulong
 umballoc(ulong pa, ulong size, ulong align)
 {
-	return (ulong)memmapalloc(pa == -1UL ? -1ULL : (uvlong)pa, size, align, MemUMB);
+	return (ulong)memmapalloc(pa == (ulong)-1UL ? -1ULL : (uvlong)pa, size, align, MemUMB);	/* GCC port: UL is 64-bit, ulong 32 */
 }
 
 void
