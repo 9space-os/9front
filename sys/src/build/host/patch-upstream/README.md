@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0116 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -230,6 +230,7 @@ change is then front's.
 | 0114 | wavdec: a data chunk before the format chunk is refused, not decoded from stack contents | bug fix |
 | 0115 | arm64/pciqemu: pcimaxdno is 31, the last device number (32 wrapped to device 0: every bus's device 0 scanned twice) | bug fix |
 | 0116 | usbxhci: power a port again after an over-current has passed (it stayed off for good) | bug fix |
+| 0117 | ape: access(R_OK|X_OK) opens OEXEC, not ORDWR (it needed write permission) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1273,3 +1274,13 @@ devusb's root hub to answer usbd's clear-feature and for usbd to power
 the port again. The driver-local form is the smaller change. 9space-83
 found it and tested it on the board; 9space-3e reviewed it. Compiled with
 gcc and clang for pc64.
+
+### 0117 ape: access(R_OK|X_OK) opens OEXEC, not ORDWR
+
+APE's `access` maps the mode through a table of open modes, and it had 2
+(ORDWR) for `R_OK|X_OK` where libc's `access` has OEXEC. Asking whether a
+file can be read and executed therefore opened it for writing, which
+failed on a read-only file system and for any user who may not write the
+file. LLVM tests its tools with `access(path, R_OK|X_OK)`: clang on an
+install CD found no `ld.lld` and linked nothing. The check -iso of the
+X1's CD found it, and apetest now tests it.

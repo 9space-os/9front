@@ -1,0 +1,34 @@
+From c69a61d30c58d6d8d9f67b59f506b0b3e22d7bd5 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 18:36:22 +0100
+Subject: [PATCH] ape: access(R_OK|X_OK) opens OEXEC, not ORDWR
+
+access's mode table had 2 (ORDWR) for R_OK|X_OK, where libc's access has
+OEXEC: asking whether a file can be read and executed opened it for
+writing, so it failed on a read-only file system and for any user who
+may not write the file.  LLVM tests a program with access(path,
+R_OK|X_OK): clang on the install CD found none of its tools (ld.lld)
+and linked nothing.  It is OEXEC now, as libc has it.  Found by the
+X1 CD's check -iso (clang 2 of 11); compiled with gcc on the gcc branch.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/ape/lib/ap/plan9/access.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/ape/lib/ap/plan9/access.c b/sys/src/ape/lib/ap/plan9/access.c
+index 971accb17..77ae78fd4 100644
+--- a/sys/src/ape/lib/ap/plan9/access.c
++++ b/sys/src/ape/lib/ap/plan9/access.c
+@@ -20,7 +20,7 @@ access(const char *name, int mode)
+ 		1,
+ 		2,
+ 		0,
+-		2,
++		3,	/* R_OK|X_OK: OEXEC, as libc's access (only approximate) */
+ 		2,
+ 		2
+ 	};
+-- 
+2.56.1
+
