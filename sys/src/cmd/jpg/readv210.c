@@ -88,7 +88,7 @@ BreadV210(Biobuf *bp, int colourspace)
 	}
 	else {
 		fprint(2, "cannot stat input, assuming pixelsx576x10bit\n");
-		sz = Pixels * R601pal * 2L + (pixels * R601pal / 2L);
+		sz = Pixels * R601pal * 2L + (Pixels * R601pal / 2L);
 	}
 
 	if(looksize("/lib/video.specs", sz, &pixels, &lines, &chunk) == -1){
