@@ -1596,7 +1596,7 @@ prrec(Record *r)
 			dms(angle(s->dec)),
 			DEG(angle(s->dra))*(4*60),
 			DEG(angle(s->ddec))*(60*60));
-		Bprint(&bout, "  %.3s %c %.2s %ld %d",
+		Bprint(&bout, "  %.3s %c %.2s %d %d",	/* GCC port: hd is s32int, %d */
 			s->spec, s->code, s->compid, s->hd, s->hdcode);
 		if(s->name[0])
 			Bprint(&bout, " \"%s\"", nameof(r));
