@@ -1264,7 +1264,8 @@ An over-current clears the port's power (PP) and sets OCC, and nothing
 gave the power back. usbd powers each port once, devusb's root hub has no
 clear-feature for the change bits, and portpower leaves OCC set. On the
 VisionFive 2's VL805, two SuperSpeed ports latched one at usbd's power-on
-and stayed off. When OCC is set, PP clear and OCA gone, `portstatus` now
+and stayed off: there, switching VBUS on trips the VL805's over-current
+input. When OCC is set, PP clear and OCA gone, `portstatus` now
 acknowledges OCC and sets PP. It does that at most three times per port,
 because a real short trips again, and prints a line each time. It does
 nothing where no over-current latches. The fuller fix would be for
