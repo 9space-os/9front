@@ -1,0 +1,33 @@
+From 9c79ae6aa54b9e29b4a186035578f5fe0f1c6155 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 09:50:54 +0100
+Subject: [PATCH] ethervgbe: print the descriptor's PCI address with %#08p
+
+The DumpTx debug print gave PCIWADDR(block->rp) to %#08ulx.  On pc
+PCIWADDR is a ulong, but on pc64 it is a uintptr (uvlong), which %ulx
+takes as a ulong: the address printed was cut to its low 32 bits.
+%#08p takes a uintptr on both.  pc64's kernel does not configure
+ethervgbe, so kencc never checked it there; found by clang's
+-Wplan9-format.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/pc/ethervgbe.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/9/pc/ethervgbe.c b/sys/src/9/pc/ethervgbe.c
+index 4b2a3d59a..7424281c7 100644
+--- a/sys/src/9/pc/ethervgbe.c
++++ b/sys/src/9/pc/ethervgbe.c
+@@ -831,7 +831,7 @@ vgbetransmit(Ether* edev)
+ 		length = BLEN(block);
+ 
+ 		if(ctlr->debugflags & DumpTx)
+-			print("vgbe: Tx-Desc[%03d] Block:%#p, addr=%#08ulx, len:%ld\n", index, block,
++			print("vgbe: Tx-Desc[%03d] Block:%#p, addr=%#08p, len:%ld\n", index, block,
+ 				PCIWADDR(block->rp), length);
+ 
+ 		ctlr->tx_blocks[index] = block;
+-- 
+2.56.1
+

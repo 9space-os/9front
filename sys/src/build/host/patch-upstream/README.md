@@ -42,7 +42,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 0066 on them there (2026-11-23); the 58 not archived on `2f3a62877`
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
-`git am --3way`); 0076 to 0079 on them there (2026-11-28, commits on
+`git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
 `upstream`).
 Each applies alone too, except:
 
@@ -193,6 +193,7 @@ change is then front's.
 | 0077 | text2post: print the magnification with %g, not %s (a double taken for a char *) | bug fix |
 | 0078 | p9bitpost: c85 is a uchar array, cast it for %s | cleanup |
 | 0079 | cpiofs: rdmagic's buf is uchar, cast it for %s | cleanup |
+| 0080 | ethervgbe: print the descriptor's PCI address with %#08p (a uintptr on pc64, cut to 32 bits by %ulx) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1145,3 +1146,13 @@ clang's `-Wplan9-format` (built without `-F`).
 The `sysfatal` for an unknown header prints `buf`, a `uchar[8]`, with
 `%s`. kencc warns about it too (`format mismatch s IND UCHAR`). What is
 printed does not change. Found again by clang's `-Wplan9-format`.
+
+### 0080 ethervgbe: print the descriptor's PCI address with %#08p
+
+The `DumpTx` debug print gave `PCIWADDR(block->rp)` to `%#08ulx`. On pc
+that is a ulong, but on pc64 it is a `uintptr` (uvlong), and `%ulx` takes
+it as a ulong: the address printed was cut to its low 32 bits. `%#08p`
+takes a `uintptr` on both. pc64's kernel does not configure ethervgbe, so
+kencc never checked it there. Found by clang's `-Wplan9-format`; compiled
+with gcc and clang for pc and pc64, not run. The file's BSD-4-Clause
+notice is untouched.
