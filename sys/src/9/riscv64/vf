@@ -19,6 +19,7 @@ dev
 	ip	arp chandial ip ipv6 ipaux iproute netlog nullmedium pktmedium inferno
 	uart
 	sd
+	pci	pci
 #	9space: segment(3), #g (as pc64's)
 	segment
 
@@ -29,6 +30,7 @@ link
 	loopbackmedium
 	netdevmedium
 	sddwmmc
+	pcivf		pci
 
 ip
 	tcp

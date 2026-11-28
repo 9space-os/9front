@@ -122,6 +122,8 @@ extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void socreset(int);	/* arm the board's own reset in ms, if it has one */
 extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */
 extern void socmmcon(int);	/* sddwmmc: the board's (socvf.c) */
+extern void socpcieon(int);	/* pcivf: the board's (socvf.c) */
+extern void socpcieperst(int, int);
 
 /* bootargs */
 extern void bootargsinit(void);

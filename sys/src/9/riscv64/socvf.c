@@ -31,16 +31,6 @@ Soc soc = {
 	  { 300, 0, 2 } },
 };
 
-/* no pci (yet): plic.c's intrenable sees no BusPCI devices */
-void
-pciintrenable(int, void (*)(Ureg*, void*), void*)
-{
-}
-
-void
-pciintrdisable(int, void (*)(Ureg*, void*), void*)
-{
-}
 
 /*
  * the JH7110's clock and reset generators (syscrg, aoncrg), after
@@ -136,6 +126,71 @@ socmmcon(int n)
 		rstoff(Syscrg, Sysrst, 64);	/* sdio0 ahb */
 		break;
 	}
+}
+
+/*
+ * PCI Express (pcivf.c): its clocks, resets, the phy's tuning and PERST#.
+ * The ids from dt-bindings starfive,jh7110-crg.h, stgcrg's reset words
+ * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word: rstoff's
+ * case for crgs other than syscrg), the phy's two tuning words from
+ * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, the gpio's layout
+ * from NetBSD's jh7110_pinctrl.c (a byte a pin, four a word: output
+ * enable from 0x00, 0 = driven; output value from 0x40), PERST#'s pins
+ * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low).
+ */
+enum {
+	Stgcrg		= 0x10230000,
+	Stgrst		= 0x74,
+	Sysgpio		= 0x13040000,
+		Doen		= 0x00,
+		Dout		= 0x40,
+};
+
+static uintptr pciephy[] = { 0x10210000, 0x10220000 };	/* pciephy0, pciephy1 (jh7110.dtsi) */
+static int perstpin[] = { 26, 28 };
+
+/* drive a sys gpio pin low or high */
+static void
+gpioout(int pin, int v)
+{
+	volatile u32int *r;	/* volatile: device registers */
+	int s;
+
+	r = vmap(Sysgpio, 0x1000);
+	s = 8*(pin%4);
+	r[Dout/4 + pin/4] = (r[Dout/4 + pin/4] & ~(0x7F<<s)) | (v != 0)<<s;
+	r[Doen/4 + pin/4] &= ~(0x3F<<s);
+	coherence();
+}
+
+/* PERST# of port n: asserted is low */
+void
+socpcieperst(int n, int assert)
+{
+	gpioout(perstpin[n], !assert);
+}
+
+/*
+ * port n's clocks (the device tree's noc, tl, axi_mst0, apb), its six
+ * resets, and the phy's tuning
+ */
+void
+socpcieon(int n)
+{
+	volatile u32int *phy;	/* volatile: device registers */
+	int i;
+
+	clkon(Syscrg, 96);		/* noc_bus_stg_axi */
+	clkon(Stgcrg, 10 + 3*n);	/* pcieN_tl */
+	clkon(Stgcrg, 8 + 3*n);		/* pcieN_axi_mst0 */
+	clkon(Stgcrg, 9 + 3*n);		/* pcieN_apb */
+	for(i = 0; i < 6; i++)		/* mst0, slv0, slv, brg, core, apb */
+		rstoff(Stgcrg, Stgrst, 11 + 6*n + i);
+
+	phy = vmap(pciephy[n], 0x1000);
+	phy[0x28/4] = 0x91;		/* kvco level: fine tune */
+	phy[0x80/4] = 0x0C;		/* kvco tune signals */
+	coherence();
 }
 
 /*

@@ -714,6 +714,7 @@
 					"ip arp chandial ip ipv6 ipaux iproute netlog nullmedium pktmedium inferno",
 					"uart",
 					"sd",
+					"pci pci",
 					"segment"
 				],
 				"Link": [
@@ -722,7 +723,8 @@
 					"ethermedium",
 					"loopbackmedium",
 					"netdevmedium",
-					"sddwmmc"
+					"sddwmmc",
+					"pcivf pci"
 				],
 				"Ip": [
 					"tcp",
@@ -769,6 +771,7 @@
 			"../port/devfs.c",
 			"../ip/devip.c",
 			"../port/devmnt.c",
+			"../port/devpci.c",
 			"../port/devpipe.c",
 			"../port/devproc.c",
 			"../port/devroot.c",
@@ -800,6 +803,8 @@
 			"../port/netif.c",
 			"../ip/netlog.c",
 			"../ip/nullmedium.c",
+			"../port/pci.c",
+			"pcivf.c",
 			"../ip/pktmedium.c",
 			"plic.c",
 			"sddwmmc.c",
