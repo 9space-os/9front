@@ -111,7 +111,7 @@ if (debug) fprint(2, "	looking through current font: trying %s\n", troffontab[fo
 			if (troffontab[fontid].trfontid==0) error(WARNING, "glyphout:troffontab[%d].trfontid=0x%x, botch!\n",
 				fontid, troffontab[fontid].trfontid);
 			if (fontmtab[mi]==0) {
-				if (debug) fprint(2, "fontmtab[%d]=0x%x, fontmnt=%d\n", mi, fontmtab[mi], fontmnt);
+				if (debug) fprint(2, "fontmtab[%d]=%#p, fontmnt=%d\n", mi, fontmtab[mi], fontmnt);
 				continue;
 			}
 			if (strcmp(troffontab[fontid].trfontid, fontmtab[mi])==0) break;
@@ -119,7 +119,7 @@ if (debug) fprint(2, "	looking through current font: trying %s\n", troffontab[fo
 		if (mi==fontmnt) error(FATAL, "current troff font is not mounted, botch!\n");
 		for (i=(mi+1)%fontmnt; i!=mi; i=(i+1)%fontmnt) {
 			if (fontmtab[i]==0) {
-				if (debug) fprint(2, "fontmtab[%d]=0x%x, fontmnt=%d\n", i, fontmtab[i], fontmnt);
+				if (debug) fprint(2, "fontmtab[%d]=%#p, fontmnt=%d\n", i, fontmtab[i], fontmnt);
 				continue;
 			}
 			fontid = findtfn(fontmtab[i], TRUE);
@@ -149,7 +149,7 @@ if (debug) fprint(2, "	looking through font at position 1: trying %s\n", troffon
 	rune = 'p';	stoken = "pw";
 	for (i=(mi+1)%fontmnt; i!=mi; i=(i+1)%fontmnt) {
 		if (fontmtab[i]==0) {
-			if (debug) fprint(2, "fontmtab[%d]=0x%x\n", i, fontmtab[i]);
+			if (debug) fprint(2, "fontmtab[%d]=%#p\n", i, fontmtab[i]);
 			continue;
 		}
 		fontid = findtfn(fontmtab[i], TRUE);
