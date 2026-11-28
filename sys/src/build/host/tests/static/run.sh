@@ -52,11 +52,14 @@ check "no unreviewed casts to embedded member types" casts
 
 # 3b. casts the port added relative to 9front: only pointer-to-pointer
 #     ones (void** -> T**, which gcc requires) and documented ones
-#     (/* GCC port: ... */, e.g. union members) may remain; member
+#     (/* GCC port: ... */, e.g. union members, or a 9front fix marked
+#     /* patch-upstream N */) may remain; member
 #     conversions must stay implicit as in 9front (gcc's
 #     -fplan9-extensions does them right, an explicit cast does not)
 addedcasts(){
-	python3 sys/src/build/host/check/find-added-casts.py | grep -v '\*\*)' | grep -v 'GCC port' | grep . && return 1
+	# the script's own failure fails the check (a pipe would hide it)
+	out=$(python3 sys/src/build/host/check/find-added-casts.py) || return 1
+	printf '%s\n' "$out" | grep -v '\*\*)' | grep -v 'GCC port' | grep -v 'patch-upstream [0-9]' | grep . && return 1
 	return 0
 }
 check "no casts added to 9front sources except T** conversions" addedcasts
