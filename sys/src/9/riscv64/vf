@@ -20,6 +20,7 @@ dev
 	uart
 	sd
 	pci	pci
+	usb
 #	9space: segment(3), #g (as pc64's)
 	segment
 
@@ -31,6 +32,7 @@ link
 	netdevmedium
 	sddwmmc
 	pcivf		pci
+	usbxhcipci	pci usbxhci
 
 ip
 	tcp

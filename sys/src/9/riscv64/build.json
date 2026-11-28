@@ -715,6 +715,7 @@
 					"uart",
 					"sd",
 					"pci pci",
+					"usb",
 					"segment"
 				],
 				"Link": [
@@ -724,7 +725,8 @@
 					"loopbackmedium",
 					"netdevmedium",
 					"sddwmmc",
-					"pcivf pci"
+					"pcivf pci",
+					"usbxhcipci pci usbxhci"
 				],
 				"Ip": [
 					"tcp",
@@ -782,6 +784,7 @@
 			"../port/devswap.c",
 			"../port/devtls.c",
 			"../port/devuart.c",
+			"../port/devusb.c",
 			"etherdwmac.c",
 			"../ip/ethermedium.c",
 			"../port/ethermii.c",
@@ -813,6 +816,8 @@
 			"../ip/tcp.c",
 			"uarti8250.c",
 			"../ip/udp.c",
+			"../port/usbxhci.c",
+			"../port/usbxhcipci.c",
 			"../port/alarm.c",
 			"../port/alloc.c",
 			"../port/allocb.c",
