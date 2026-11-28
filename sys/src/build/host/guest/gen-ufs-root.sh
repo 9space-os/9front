@@ -36,7 +36,7 @@ OUT=$DEST.stage
 put(){ cp -alf "$@" 2>/dev/null || cp -r --preserve=mode,timestamps --remove-destination "$@"; }
 
 rm -rf "$OUT"
-mkdir -p "$OUT"/$A/bin "$OUT"/rc "$OUT"/lib "$OUT"/adm/timezone \
+mkdir -p "$OUT"/$A/bin "$OUT"/$A/lib/ape "$OUT"/rc "$OUT"/lib "$OUT"/adm/timezone \
 	"$OUT"/usr/glenda/tmp "$OUT"/tmp "$OUT"/n "$OUT"/mnt "$OUT"/srv
 
 # directories a 9front root has, here empty: /386, /arm64 (where the
@@ -47,7 +47,7 @@ mkdir -p "$OUT"/386 "$OUT"/arm64 "$OUT"/$A/include "$OUT"/sys/include "$OUT"/sys
 chmod 1777 "$OUT"/sys/log	# every service writes its log there
 put "$ROOT"/$A/init "$OUT"/$A/init
 put "$ROOT"/$A/bin/. "$OUT"/$A/bin/
-rm -f "$OUT"/$A/bin/9pc64 "$OUT"/$A/bin/9pc "$OUT"/$A/bin/9qemu	# the kernel
+rm -f "$OUT"/$A/bin/9pc64 "$OUT"/$A/bin/9pc "$OUT"/$A/bin/9qemu "$OUT"/$A/bin/9virt	# the kernel
 
 put "$ROOT"/rc/lib "$ROOT"/rc/bin "$OUT"/rc/
 put "$ROOT"/lib/. "$OUT"/lib/	# namespace, vgadb, fonts, keyboard, ...

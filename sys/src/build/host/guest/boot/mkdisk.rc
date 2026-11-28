@@ -4,7 +4,21 @@
 # %.amd64.qcow2 (%.disk) with this port's tools, the distribution tree
 # served by the build host as /n/src9 (sys/src/build/host/guest/stage-dist.sh), the boot
 # code (/386/mbr, pbs, 9bootfat) from sys/src/build/host/guest/build-boot.sh.
+# mkdisk riscv64: the recipe of %.arm64.qcow2 for QEMU virt -- a FAT
+# partition with u-boot's boot.scr, plan9.ini and 9virt.u, the rest
+# Plan 9 (nvram, fs); disk/mkfs with objtype=riscv64.
+# mkdisk riscv64 vf: the StarFive VisionFive 2's sd card (hw/mksd-vf.sh):
+# StarFive's layout, as the u-boot in its flash reads partition 3 only --
+# 1 and 2 empty (their loader slots, type 0xDA), 3 the FAT boot partition
+# with vf2_uEnv.txt, boot.scr, plan9.ini and 9vf.u, 4 Plan 9 with a gefs
+# root (bootargs=local!/dev/sdM0/fs -A, as the installer writes it).
 rfork en
+A=amd64
+if(! ~ $#* 0)
+	A=$1
+M=()
+if(! ~ $#* 0 1)
+	M=$2
 fn fail{
 	echo mkdisk: failed: $*
 	exit failed
@@ -15,23 +29,104 @@ s=newfs
 proto=/n/src9/sys/lib/sysconfig/proto/distproto
 bootproto=/n/src9/sys/lib/sysconfig/proto/9bootproto
 gccproto=/n/src9/gccproto	# stage-dist.sh's extra protos in one (sys/src/build/host/guest/boot/*proto: lib.gcc, gnu, rust, go, ...)
-kernel=/n/src9/amd64/9pc64
 
 test -f $d/data || fail no disk $d
-if(! test -d /n/src9/amd64)
+if(! test -d /n/src9/$A)
 	srv tcp!10.0.2.101!5641 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
 
-> /env/plan9.ini {
-	echo 'bootfile='^`{basename $kernel}
-	echo 'console=0'
+switch($A){
+case amd64
+	kernel=/n/src9/amd64/9pc64
+	> /env/plan9.ini {
+		echo 'bootfile='^`{basename $kernel}
+		echo 'console=0'
+	}
+	fatfiles=(/n/src9/386/9bootfat /env/plan9.ini $kernel)
+	disk/mbr $d/data || fail mbr
+	disk/mbr -m /n/src9/386/mbr $d/data || fail mbr -m
+	disk/fdisk -baw $d/data || fail fdisk
+	disk/prep -bw -a^(9fat nvram fs) $d/plan9 || fail prep
+	disk/format -b /n/src9/386/pbs -d -r 2 $d/9fat $fatfiles || fail format
+case riscv64
+	if(~ $M vf){
+		# a terminal on the card's root (as the installer's
+		# bootsetup: bootargs=local!fs); no display yet, so the
+		# profile's #i and #m binds fail harmlessly
+		> /env/plan9.ini {
+			echo 'console=0'
+			echo 'bootargs=local!/dev/sdM0/fs -A'
+			echo 'nvram=#S/sdM0/nvram'
+		}
+		cp /n/src9/.boot.scr /tmp/boot.scr || fail boot.scr
+		cp /n/src9/.vf2_uEnv.txt /tmp/vf2_uEnv.txt || fail vf2_uEnv.txt
+		fatfiles=(/tmp/vf2_uEnv.txt /tmp/boot.scr /env/plan9.ini /n/src9/riscv64/9vf.u)
+		disk/mbr $d/data || fail mbr
+		{
+			echo 'a p1 1M 2M'
+			echo 't p1 OTHER'
+			echo 'a p2 2M 4M'
+			echo 't p2 OTHER'
+			echo 'a p3 4M 132M'
+			echo 't p3 FAT32'
+			echo 'A p3'
+			echo 'a p4 . $'
+			echo 't p4 PLAN9'
+			echo 'p'
+			echo 'w'
+			echo 'q'
+		} | disk/fdisk -b $d/data || fail fdisk
+		disk/prep -bw -a^(nvram fs) $d/plan9 || fail prep
+		disk/format -d $d/dos $fatfiles || fail format
+	}
+	if not {
+		# a cpu server: the virt kernel has no draw or mouse device a
+		# terminal's profile binds (#i, #m)
+		> /env/plan9.ini {
+			echo 'console=0'
+			echo 'service=cpu'
+		}
+		# boot.scr's name on the FAT partition (stage-dist leaves it beside)
+		cp /n/src9/.boot.scr /tmp/boot.scr || fail boot.scr
+		fatfiles=(/tmp/boot.scr /env/plan9.ini /n/src9/riscv64/9virt.u)
+		disk/mbr $d/data || fail mbr
+		{
+			echo 'a p1 4M 100M'
+			echo 't p1 FAT32'
+			echo 'a p2 . $'
+			echo 't p2 PLAN9'
+			echo 'A p1'
+			echo 'p'
+			echo 'w'
+			echo 'q'
+		} | disk/fdisk -b $d/data || fail fdisk
+		disk/prep -bw -a^(nvram fs) $d/plan9 || fail prep
+		disk/format -d $d/dos $fatfiles || fail format
+	}
+case *
+	fail objtype $A
 }
-fatfiles=(/n/src9/386/9bootfat /env/plan9.ini $kernel)
-
-disk/mbr $d/data || fail mbr
-disk/mbr -m /n/src9/386/mbr $d/data || fail mbr -m
-disk/fdisk -baw $d/data || fail fdisk
-disk/prep -bw -a^(9fat nvram fs) $d/plan9 || fail prep
-disk/format -b /n/src9/386/pbs -d -r 2 $d/9fat $fatfiles || fail format
+objtype=$A
+if(~ $M vf){
+	# gefs, as the installer's default: it grows with the card (gefs -g
+	# after the image is on a larger one)
+	gefs -n $s -r glenda -SAf $d/fs || fail gefs ream
+	gefs -n $s -SAf $d/fs || fail gefs
+	mount -c /srv/$s /n/newfs %main || fail mount newfs
+	mount -c /srv/$s /n/newfs.adm %adm || fail mount adm
+	echo '-1:adm:adm:glenda
+0:none::
+1:tor:tor:
+2:glenda:glenda:
+10000:sys::glenda
+10001:map:map:
+10002:doc::
+10003:upas:upas:glenda
+10004:font::
+10005:bootes:bootes:' > /n/newfs.adm/users
+	echo users > /n/newfs.adm/ctl
+	mkdir -p /n/newfs/dist /n/newfs/usr
+}
+if not {
 hjfs -f $d/fs -n $s -S -r || fail hjfs
 {
 	echo echo on
@@ -46,13 +141,20 @@ hjfs -f $d/fs -n $s -S -r || fail hjfs
 	sleep 1
 } >> /srv/$s.cmd
 mount -N -c /srv/$s /n/newfs || fail mount newfs
+}
 # mkfs only warns about a file it cannot read, create or write (its status
 # says only skipped protos): here every warning is a failure
 disk/mkfs -z 4096 -U -s /n/src9 -d /n/newfs <{cat $proto $bootproto $gccproto} >[2]/tmp/mkfs.err
 st=$status
 cat /tmp/mkfs.err
 if(! ~ $st '' || grep -s '^mkfs: ' /tmp/mkfs.err) fail mkfs $st
-echo sync >> /srv/$s.cmd
-echo halt >> /srv/$s.cmd
-while(test -e /srv/$s.cmd) sleep 1
+if(~ $M vf){
+	echo sync > /n/newfs.adm/ctl
+	echo halt > /n/newfs.adm/ctl
+}
+if not {
+	echo sync >> /srv/$s.cmd
+	echo halt >> /srv/$s.cmd
+	while(test -e /srv/$s.cmd) sleep 1
+}
 echo mkdisk: done

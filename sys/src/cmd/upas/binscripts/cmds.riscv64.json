@@ -1,0 +1,9 @@
+[
+	{
+		"Name": "cmd-upas-binscripts-install",
+		"Install": "",
+		"Post": [
+			"python3 /sys/src/build/step/mkinstall.py cmd/upas/binscripts -- /isspam /msgcat /spam /tfmt /unspam"
+		]
+	}
+]

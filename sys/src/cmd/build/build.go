@@ -111,6 +111,9 @@ type build struct {
 	Post        []string
 	Cflags      []string
 	Oflags      []string
+	// Asflags: flags for the assembly (.s/.S) only, a mkfile's AFLAGS
+	// (riscv64's -DPHYSDRAM of the CONF's #physdram)
+	Asflags []string
 	Include     []string
 	SourceFiles []string
 	ObjectFiles []string
@@ -199,6 +202,7 @@ func (bf *buildfile) UnmarshalJSON(s []byte) error {
 		b.SourceDeps = adjust(b.SourceDeps)
 		b.Cflags = adjust(b.Cflags)
 		b.Oflags = adjust(b.Oflags)
+		b.Asflags = adjust(b.Asflags)
 		b.SourceFiles = globby(adjust(b.SourceFiles))
 		b.SourceFilesCmd = globby(adjust(b.SourceFilesCmd))
 		b.ObjectFiles = adjust(b.ObjectFiles)
@@ -248,6 +252,7 @@ var (
 		"386":   true,
 		"amd64": true,
 		"arm64": true,
+		"riscv64": true,
 	}
 	// per $ARCH defaults for the environment of the manifests and of
 	// their Pre/Post steps (sys/src/build/gen/arch.py has the same table):
@@ -258,6 +263,7 @@ var (
 		"386":   {"objtype": "386", "O": "8", "SUFFIX": ".386", "CONF": "pc", "TOOLPREFIX": ""},
 		"amd64": {"objtype": "amd64", "O": "6", "SUFFIX": "", "CONF": "pc64", "TOOLPREFIX": ""},
 		"arm64": {"objtype": "arm64", "O": "7", "SUFFIX": ".arm64", "CONF": "qemu", "TOOLPREFIX": "aarch64-linux-musl-"},
+		"riscv64": {"objtype": "riscv64", "O": "j", "SUFFIX": ".riscv64", "CONF": "virt", "TOOLPREFIX": "riscv64-linux-gnu-"},
 	}
 	debugPrint     = flag.Bool("debug", false, "enable debug prints")
 	depends        = flag.Bool("D", false, "build only what is out of date, as mk: objects older than their sources or of another $ARCH, libraries and programs older than their objects or libraries")
@@ -343,6 +349,7 @@ func include(f string, targ string, b *build) {
 		log.Printf("Merging %s", build.Name)
 		b.Cflags = append(b.Cflags, build.Cflags...)
 		b.Oflags = append(b.Oflags, build.Oflags...)
+		b.Asflags = append(b.Asflags, build.Asflags...)
 		b.Pre = append(b.Pre, build.Pre...)
 		b.Post = append(b.Post, build.Post...)
 		b.Libs = append(b.Libs, build.Libs...)
@@ -583,7 +590,7 @@ func thisarch(o string) bool {
 		return false
 	}
 	defer f.Close()
-	m := map[string]elf.Machine{"386": elf.EM_386, "amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}
+	m := map[string]elf.Machine{"386": elf.EM_386, "amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64, "riscv64": elf.EM_RISCV}
 	return f.Machine == m[os.Getenv("ARCH")]
 }
 
@@ -685,6 +692,8 @@ func compileArgs(b *build) (command string, cArgs, asmArgs []string) {
 			asmArgs = append(asmArgs, flag)
 		}
 	}
+	// the mkfile's AFLAGS: what its assembly alone is given
+	asmArgs = append(asmArgs, b.Asflags...)
 	return command, cArgs, asmArgs
 }
 

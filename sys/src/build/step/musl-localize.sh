@@ -6,7 +6,7 @@
 # scalbn.s ldexp; libap keeps its own).
 # Replaced only when it changes (build.exe -D).
 #
-# usage: objtype=386|amd64|arm64 sys/src/build/step/musl-localize.sh   (build.exe sets objtype)
+# usage: objtype=386|amd64|arm64|riscv64 sys/src/build/step/musl-localize.sh   (build.exe sets objtype)
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 objtype=${objtype:?objtype not set}

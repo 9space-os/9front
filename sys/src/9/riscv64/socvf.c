@@ -1,0 +1,246 @@
+/*
+ * StarFive VisionFive 2 (JH7110; the device tree jh7110.dtsi, GPL-2.0 OR MIT): harts 1-4
+ * (U74, the CIP-1200 erratum as the FU740), hart 0 the S7 monitor core
+ * with a machine context only; ram from 0x40000000 (the CONF's
+ * #physdram). The console is uart0, DesignWare's 16550 with 32-bit
+ * registers 4 apart on a 24MHz clock. OpenSBI and u-boot (the board's
+ * flash) start the kernel (9vf.u, sys/src/boot/vf); sd card and emmc
+ * through sddwmmc.c, the two ethernets etherdwmac.c.
+ */
+#include "u.h"
+#include "../port/lib.h"
+#include "mem.h"
+#include "dat.h"
+#include "fns.h"
+#include "io.h"
+
+Soc soc = {
+	"starfive visionfive 2",
+	0x0C000000, 137, 0, 2,	/* hart h (1-4)'s supervisor context 2h */
+	0x10000000, 2, 4, 32, 0,	/* uart0: u-boot set its divisor */
+	{ 0x16030000, 0x16040000 },	/* gmac0, gmac1 (DesignWare, etherdwmac.c) */
+	{ 7, 78 },
+	0,
+	0, 0,			/* no sdhci */
+	1,			/* CIP-1200 */
+	1,			/* DesignWare uart */
+	{ 0x16020000, 0x16010000 },	/* mmc1 the sd card slot, mmc0 emmc (dw_mmc) */
+	{ 75, 74 },
+	50000000,		/* their card clock (the device tree's assigned rate) */
+	{ { 1500, 1500, 6 },	/* phy0, phy1: visionfive-2-v1.3b.dts */
+	  { 300, 0, 2 } },
+};
+
+
+/*
+ * the JH7110's clock and reset generators (syscrg, aoncrg), after
+ * NetBSD's jh7110_clkc.c: a clock's register at 4*id, its gate bit 31
+ * (the dividers and muxes stay as u-boot set them); resets as bits of
+ * assert words (released at 0), syscrg's from 0x2f8, aoncrg's from
+ * 0x38. The ids are the device tree's (dt-bindings starfive,jh7110-crg.h).
+ * Both blocks are below 1 GB: vmap maps them directly (no lock, no
+ * allocation), so this is safe on exit's path too.
+ */
+enum {
+	Syscrg		= 0x13020000,
+	Sysrst		= 0x2f8,
+	Aoncrg		= 0x17000000,
+	Aonrst		= 0x38,
+	Clken		= 1u<<31,
+};
+
+static void
+clkon(uintptr crg, int id)
+{
+	volatile u32int *r;	/* volatile: device registers */
+
+	r = vmap(crg, 0x400);
+	r[id] |= Clken;
+	coherence();
+}
+
+static void
+rstoff(uintptr crg, int assert, int id)
+{
+	volatile u32int *r;	/* volatile: device registers */
+	int i;
+
+	r = vmap(crg, 0x400);
+	r[assert/4 + id/32] &= ~(1u<<(id%32));
+	coherence();
+	/* the status word after the assert words: 1 once released */
+	for(i = 0; i < 1000 && (r[assert/4 + (crg == Syscrg ? 4 : 1) + id/32] & 1u<<(id%32)) == 0; i++)
+		microdelay(1);
+	if(i == 1000 && !active.exiting)	/* not on exit's path (socreset) */
+		print("jh7110: reset %d of %#p not released (its clock off?)\n", id, crg);
+}
+
+/*
+ * the gmacs' clocks and resets (the device tree's ethernet nodes),
+ * which u-boot turns off when it is done with its network: else the
+ * whole register block reads 0. gmac0 is in the always-on domain.
+ */
+void
+socetheron(int ctlrno)
+{
+	switch(ctlrno){
+	case 0:
+		clkon(Aoncrg, 2);	/* gmac0_ahb */
+		clkon(Aoncrg, 3);	/* gmac0_axi */
+		clkon(Aoncrg, 5);	/* gmac0_tx */
+		clkon(Syscrg, 108);	/* gmac0_gtxclk */
+		clkon(Syscrg, 109);	/* gmac0_ptp */
+		clkon(Syscrg, 110);	/* gmac_phy */
+		clkon(Syscrg, 111);	/* gmac0_gtxc */
+		rstoff(Aoncrg, Aonrst, 0);	/* gmac0 axi */
+		rstoff(Aoncrg, Aonrst, 1);	/* gmac0 ahb */
+		break;
+	case 1:
+		clkon(Syscrg, 97);	/* gmac1_ahb */
+		clkon(Syscrg, 98);	/* gmac1_axi */
+		clkon(Syscrg, 102);	/* gmac1_ptp */
+		clkon(Syscrg, 105);	/* gmac1_tx */
+		clkon(Syscrg, 107);	/* gmac1_gtxc */
+		rstoff(Syscrg, Sysrst, 66);	/* gmac1 axi */
+		rstoff(Syscrg, Sysrst, 67);	/* gmac1 ahb */
+		break;
+	}
+}
+
+/*
+ * the sd card's and emmc's hosts (soc.dwmmc 0: sdio1, 1: sdio0, the
+ * device tree's mmc nodes): their bus and card clocks, their reset
+ */
+void
+socmmcon(int n)
+{
+	switch(n){
+	case 0:
+		clkon(Syscrg, 92);	/* sdio1_ahb */
+		clkon(Syscrg, 94);	/* sdio1_sdcard */
+		rstoff(Syscrg, Sysrst, 65);	/* sdio1 ahb */
+		break;
+	case 1:
+		clkon(Syscrg, 91);	/* sdio0_ahb */
+		clkon(Syscrg, 93);	/* sdio0_sdcard */
+		rstoff(Syscrg, Sysrst, 64);	/* sdio0 ahb */
+		break;
+	}
+}
+
+/*
+ * PCI Express (pcivf.c): its clocks, resets, the phy's tuning and PERST#.
+ * The ids from dt-bindings starfive,jh7110-crg.h, stgcrg's reset words
+ * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word: rstoff's
+ * case for crgs other than syscrg), the phy's two tuning words from
+ * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, the gpio's layout
+ * from NetBSD's jh7110_pinctrl.c (a byte a pin, four a word: output
+ * enable from 0x00, 0 = driven; output value from 0x40), PERST#'s pins
+ * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low).
+ */
+enum {
+	Stgcrg		= 0x10230000,
+	Stgrst		= 0x74,
+	Sysgpio		= 0x13040000,
+		Doen		= 0x00,
+		Dout		= 0x40,
+};
+
+static uintptr pciephy[] = { 0x10210000, 0x10220000 };	/* pciephy0, pciephy1 (jh7110.dtsi) */
+static int perstpin[] = { 26, 28 };
+
+/* drive a sys gpio pin low or high */
+static void
+gpioout(int pin, int v)
+{
+	volatile u32int *r;	/* volatile: device registers */
+	int s;
+
+	r = vmap(Sysgpio, 0x1000);
+	s = 8*(pin%4);
+	r[Dout/4 + pin/4] = (r[Dout/4 + pin/4] & ~(0x7F<<s)) | (v != 0)<<s;
+	r[Doen/4 + pin/4] &= ~(0x3F<<s);
+	coherence();
+}
+
+/* PERST# of port n: asserted is low */
+void
+socpcieperst(int n, int assert)
+{
+	gpioout(perstpin[n], !assert);
+}
+
+/*
+ * port n's clocks (the device tree's noc, tl, axi_mst0, apb), its six
+ * resets, and the phy's tuning
+ */
+void
+socpcieon(int n)
+{
+	volatile u32int *phy;	/* volatile: device registers */
+	int i;
+
+	clkon(Syscrg, 96);		/* noc_bus_stg_axi */
+	clkon(Stgcrg, 10 + 3*n);	/* pcieN_tl */
+	clkon(Stgcrg, 8 + 3*n);		/* pcieN_axi_mst0 */
+	clkon(Stgcrg, 9 + 3*n);		/* pcieN_apb */
+	for(i = 0; i < 6; i++)		/* mst0, slv0, slv, brg, core, apb */
+		rstoff(Stgcrg, Stgrst, 11 + 6*n + i);
+
+	phy = vmap(pciephy[n], 0x1000);
+	phy[0x28/4] = 0x91;		/* kvco level: fine tune */
+	phy[0x80/4] = 0x0C;		/* kvco tune signals */
+	coherence();
+}
+
+/*
+ * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
+ * 1.2 of the board's flash) returns nothing and resets nothing. After
+ * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,
+ * its resets (109, 110) released; unlocked, reset enabled, loaded,
+ * started by its interrupt enable. It counts down from the load value
+ * twice on the 24MHz oscillator before it resets: in ms milliseconds
+ * (at most 357 s); a later call shortens it, never lengthens it.
+ */
+enum {
+	Wdt		= 0x13070000,
+	Wdtload		= 0x000/4,
+	Wdtctl		= 0x008/4,
+	 Wdtinten	= 1<<0,
+	 Wdtresen	= 1<<1,
+	Wdtintclr	= 0x00c/4,
+	Wdtlock		= 0xc00/4,
+	 Wdtunlock	= 0x1ACCE551,
+};
+
+void
+socreset(int ms)
+{
+	static Lock lk;
+	static uvlong until;	/* the reset armed: its time, 0 none */
+	volatile u32int *wdt;	/* volatile: device registers */
+	uvlong now, hz, t;
+
+	/* the harts exit together: one at a time, and never later than armed */
+	now = fastticks(&hz);
+	t = now + (uvlong)ms*hz/1000;
+	lock(&lk);
+	if(until != 0 && t >= until){
+		unlock(&lk);
+		return;
+	}
+	until = t;
+	clkon(Syscrg, 122);
+	clkon(Syscrg, 123);
+	rstoff(Syscrg, Sysrst, 109);
+	rstoff(Syscrg, Sysrst, 110);
+	wdt = vmap(Wdt, 0x1000);
+	wdt[Wdtlock] = Wdtunlock;
+	wdt[Wdtctl] = Wdtresen;
+	wdt[Wdtintclr] = 1;
+	wdt[Wdtload] = (uvlong)24000*ms/2;	/* counted down twice */
+	wdt[Wdtctl] = Wdtresen | Wdtinten;
+	wdt[Wdtlock] = 1;
+	coherence();
+	unlock(&lk);
+}

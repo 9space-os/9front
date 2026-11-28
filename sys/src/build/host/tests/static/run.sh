@@ -4,22 +4,24 @@
 cd "$ROOT"
 
 # 1. manifests are what the generators produce from 9front's mkfiles,
-#    for every arch (objtype=386, arm64: the .386.json/.arm64.json ones),
-#    the kernels' too (genkernel.py pc, arm64; pc64's is hand-made)
+#    for every arch (objtype=386, arm64, riscv64: the .<arch>.json ones),
+#    the kernels' too (genkernel.py pc, arm64, riscv64; pc64's is hand-made)
 manifests(){
-	local files="$(ls sys/src/libc/libc*.json sys/src/libc/amd64/build.json)
-		$(ls sys/src/lib*/lib*.json) $(find sys/src/cmd sys/src/ape -name 'cmds*.json')
+	# every architecture's: a new library or program changes all of them
+	local files="$(ls sys/src/libc/libc*.json sys/src/libc/*/build.json)
+		$(ls sys/src/lib*/lib*.json) $(find sys/src/cmd sys/src/games sys/src/ape -name 'cmds*.json')
 		$(ls sys/src/build/build*.json) sys/src/9/pc/build.json sys/src/9/arm64/build.json
-		$(ls sys/src/ape/lib/musl/musl*.json)"
+		sys/src/9/riscv64/build.json $(ls sys/src/ape/lib/musl/musl*.json)"
 	for f in $files; do cp "$f" "$TMPD/$(echo $f | tr / _)"; done
 	local a
-	for a in amd64 386 arm64; do
+	for a in amd64 386 arm64 riscv64; do
 		objtype=$a python3 sys/src/build/gen/genlibc.py >/dev/null && objtype=$a python3 sys/src/build/gen/genlibs.py >/dev/null &&
 			objtype=$a python3 sys/src/build/gen/gencmds.py >/dev/null && objtype=$a python3 sys/src/build/gen/genbuild.py >/dev/null &&
 			objtype=$a python3 sys/src/build/gen/genmusl.py >/dev/null || return 1
 	done
 	objtype=386 python3 sys/src/build/gen/genkernel.py pc >/dev/null &&
-		objtype=arm64 python3 sys/src/build/gen/genkernel.py arm64 >/dev/null || return 1
+		objtype=arm64 python3 sys/src/build/gen/genkernel.py arm64 >/dev/null &&
+		objtype=riscv64 python3 sys/src/build/gen/genkernel.py riscv64 >/dev/null || return 1
 	local bad=0
 	for f in $files; do
 		if ! cmp -s "$f" "$TMPD/$(echo $f | tr / _)"; then
@@ -31,7 +33,7 @@ manifests(){
 	[ -z "$(git status --porcelain -- '*.json' ':!.opencode' | grep '^??')" ] || { git status --porcelain -- '*.json' ':!.opencode' | grep '^??'; bad=1; }
 	return $bad
 }
-check "manifests match sys/src/build/gen/gen{libc,libs,cmds,build,kernel,musl}.py (amd64, 386, arm64)" manifests
+check "manifests match sys/src/build/gen/gen{libc,libs,cmds,build,kernel,musl}.py (amd64, 386, arm64, riscv64)" manifests
 
 # 1b. the LinuxKPI's manifests are what sys/src/build/linux/genbuild.py writes
 #     (it reads Linux's GPL Makefiles from the Linux tree, LINUX of paths.env:

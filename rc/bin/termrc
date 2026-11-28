@@ -85,6 +85,17 @@ if(! ~ $wlan off && test -r /usr/$user/lib/wlan)
 
 if(! ~ $terminal *vx32*){
 	# start timesync if it isn't running and we weren't told not to
+	# 9space: a machine without a clock of its own (#r/rtc: the VisionFive
+	# 2) takes the time from NTP, the server as cpurc finds it (DHCP's in
+	# /net/ndb first)
+	if(! test -e '#r/rtc' && ~ $TIMESYNCARGS -rLa1000000){
+		ntp=`{awk -F'=' '/^[ 	]*ntp=/{print $2; exit}' /net/ndb >[2]/dev/null}
+		if(~ $#ntp 0)
+			ntp=`{ndb/query -cia sys $sysname ntp >[2]/dev/null}
+		if(~ $#ntp 0)
+			ntp=pool.ntp.org
+		TIMESYNCARGS=(-n $ntp)
+	}
 	if(! ps|grep -s timesync)
 		if(! ~ $TIMESYNCARGS '')
 			aux/timesync $TIMESYNCARGS

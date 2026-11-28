@@ -9,7 +9,7 @@
 # clang; gcc's with TOOLPREFIX in front, arm64 with gcc-nm, gcc-ranlib
 # (dist/lib/tree-build.sh: aarch64-linux-musl-cross's own hang on LLVMgold.so)
 #
-# usage: objtype=386|amd64|arm64 sys/src/build/step/libp9.sh   (build.exe sets objtype)
+# usage: objtype=386|amd64|arm64|riscv64 sys/src/build/step/libp9.sh   (build.exe sets objtype)
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 objtype=${objtype:?objtype not set}

@@ -55,7 +55,7 @@
 # public key, the replica's db and log as of this CD). dir.list: each path's
 # mode and owners as the CD has them (sys/src/build/host/guest/proto.py -l).
 #
-# usage: [objtype=386] [PROFILE=p] [DEV=list] [MCP=1] [BROWSER=1] [FIRMWARE=0] [REPLICA_DIR=d REPLICA_KEY=k REPLICA_URL=u]
+# usage: [objtype=386|riscv64] [PROFILE=p] [DEV=list] [MCP=1] [BROWSER=1] [FIRMWARE=0] [REPLICA_DIR=d REPLICA_KEY=k REPLICA_URL=u]
 #        sys/src/build/host/guest/stage-dist.sh dir
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
@@ -103,7 +103,13 @@ done
 # the kernel where 9front installs it: amd64/9pc64 (386/9pc), the a.out
 # the build's install step makes (sys/src/build/step/elf2aout.py)
 A=${objtype:-amd64}
-case $A in amd64) K=9pc64 ;; 386) K=9pc ;; *) echo "stage-dist: objtype=$A unknown" >&2; exit 1 ;; esac
+# (riscv64: riscv64/9virt, with 9virt.u for u-boot from build-boot.sh)
+case $A in
+amd64)	K=9pc64 STRIP=strip ;;
+386)	K=9pc STRIP=strip ;;
+riscv64)	K=9virt STRIP=riscv64-linux-gnu-strip ;;
+*)	echo "stage-dist: objtype=$A unknown" >&2; exit 1 ;;
+esac
 # the profile: the groups it keeps, the paths of the others (omit)
 PROFILE=${PROFILE:-full}
 PROFILES=$ROOT/sys/src/build/host/guest/profiles
@@ -405,12 +411,12 @@ cat /dev/null "${PROTOS[@]}" > "$OUT/gccproto"
 [ "${FIRMWARE:-1}" = 1 ] && cat "$ROOT/sys/src/build/host/guest/boot/firmwareproto" >> "$OUT/gccproto"
 # not in /$objtype/go: its programs are a.out, its ELF files are test data of Go's std
 # (debug/elf, runtime/pprof), which strip would change
-find "$OUT" -path "$OUT/$A/go" -prune -o -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q ^ELF && strip "$1"' _ {} \;
+find "$OUT" -path "$OUT/$A/go" -prune -o -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q ^ELF && '"$STRIP"' "$1"' _ {} \;
 # Mesa's libvulkan.a and the Linux code's archives (sys/src/linux:
 # libamdgpu.a 340 MB, liblinux.a) without their debug information: with
 # it disk/mk9660 fails, and the CD outgrows mkiso.sh's scratch disk
 for f in "$OUT"/$A/lib.gcc/ape/libvulkan.a "$OUT"/$A/lib.gcc/libamdgpu.a "$OUT"/$A/lib.gcc/liblinux.a "$OUT"/$A/lib.gcc/libkpi*.a; do
-	[ -f "$f" ] && strip -g "$f"
+	[ -f "$f" ] && $STRIP -g "$f"
 done
 # the replica, last: what it publishes is the CD's tree as it is now
 if [ -n "$REPLICA_DIR" ]; then

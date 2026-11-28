@@ -1,0 +1,47 @@
+[
+	{
+		"Name": "Authsrv",
+		"Include": [
+			"../lib.json"
+		],
+		"Install": "/$ARCH/lib.gcc/",
+		"Library": "libauthsrv.a",
+		"SourceFiles": [
+			"_asgetpakkey.c",
+			"_asgetticket.c",
+			"_asgetresp.c",
+			"_asrequest.c",
+			"_asrdresp.c",
+			"authpak.c",
+			"authdial.c",
+			"convA2M.c",
+			"convM2A.c",
+			"convM2PR.c",
+			"convM2T.c",
+			"convM2TR.c",
+			"convPR2M.c",
+			"convT2M.c",
+			"convTR2M.c",
+			"form1.c",
+			"nvcsum.c",
+			"passtokey.c",
+			"readnvram.c",
+			"readcons.c"
+		],
+		"Pre": [
+			"bash /sys/src/build/step/gen-mpc.sh"
+		],
+		"Clean": [
+			"../libsec/port/jacobian.c",
+			"../libsec/port/secp256k1.c",
+			"../libsec/port/secp256r1.c",
+			"../libsec/port/secp384r1.c",
+			"decaf.mpc",
+			"ed448.mpc",
+			"edwards.mpc",
+			"elligator2.mpc",
+			"msqrt.mpc",
+			"spake2ee.mpc"
+		]
+	}
+]

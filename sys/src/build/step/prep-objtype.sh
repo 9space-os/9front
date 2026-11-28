@@ -19,7 +19,7 @@
 # arm64: the libgcc.a of ${TOOLPREFIX}gcc (default aarch64-linux-musl-);
 # amd64: the host gcc's.
 #
-# usage: objtype=386|amd64|arm64 sys/src/build/step/prep-objtype.sh   (build.exe sets objtype)
+# usage: objtype=386|amd64|arm64|riscv64 sys/src/build/step/prep-objtype.sh   (build.exe sets objtype)
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# GCC_DIR, RUST_DIR, GO_DIR, MCP_DIR, DISTFILES (the distribution's paths.env)
@@ -39,7 +39,7 @@ if [ "${TOOLSET:-gcc}" = clang ]; then
 	t=$($CC -dumpmachine)
 	case $t in
 	*-plan9) ;;
-	*)	echo "prep-objtype.sh: CC=$CC makes code for $t, not Plan 9: on Linux CC=<target>-clang (x86_64-unknown-plan9-clang, i686-..., aarch64-...; toolchain/clang's build/host/bin)" >&2; exit 1 ;;
+	*)	echo "prep-objtype.sh: CC=$CC makes code for $t, not Plan 9: on Linux CC=<target>-clang (x86_64-unknown-plan9-clang, i686-..., aarch64-..., riscv64-...; toolchain/clang's build/host/bin)" >&2; exit 1 ;;
 	esac
 	lib=$(ls "$CLANG_DIR"/out/$objtype/$objtype/clang/lib/clang/*/lib/plan9/libclang_rt.builtins-*.a 2>/dev/null | tail -1)
 	[ -n "$lib" ] || { echo "prep-objtype.sh: no compiler-rt for $objtype in $CLANG_DIR/out (toolchain/clang: objtype=$objtype ./build.sh runtimes)" >&2; exit 1; }
@@ -61,6 +61,7 @@ case $objtype in
 	copy "$lib" 386/lib.gcc/libgcc.a
 	;;
 arm64)	copy "$(${TOOLPREFIX-aarch64-linux-musl-}gcc -print-libgcc-file-name)" arm64/lib.gcc/libgcc.a ;;
+riscv64)	copy "$(${TOOLPREFIX-riscv64-linux-gnu-}gcc -march=rv64gc -mabi=lp64d -print-libgcc-file-name)" riscv64/lib.gcc/libgcc.a ;;
 # the Linux drivers (sys/src/linux) need gcc's helpers (128-bit division)
 amd64)	copy "$(gcc -print-libgcc-file-name)" amd64/lib.gcc/libgcc.a ;;
 esac

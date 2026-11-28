@@ -16,7 +16,7 @@
 # musl-localize.sh, gen-bootfs.sh): AR, NM, RANLIB, STRIP, OBJCOPY of the
 # toolset, as build.exe picks its own: with clang LLVM's (llvm-ar, ...);
 # with gcc the GNU tools with TOOLPREFIX in front (arm64's default
-# aarch64-linux-musl-), AR, NM, RANLIB as the environment names them
+# aarch64-linux-musl-, riscv64's riscv64-linux-gnu-), AR, NM, RANLIB as the environment names them
 # (dist/lib/tree-build.sh: gcc-ar, gcc-nm, gcc-ranlib on arm64).
 TARGET_CC=${CC:-}
 target_tools(){
@@ -34,7 +34,7 @@ target_binutils(){
 		AR=llvm-ar NM=llvm-nm RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy
 	else
 		local p
-		case $objtype in arm64) p=${TOOLPREFIX-aarch64-linux-musl-} ;; *) p=${TOOLPREFIX-} ;; esac
+		case $objtype in arm64) p=${TOOLPREFIX-aarch64-linux-musl-} ;; riscv64) p=${TOOLPREFIX-riscv64-linux-gnu-} ;; *) p=${TOOLPREFIX-} ;; esac
 		AR=$p${AR:-ar} NM=$p${NM:-nm} RANLIB=$p${RANLIB:-ranlib} STRIP=${p}strip OBJCOPY=${p}objcopy
 	fi
 }

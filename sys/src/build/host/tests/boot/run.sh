@@ -5,11 +5,15 @@
 [ -f "$ROOT/$KBIN" ] || { skip "boot" "no kernel $KBIN, run $BUILDHOW"; done_tests; exit; }
 # PC hardware (VESA BIOS, NCR 53C810) only on pc and pc64. arm64: 4 CPUs
 # since mpinit sends sev() until each new one runs (they wait in _start's
-# wfe; QEMU >= 11 models wfe exactly)
+# wfe; QEMU >= 11 models wfe exactly); riscv64 starts its harts with sbi's
+# hart_start (main.c: mpinit)
 case $objtype in 386|amd64) pc=1 ncpu=4 ;; *) pc= ncpu=4 ;; esac
+# the board's harts (riscv64 MACHINE=pf: the icicle's 4 U54 and the E51, which the kernel leaves out)
+smp="-smp $ncpu"
+case $objtype/$MACHINE in riscv64/pf|riscv64/um) smp= ;; esac
 
 boot(){
-	QEMU_EXTRA="-smp $ncpu" KARGS="${KARGS:+$KARGS }*ncpu=$ncpu" "$ROOT/sys/src/build/host/guest/boot-cli.sh" \
+	QEMU_EXTRA="$smp" KARGS="${KARGS:+$KARGS }*ncpu=$ncpu" "$ROOT/sys/src/build/host/guest/boot-cli.sh" \
 		'echo hello' 'cat /dev/sysstat | wc -l' 'ls /bin | wc -l' 'date -i' 'ps | wc -l' 'cat /dev/sysname; echo' \
 		'cat /proc/$pid/segment | wc -l' \
 		'sleep 5 & sleep 1; s=`{cat /proc/$apid/status}; echo state $s(3)' \
@@ -29,7 +33,12 @@ check "cpurc: no errors besides the missing nvram" \
 check "echo" test "$(out 'echo hello')" = hello
 check "SMP: $ncpu processors active (/dev/sysstat)" test "$(out 'cat /dev/sysstat | wc -l' | tr -d ' ')" -eq $ncpu
 check "ls /bin | wc -l > 100" test "$(out 'ls /bin | wc -l' | tr -d ' ')" -gt 100
+# qemu's icicle (MACHINE=pf) and sifive_u (um) emulate no rtc
+if [ "$objtype/$MACHINE" = riscv64/pf ] || [ "$objtype/$MACHINE" = riscv64/um ]; then
+	skip "date: RTC/timesync year >= 2025" "qemu's $MACHINE machine has no rtc"
+else
 check "date: RTC/timesync year >= 2025" bash -c "[ \$(echo '$(out 'date -i')' | cut -c1-4) -ge 2025 ]"
+fi
 check "ps lists every process (> 20)" test "$(out 'ps | wc -l' | tr -d ' ')" -gt 20
 check "sysname set (cs or cpurc)" test -n "$(out 'cat /dev/sysname; echo')"
 # boot payload segments (userinit.c) must not be inherited across exec

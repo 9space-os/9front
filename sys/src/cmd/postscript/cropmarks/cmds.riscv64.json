@@ -1,0 +1,12 @@
+[
+	{
+		"Name": "cmd-postscript-cropmarks-install",
+		"Install": "",
+		"Post": [
+			"python3 /sys/src/build/step/mkinstall.py cmd/postscript/cropmarks -- /riscv64/bin/aux/cropmarks /sys/lib/postscript/prologues/cropmarks.ps"
+		],
+		"Clean": [
+			"cropmarks"
+		]
+	}
+]

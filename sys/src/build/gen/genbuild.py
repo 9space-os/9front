@@ -49,6 +49,12 @@ KERNEL = {
 	'arm64': (['bash /sys/src/build/step/gen-rebootcode-i.sh arm64', 'bash /sys/src/build/step/gen-initcode-i.sh',
 		'bash /sys/src/build/step/gen-bootfs.sh qemu arm64'],
 		'/sys/src/9/arm64/build.json', '/arm64/bin/9qemu', '/arm64/9qemu'),
+	# riscv64: a kernel per machine (sys/src/9/riscv64/mkfile's CONFLIST)
+	'riscv64': (['bash /sys/src/build/step/gen-rebootcode-i.sh riscv64', 'bash /sys/src/build/step/gen-initcode-i.sh',
+		'bash /sys/src/build/step/gen-bootfs.sh virt riscv64', 'bash /sys/src/build/step/gen-bootfs.sh pf riscv64',
+		'bash /sys/src/build/step/gen-bootfs.sh um riscv64', 'bash /sys/src/build/step/gen-bootfs.sh vf riscv64'],
+		'/sys/src/9/riscv64/build.json', ['/riscv64/bin/9virt', '/riscv64/bin/9pf', '/riscv64/bin/9um', '/riscv64/bin/9vf'],
+		['/riscv64/9virt', '/riscv64/9pf', '/riscv64/9um', '/riscv64/9vf']),
 }
 
 def listing(script, objtype):
@@ -70,6 +76,8 @@ def main():
 	klibs = sorted('/sys/src/%s/klib.json' % d for d in os.listdir(os.path.join(ROOT, 'sys/src'))
 		if d.startswith('lib') and os.path.exists(os.path.join(ROOT, 'sys/src', d, 'klib.json')))
 	for objtype, (gens, kern, elf, aout) in KERNEL.items():
+		if isinstance(elf, str):
+			elf, aout = [elf], [aout]
 		sfx = '' if objtype == 'amd64' else '.' + objtype
 		libs = ['/sys/src/%s/%s%s.json' % (l, l, sfx) for l in listing('genlibs.py', objtype)]
 		cmds = ['/' + c for c in listing('gencmds.py', objtype)]
@@ -106,7 +114,8 @@ def main():
 				for f in genclean.clean(gens, ROOT)]},
 			{'Name': 'kernel', 'Projects': [kern]},
 			# the build tool itself, for the installed system (sys/src/build/step/build-tool.sh)
-			{'Name': 'install', 'Post': ['python3 /sys/src/build/step/elf2aout.py %s %s' % (elf, aout)]
+			{'Name': 'install', 'Post': ['python3 /sys/src/build/step/elf2aout.py %s %s' % ea
+				for ea in zip(elf, aout)]
 				+ (['bash /sys/src/build/step/build-tool.sh'] if objtype in ('amd64', '386', 'arm64') else [])
 				+ ['python3 /sys/src/build/step/check-install.py -r']},
 		])

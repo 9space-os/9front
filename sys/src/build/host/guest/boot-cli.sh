@@ -49,6 +49,12 @@
 #         SMP         QEMU processors (QEMU's default: 1; sys/src/build/host/tests/lib.sh sets 4)
 #         CPU         QEMU CPU model (amd64: qemu64,+rdrand; e.g. host with KVM)
 #         QEMU_EXTRA  extra QEMU flags (e.g. "-s -S" for gdb)
+#         MACHINE     riscv64: virt (default), pf (qemu's PolarFire Icicle
+#                     Kit, the kernel 9pf; needs dtc, cpp) or um (qemu's
+#                     sifive_u, the kernel 9um of the HiFive Unmatched)
+#         BOOT        riscv64: "uboot" boots through u-boot and a FAT disk
+#                     with boot.scr, plan9.ini and 9virt.u (as the disk image
+#                     does; sys/src/build/host/guest/build-boot.sh) instead of -kernel
 #         BOOTKERNEL  the kernel to boot (default: the build's
 #                     $objtype/bin/$KNAME; e.g. one built with kencc);
 #                     on arm64 its u-boot image (default arm64/9qemu.u)
@@ -81,11 +87,15 @@ case ${objtype:=amd64} in
 amd64)	KNAME=9pc64 QEMU=qemu-system-x86_64 CPU=${CPU:-qemu64,+rdrand} ;;
 386)	KNAME=9pc QEMU=qemu-system-i386 CPU=${CPU:-qemu32,+rdrand} ;;
 arm64)	KNAME=9qemu QEMU=qemu-system-aarch64 CPU=${CPU:-cortex-a72} ;;
+riscv64)	KNAME=9virt.bin QEMU=qemu-system-riscv64 CPU=${CPU:-rv64} ;;
 *)	echo "boot-cli: objtype=$objtype: no kernel" >&2; exit 1 ;;
 esac
 [ "${PMU:-0}" = 0 ] || [ $objtype = arm64 ] || CPU=$CPU,pmu=on,+perfctr-core	# pmc(3) tests (sys/src/build/host/tests/pmc)
 export objtype
 KERNEL=${BOOTKERNEL:-$ROOT/$objtype/bin/$KNAME}
+# riscv64: the raw image beside the a.out the install step makes (elf2aout.py, jl -H1)
+# riscv64 MACHINE: virt (default), pf (qemu's microchip-icicle-kit), um (sifive_u)
+[ $objtype = riscv64 ] && KERNEL=${BOOTKERNEL:-$ROOT/riscv64/9${MACHINE:-virt}.bin}
 UFS=${UFS:-$("$ROOT/sys/src/build/host/hw/ufs/build.sh" "$CLI_DIR/ufs")}	# ours: no TCP keepalive (sys/src/build/host/hw/ufs)
 UFS_PORT=${UFS_PORT:-5640}	# host ports of the ufs servers (another boot-cli may run)
 SERVICE=${SERVICE:-cpu}
@@ -125,7 +135,7 @@ egl=
 case " $QEMU_EXTRA " in *" egl-headless"*) egl=1;; esac
 # (|| true: set -e, and QEMU may be gone already)
 stopqemu(){ [ -z "$qemupid" ] || kill ${egl:+-KILL} $qemupid 2>/dev/null || true; }
-cleanup(){ stopqemu; [ ${#pids[@]} -gt 0 ] && kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; return 0; }
+cleanup(){ stopqemu; [ ${#pids[@]} -gt 0 ] && kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/boot-cli.$$.qmp; return 0; }
 trap cleanup EXIT
 # bash runs the EXIT trap on these only when they are trapped
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
@@ -148,12 +158,25 @@ if [ -n "$BOOTDISK$BOOTISO" ]; then
 		[ -f "$BOOTDISK" ] || die "$BOOTDISK missing"
 		media=(-drive "file=$BOOTDISK,format=raw,if=ide,index=0")
 	fi
+	if [ $objtype = riscv64 ]; then
+		# OpenSBI, u-boot (sys/src/build/host/guest/build-uboot.sh), the image's
+		# boot.scr on its FAT partition (as 9front's arm64 image)
+		[ -n "$BOOTDISK" ] || die "riscv64: no CD, BOOTDISK only"
+		objtype=riscv64 bash "$ROOT/sys/src/build/host/guest/build-uboot.sh" > "$CLI_DIR/uboot.log" 2>&1 \
+			|| die "u-boot build failed (log: $CLI_DIR/uboot.log)"
+		qemu=($QEMU -M virt -cpu $CPU -m "$MEM"
+			-bios default -kernel "$CLI_DIR/uboot.riscv64/u-boot.bin"
+			-drive "file=$BOOTDISK,format=raw,if=none,id=d0" -device virtio-blk-pci,drive=d0,disable-legacy=on
+			-display none -no-reboot -monitor none
+			-netdev user,id=net0 -device virtio-net-pci,netdev=net0,disable-legacy=on)
+	else
 	qemu=($QEMU "${fw[@]}" "${media[@]}" -m "$MEM" ${SMP:+-smp "$SMP"}
 		-display none -no-reboot -monitor none
 		-netdev user,id=net0 -device "$NIC",netdev=net0
 		-cpu $CPU "${accel[@]}")
+	fi
 else
-[ $objtype = arm64 ] || command -v grub-mkrescue >/dev/null || die "grub-mkrescue missing"
+[ $objtype = arm64 ] || [ $objtype = riscv64 ] || command -v grub-mkrescue >/dev/null || die "grub-mkrescue missing"
 [ -x "$UFS" ] || die "ufs missing (sys/src/build/host/hw/ufs/build.sh needs go; or set UFS)"
 # a ufs left over from an earlier run would serve a stale root
 port_open && die "port $UFS_PORT is in use (old ufs still running?)"
@@ -161,19 +184,26 @@ port_open && die "port $UFS_PORT is in use (old ufs still running?)"
 # root file system
 bash "$ROOT/sys/src/build/host/guest/gen-ufs-root.sh" "$CLI_DIR/ufsroot" ${UFS_EXTRA:+"$UFS_EXTRA"} > /dev/null
 
-if [ $objtype = arm64 ]; then
+# riscv64 BOOT=uboot: the disk's way instead of -kernel (u-boot runs
+# sys/src/boot/virt's boot.scr from the FAT partition, as on arm64)
+if [ $objtype = arm64 ] || { [ $objtype = riscv64 ] && [ "$BOOT" = uboot ]; }; then
+	case $objtype in
+	arm64)	scr=$ROOT/sys/src/boot/qemu/boot.scr uimg=$ROOT/arm64/9qemu.u uname=9qemu.u UBOOTBIN=$CLI_DIR/uboot/u-boot.bin ;;
+	riscv64)	scr=$ROOT/sys/src/boot/virt/boot.scr uimg=$ROOT/riscv64/9virt.u uname=9virt.u UBOOTBIN=$CLI_DIR/uboot.riscv64/u-boot.bin ;;
+	esac
 	# 9front's arm64 qemu boot (sys/lib/dist/mkfile, %.arm64.qcow2):
 	# u-boot (sys/src/build/host/guest/build-uboot.sh) runs boot.scr from the FAT
 	# partition, which loads plan9.ini and the u-boot image 9qemu.u
 	# (sys/src/build/host/guest/build-boot.sh makes both with aux/txt2uimage, aux/aout2uimage)
-	# BOOTKERNEL: another u-boot image (e.g. build-kencc.sh arm64's)
-	UIMAGE=${BOOTKERNEL:-$ROOT/arm64/9qemu.u}
-	for f in "$ROOT/sys/src/boot/qemu/boot.scr" "$UIMAGE"; do
+	# arm64 BOOTKERNEL: another u-boot image (e.g. build-kencc.sh arm64's;
+	# riscv64's BOOTKERNEL is the raw image for -kernel)
+	[ $objtype != arm64 ] || uimg=${BOOTKERNEL:-$uimg}
+	for f in "$scr" "$uimg"; do
 		[ -s "$f" ] || die "$f missing, run sys/src/build/host/guest/build-boot.sh"
 	done
 	# 9qemu.u is made from 9qemu by build-boot.sh: an older one would
 	# boot the kernel of an earlier build, silently
-	[ -n "$BOOTKERNEL" ] || [ ! "$ROOT/arm64/9qemu" -nt "$ROOT/arm64/9qemu.u" ] \
+	[ $objtype != arm64 ] || [ -n "$BOOTKERNEL" ] || [ ! "$ROOT/arm64/9qemu" -nt "$ROOT/arm64/9qemu.u" ] \
 		|| die "arm64/9qemu.u is older than arm64/9qemu, run sys/src/build/host/guest/build-boot.sh"
 	bash "$ROOT/sys/src/build/host/guest/build-uboot.sh" > "$CLI_DIR/uboot.log" 2>&1 \
 		|| die "u-boot build failed (log: $CLI_DIR/uboot.log)"
@@ -185,13 +215,31 @@ if [ $objtype = arm64 ]; then
 		echo auth=$FSADDR
 		for a in $KARGS; do echo "$a"; done
 	} > "$CLI_DIR/plan9.ini"
-	FAT=$CLI_DIR/arm64boot.img
+	FAT=$CLI_DIR/${objtype}boot.img
 	rm -f "$FAT"
 	truncate -s 64M "$FAT"
 	echo 'start=2048, type=c, bootable' | sfdisk -q "$FAT" > /dev/null
 	mformat -i "$FAT@@1M" -F :: > /dev/null
-	cp "$UIMAGE" "$CLI_DIR/9qemu.u"
-	mcopy -i "$FAT@@1M" "$ROOT/sys/src/boot/qemu/boot.scr" "$CLI_DIR/plan9.ini" "$CLI_DIR/9qemu.u" ::
+	cp "$uimg" "$CLI_DIR/$uname"
+	mcopy -i "$FAT@@1M" "$scr" "$CLI_DIR/plan9.ini" "$CLI_DIR/$uname" ::
+elif [ $objtype = riscv64 ]; then
+	# OpenSBI (qemu's -bios default) loads the raw kernel at 0x80200000
+	# and passes the device tree, whose /chosen/bootargs is -append
+	# (riscv64/bootargs.c); BOOT=uboot above. MACHINE=pf: qemu makes no
+	# device tree for the icicle (Linux's, sys/src/build/host/guest/build-dtb.sh)
+	# and passes no -append: plan9.ini goes to CONFADDR (riscv64/mem.h)
+	if [ "$MACHINE" = pf ]; then
+		bash "$ROOT/sys/src/build/host/guest/build-dtb.sh" icicle > "$CLI_DIR/dtb.log" 2>&1 \
+			|| die "device tree failed (log: $CLI_DIR/dtb.log)"
+		{
+			echo console=0
+			echo service=$SERVICE
+			echo nobootprompt=tcp
+			echo fs=$FSADDR
+			echo auth=$FSADDR
+			for a in $KARGS; do echo "$a"; done
+		} > "$CLI_DIR/plan9.ini"
+	fi
 else
 	# GRUB multiboot ISO; GRUB itself also talks on the serial line, so a
 	# boot that stops at the grub> prompt is visible
@@ -230,10 +278,39 @@ if [ $objtype = arm64 ]; then
 	# pciqemu.c expects the low PCIe ECAM window (0x3f000000): highmem=off
 	[ -z "$DISK" ] || disk=(-drive "file=$DISK,format=raw,if=none,id=d0" -device virtio-blk-pci,drive=d0,disable-legacy=on)
 	qemu=($QEMU -M virt,gic-version=3,highmem=off -cpu $CPU -m "$MEM" ${SMP:+-smp "$SMP"}
-		-bios "$CLI_DIR/uboot/u-boot.bin"
+		-bios "$UBOOTBIN"
 		-drive "file=$FAT,format=raw,if=none,id=fat" -device virtio-blk-pci,drive=fat,disable-legacy=on
 		-display none -no-reboot -monitor none
 		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+elif [ $objtype = riscv64 ]; then
+	[ -z "$DISK" ] || disk=(-drive "file=$DISK,format=raw,if=none,id=d0" -device virtio-blk-pci,drive=d0,disable-legacy=on)
+	if [ "$BOOT" = uboot ]; then
+		# OpenSBI starts u-boot (S-mode) where it would start the kernel
+		boot=(-bios default -kernel "$UBOOTBIN"
+			-drive "file=$FAT,format=raw,if=none,id=fat" -device virtio-blk-pci,drive=fat,disable-legacy=on)
+	else
+		boot=(-bios default -kernel "$KERNEL"
+			-append "console=0 service=$SERVICE nobootprompt=tcp fs=$FSADDR auth=$FSADDR $KARGS")
+	fi
+	if [ "$MACHINE" = um ]; then
+		# qemu's FU540 for the Unmatched's FU740: harts 1-4 (U54) and
+		# the E51, which makes its device tree and takes -append
+		qemu=($QEMU -M sifive_u -smp 5 -m 2G -bios default -kernel "$KERNEL"
+			-append "console=0 service=$SERVICE nobootprompt=tcp fs=$FSADDR auth=$FSADDR $KARGS"
+			-display none -no-reboot -monitor none -nic user,$fwd)
+	elif [ "$MACHINE" = pf ]; then
+		# harts 1-4 (U54) and the E51; 1GB low memory and 1GB high;
+		# the console is mmuart1, the second serial line; the nic gem0
+		qemu=($QEMU -M microchip-icicle-kit -smp 5 -m 2G
+			-bios default -kernel "$KERNEL" -dtb "$CLI_DIR/dtb/icicle.dtb"
+			-device loader,file="$CLI_DIR/plan9.ini",addr=0x80100000,force-raw=on
+			-display none -no-reboot -monitor none
+			-nic user,$fwd -serial null)
+	else
+	qemu=($QEMU -M virt -cpu $CPU -m "$MEM" "${boot[@]}"
+		-display none -no-reboot -monitor none
+		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+	fi
 else
 qemu=($QEMU "${fw[@]}" -cdrom "$CLI_DIR/$KNAME.iso" -m "$MEM" ${SMP:+-smp "$SMP"}
 	-display none -no-reboot -monitor none
@@ -248,9 +325,17 @@ if [ ${#cmds[@]} -eq 0 ]; then
 	exit
 fi
 
-# scripted: serial console on a pty, type the commands, collect output
-qmp=()
-[ -z "$SCREENSHOT" ] || { rm -f "$CLI_DIR/qmp.sock"; qmp=(-qmp "unix:$CLI_DIR/qmp.sock,server,nowait"); }
+# scripted: serial console on a pty, type the commands, collect output.
+# QEMU starts stopped (-S) and runs on (QMP cont) once the pty is read
+# and QEMU has seen that: its pty backend drops output until its 1s
+# poll finds the reader, and a uart whose bytes are dropped may never
+# send again (qemu's sifive uart, sifive_u: OpenSBI waits on a full
+# fifo); the 16550 just loses them. The QMP socket's path must stay
+# short (108 bytes)
+qsock=$CLI_DIR/qmp.sock
+[ ${#qsock} -lt 100 ] || qsock=/tmp/boot-cli.$$.qmp
+rm -f "$qsock"
+qmp=(-S -qmp "unix:$qsock,server,nowait")
 [ "$VNC" != 1 ] || { rm -f "$CLI_DIR/vnc.sock"; qmp+=(-vnc "unix:$CLI_DIR/vnc.sock"); }
 # the serial line also to serial.log, written by QEMU itself: a console
 # that stays empty here (seen now and then right after another guest)
@@ -314,6 +399,23 @@ fi
 : > "$CLI_DIR/console.log"
 cat "$pts" >> "$CLI_DIR/console.log" &
 pids+=($!)
+python3 - "$qsock" <<'PY' || die "QMP cont failed (log: $CLI_DIR/qemu.log)"
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+for _ in range(50):
+	try:
+		s.connect(sys.argv[1])
+		break
+	except OSError:
+		time.sleep(0.1)
+f = s.makefile('rw')
+f.readline()
+time.sleep(1.5)		# the pty backend's poll (see above)
+for cmd in ({'execute': 'qmp_capabilities'}, {'execute': 'cont'}):
+	f.write(json.dumps(cmd) + '\n')
+	f.flush()
+	f.readline()
+PY
 # type a line only when rc prompts for it (term% , sysname# ): input that
 # arrives while init and cpurc/termrc still run gets lost
 prompted(){
@@ -427,7 +529,7 @@ if [ -n "$SCREENSHOT" ] && [ "$VNC" = 1 ]; then
 	python3 "$ROOT/sys/src/build/host/debug/vncshot.py" "$CLI_DIR/vnc.sock" "$SCREENSHOT" $SHOTPOINTS \
 		> "${SCREENSHOT%.png}.txt" || exit 1
 elif [ -n "$SCREENSHOT" ]; then	# QMP screendump (PPM), stored as PNG
-	python3 - "$CLI_DIR/qmp.sock" "$CLI_DIR/screen.ppm" "$SCREENSHOT" <<'PY'
+	python3 - "$qsock" "$CLI_DIR/screen.ppm" "$SCREENSHOT" <<'PY'
 import json, os, socket, struct, sys, time, zlib
 # no stale picture: the dump is new or there is none. With a GL display
 # (egl-headless, virtio-gpu-gl) QEMU writes it asynchronously: wait for it.

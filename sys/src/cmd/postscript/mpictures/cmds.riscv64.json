@@ -1,0 +1,12 @@
+[
+	{
+		"Name": "cmd-postscript-mpictures-install",
+		"Install": "",
+		"Post": [
+			"python3 /sys/src/build/step/mkinstall.py cmd/postscript/mpictures -- /sys/lib/tmac/tmac.pictures"
+		],
+		"Clean": [
+			"tmac.pictures"
+		]
+	}
+]

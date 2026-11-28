@@ -2,7 +2,7 @@
 # Generate musl's bits/alltypes.h and bits/syscall.h for APE's musl part
 # (sys/src/ape/lib/musl) the way musl's Makefile does, into
 # sys/src/ape/lib/musl/obj/<arch>/include/bits. usage: gen-musl-bits.sh arch
-# (musl's: x86_64, i386, aarch64). A file that comes out the same keeps its time.
+# (musl's: x86_64, i386, aarch64, riscv64). A file that comes out the same keeps its time.
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 M=$ROOT/sys/src/ape/lib/musl

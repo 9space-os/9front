@@ -1,4 +1,4 @@
-# sys/src/build
+# scripts
 
 What building the tree with gcc needs, and below `host/` what only the
 Linux host uses. The tree's root holds only 9front's directories.
@@ -13,7 +13,7 @@ Linux host uses. The tree's root holds only 9front's directories.
 | `ape/`, `mesa/`, `linux/`, `sdl3/`, `glfw/`, `libffi/`, `wayland/`, `rust/` | bringing in and building the ported parts (their vendoring, Mesa's and APE's build) |
 | `host/` | the Linux host's only, left off the CD and the update archives: `guest/`, `hw/`, `replica/`, `check/`, `fix/`, `debug/`, `tests/` (the test suites), `patch-upstream/` (fixes for 9front), `MEMORY.md` (the port's log, German) |
 
-Run the scripts from the tree root; most take `objtype=386|amd64|arm64`
+Run the scripts from the tree root; most take `objtype=386|amd64|arm64|riscv64`
 from the environment (default amd64). The build itself is
 `CC=gcc ARCH=amd64 sys/src/cmd/build/build.exe`.
 
@@ -51,7 +51,7 @@ Run them after a mkfile changes (e.g. after rebasing onto `front`);
 |---|---|
 | `vendor.sh` | a library into the tree from its release as `sys/src/<lib>/VENDOR.json` describes it (version, archive and its sha256, the sources, the public headers): the sources and what they include (the cross gcc's -MM) into `sys/src/<lib>/vendor`, `plan9/` first in the include path, `build.json` for build.exe (step `ape`). `sys/src/build/ape/vendor.sh freetype` |
 
-## step/ — steps the manifests run
+## build/ — steps the manifests run
 
 Called by `build.exe` (Pre/Post steps); rarely run by hand.
 
@@ -80,34 +80,39 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 | `wsys-shaders.sh` | wsys' shaders (`sys/src/cmd/wsys/shaders`, the GPU's blending of layers with alpha) to SPIR-V with the host's glslc, checked in. `sys/src/build/step/wsys-shaders.sh` |
 | `rc/*.rc` | the same steps in rc, for `build.exe` running on 9front itself (self-hosting): `build.exe` maps `bash …/X.sh` and `python3 …/X.py` to `rc …/rc/X.rc`. `lib.rc` holds the shared helpers (`hostcc`: helper programs with the native gcc, `bin2c`, `mkvar`) |
 
-## host/hw/ — the hardware test stick (sys/src/build/host/tests/hw/README.md)
+## hw/ — the hardware test stick (sys/src/build/host/tests/hw/README.md)
 
 | script | what it does |
 |---|---|
 | `mkstick.sh` | build the stick image (9fat with logs, hjfs root with the test runner and test programs) in a QEMU guest; `PACK=1`: a hand-off dir (packed image, collect.py, HOWTO.txt with the dd line). `sys/src/build/host/hw/mkstick.sh [image]` |
 | `collect.py` | copy `hwtest/` from the stick's 9fat (or the image) and print the summaries. `sys/src/build/host/hw/collect.py /dev/sdX [dir]` |
+| `mksd-vf.sh` | the SD card image for the StarFive VisionFive 2 (riscv64, kernel `9vf`): StarFive's layout (the u-boot in the board's flash reads partition 3 only), partitions 1 and 2 empty, 3 FAT with `vf2_uEnv.txt` (its `boot2`), `boot.scr`, `plan9.ini` (console=0, root asked at the prompt) and `9vf.u`; `KERNEL=` another image; `ROOTFS=1` the whole card with partition 4 (nvram and a gefs root by disk/mkfs, `guest/mkdisk.sh MACHINE=vf` in an amd64 guest; plan9.ini `bootargs=local!/dev/sdM0/fs -A`); needs `riscv64/9vf` and `build-boot.sh`. `sys/src/build/host/hw/mksd-vf.sh [image]` |
+| `vf2load.py` | boot a test kernel on the VisionFive 2 over its serial console: stops u-boot at its countdown, loads the image by TFTP (`TFTP=host`, the host's tftp root `$CACHE/hw/tftp`, dnsmasq) or YMODEM, `WDT=` arms the JH7110's watchdog (the board resets itself, no power cycle), `BEFORE=` u-boot commands (`fatwrite` to the card), `TYPE=` lines for bootfs's prompt, `NOSTOP=1` only logs a boot from the card; appends to one log. `sys/src/build/host/hw/vf2load.py /dev/serial/by-id/... $CACHE/hw/vf2.log 9vf.u [seconds]` |
+| `ymodem.py` | YMODEM sender (1K blocks, CRC16) for u-boot's `loady`, vf2load.py's module |
 | `pxe.sh` | boot a machine of the LAN by PXE from this host: proxy DHCP and TFTP by dnsmasq (9boot, the kernel, `/cfg/pxe/<mac>`), the root by ufs; `sys/src/build/host/tests/hw/machines/<machine>`: its plan9.ini lines and firmware; `QEMU=1`: a rehearsal in QEMU. `sys/src/build/host/hw/pxe.sh mac [machine]` |
 | `ufs/` | the 9P file server for the PXE laptops' and the QEMU guests' root: Harvey's ufs (`github.com/Harvey-OS/ninep`, BSD-3-Clause, vendored) with a main of our own that turns TCP keepalive off, so a laptop asleep for more than ~150 s keeps its root; `build.sh OUT` builds it (no network) when OUT is missing or older than a source and prints OUT, the default `UFS` of `pxe.sh` and `sys/src/build/host/guest/boot-cli.sh`. `sys/src/build/host/hw/ufs/build.sh $CLI_DIR/ufs` |
 | `soak.py` | the laptop's working day as a test on a machine booted by `pxe.sh`: `sys/src/build/host/tests/hw/soak.rc` started over MCP (rounds of ui, Vulkan, draw(3), term and Wayland programs in windows, each round checked), watched from here (pings, its log in the PXE root, WLAN transfers, a hang); out in `$CLI_DIR/soak/<date>/`. `sys/src/build/host/hw/soak.py [-m minutes] [-r seconds] [-w wlanaddr] [-H addr] [-n]` |
 | `termcpu.rc` | installed by pxe.sh as a test machine's `/rc/bin/termcpu`: the terminal as its own auth and cpu server (authsrv, rcpu) for drawterm; asks for the keys once, then termrc.local starts it at boot. For testing only |
 | `linux-rtw89-dump.sh` | on a Linux live system (as root): what Linux's rtw89 does with the RTL8852CE (system, IOMMU, lspci of card and bridge, rtw89 reloaded with `debug_mask=0x1000`, BAR2 registers after the firmware download), to compare with aux/rtw89; reads only, writes its report. `sudo sh linux-rtw89-dump.sh` |
 
-## host/guest/ — QEMU guest, install media, boot loaders
+## guest/ — QEMU guest, install media, boot loaders
 
 | script | what it does |
 |---|---|
-| `boot-cli.sh` | boot the built kernel in QEMU; with arguments, type them and print the output. `sys/src/build/host/guest/boot-cli.sh 'ls /bin'` |
+| `boot-cli.sh` | boot the built kernel in QEMU; with arguments, type them and print the output (riscv64: `MACHINE=pf` qemu's PolarFire Icicle Kit, `BOOT=uboot` through u-boot and a FAT disk; `BOOTDISK=` an installed image). `sys/src/build/host/guest/boot-cli.sh 'ls /bin'` |
 | `vfio-gpu.sh` | the host's GPU for a guest (single-GPU VFIO): `sudo sys/src/build/host/guest/vfio-gpu.sh bind [PID]` (GPU and HDMI audio to vfio-pci, /dev/vfio/N for the user, memlock of PID unlimited), `release` (back to amdgpu), `status`. `sys/src/build/host/guest/vfio-gpu.sh` |
 | `vfio-test.sh` | boots the build's kernel with the card passed through (KVM, `-cpu host`) and lists what the guest sees of it (`pci -bv`, configuration space). `sys/src/build/host/guest/vfio-test.sh [cmds]` |
 | `guest-cmd.sh` | one command line into a guest kept running (`HOLD=1 boot-cli.sh`). `sys/src/build/host/guest/guest-cmd.sh 'ps'` |
 | `mcp-guest.sh` | a guest (`HOLD=1 boot-cli.sh`) running the MCP server (`tools/mcp`, MCP_DIR), reachable from the host on 127.0.0.1:18091 (second NIC); `-disks`, no deny list. `sys/src/build/host/guest/mcp-guest.sh aux/virtiogpu` |
 | `mcp.py` | commands and files in that guest over HTTP, much faster than typing on the serial line. `sys/src/build/host/guest/mcp.py wait; sys/src/build/host/guest/mcp.py rc 'ps'` |
-| `build-boot.sh` | build 9front's boot loaders in the guest with its own compilers (mbr, pbs, 9boot*, efi). `sys/src/build/host/guest/build-boot.sh` |
+| `build-boot.sh` | build 9front's boot loaders in the guest with its own compilers (mbr, pbs, 9boot*, efi); u-boot's boot.scr and the kernel images 9qemu.u (arm64), 9virt.u, 9vf.u (riscv64; sys/src/boot/virt, vf). `sys/src/build/host/guest/build-boot.sh` |
 | `build-kencc.sh` | check that the tree still builds with 9front's own compilers: in the guest `mk install` of `/sys/src` and the kernel pc64 with 6c/6a/6l (`boot/mkkencc.rc`). `sys/src/build/host/guest/build-kencc.sh [kernel]` |
+| `kencc-riscv64.sh` | an amd64 guest in which 9front's own tools build riscv64 (jc/ja/jl, mk) on a copy of the sources (`$CLI_DIR/src`, git ls-files: the gcc build leaves `cc.aj`, `virt.c`, ... under mk's names), bound over `/sys/src`, `/sys/include` and `/riscv64`; mk installs land in the copy. No arguments: the guest stays up for `guest-cmd.sh` (`CLI_DIR=~/.cache/9front-riscv-cli`); `KEEP=1` reuses the copy. `sys/src/build/host/guest/kencc-riscv64.sh ['cd /sys/src/libc && objtype=riscv64 mk install']` |
 | `build-self.sh` | self-hosting: the guest builds the whole tree with `build.exe` and the native gcc of `toolchain/gcc` (GCC_DIR; `boot/mkself.rc`) on an ext4 disk made from the copy in `$CLI_DIR/self.$objtype` (`mkfs.ext4 -d`, served by `ext4srv`, read back with `debugfs rdump`), then compares every object with the Linux build (`$CLI_DIR/self.diff`). `KEEP=1` reuses the copy. `[objtype=386] sys/src/build/host/guest/build-self.sh [x.json ...]` |
-| `build-uboot.sh` | u-boot for QEMU arm64 (used by `boot-cli.sh`) |
+| `build-uboot.sh` | u-boot for QEMU arm64, with `objtype=riscv64` for QEMU virt in S-mode (used by `boot-cli.sh`) |
+| `build-dtb.sh` | the device tree of a board qemu emulates without making one (`icicle`: Linux's mpfs-icicle-kit.dts, fetched, cpp + dtc), for `boot-cli.sh MACHINE=pf`. `sys/src/build/host/guest/build-dtb.sh icicle` |
 | `mkiso.sh` | install/live CD, made in the guest. `objtype=386 sys/src/build/host/guest/mkiso.sh`; `PLAN9INI='monitor=i915'` sets lines of the CD's plan9.ini (a GPU driver as the screen from the start) |
-| `mkdisk.sh` | installed disk image (hjfs). `sys/src/build/host/guest/mkdisk.sh` |
+| `mkdisk.sh` | installed disk image (hjfs); riscv64 as 9front's arm64 image (FAT with boot.scr, plan9.ini, 9virt.u). `[objtype=riscv64] sys/src/build/host/guest/mkdisk.sh` |
 | `firmware-used.py` | `firmware.used`: the firmware the tree's GPU and WLAN drivers can load (their sources' MODULE_FIRMWARE, preprocessed as the manifests compile them; rtw89's older formats too); `stage-firmware.py -u` keeps only those of firmware.spec's globs. Run after the drivers change, then `dist/bin/mkfirmware -u`. `sys/src/build/host/guest/firmware-used.py` |
 | `stage-dist.sh` | the distribution tree the guest gets for mkiso/mkdisk; `PROFILE` (minimal, gpu, ui, full) leaves the other groups' files off, `DEV` (gcc, rust, go) picks the languages (`dist/bin/mkcd`); `REPLICA_DIR`, `REPLICA_KEY`, `REPLICA_URL` publish it for pull(1) and put the client on the CD; `FIRMWARE=0` leaves /lib/firmware empty (the firmware alone: `dist/bin/mkfirmware`) |
 | `stage-firmware.py` | the CD's /lib/firmware: linux-firmware's WLAN and GPU firmware under the drivers' names (`firmware.spec`), each file checked against `firmware.list` (sha256); `-u` makes the list anew from `FWDIR` (default /usr/lib/firmware). `sys/src/build/host/guest/stage-firmware.py dir` |
@@ -121,7 +126,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 |---|---|
 | `publish.py` | a staged tree as a replica replica/httpfs serves to replica/pull: db, log, objects by SHA-256, the index signed with RSA (openssl); `-c URL` puts the client side into the stage (`/dist/replica`), `-g key.pem` makes a key; objects neither the new nor the previous index names are removed. `dist/bin/mkcd` runs it for every CD. `sys/src/build/host/replica/publish.py -k key.pem -c URL stage stage.list pubdir` |
 
-## host/check/ — gcc vs. 9front's compilers
+## check/ — gcc vs. 9front's compilers
 
 | script | what it does |
 |---|---|
@@ -141,7 +146,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 | `cmp-lp64.sh` | 6c/6a/6l output built as -m32 vs. -m64 host programs. `sys/src/build/host/check/cmp-lp64.sh 6c file.c` |
 | `i915-upstream.py` | aux/intelgpu and Linux's i915 (`UPSTREAM`): the hunks between two Linux trees that touch our functions, `-c` names still there, `-n` NOTICE's Linux part. `sys/src/build/host/check/i915-upstream.py ~/Devel/linux-6.6 ~/Devel/linux-6.12` |
 
-## host/fix/ — source rewriters for new upstream code
+## fix/ — source rewriters for new upstream code
 
 | script | what it does |
 |---|---|
@@ -151,7 +156,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 | `fixulongmax.py` | `x == ~0UL` with 32-bit ulong → `(ulong)~0UL` |
 | `localize-pc-sources.py` | pc64 manifest: compile `../pc/*.c` as local copies |
 
-## host/debug/ — looking into a running or hung guest
+## debug/ — looking into a running or hung guest
 
 | script | what it does |
 |---|---|

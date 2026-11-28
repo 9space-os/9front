@@ -1,0 +1,36 @@
+[
+	{
+		"Name": "cmd-cc-cc.aj",
+		"Include": [
+			"/$ARCH/cflags.json"
+		],
+		"Install": "/sys/src/cmd/cc/",
+		"Pre": [
+			"bash /sys/src/build/step/yacc.sh -d cc.y"
+		],
+		"Library": "cc.aj",
+		"SourceFiles": [
+			"y.tab.c",
+			"lex.c",
+			"mac.c",
+			"dcl.c",
+			"acid.c",
+			"pickle.c",
+			"bits.c",
+			"com.c",
+			"scon.c",
+			"funct.c",
+			"sub.c",
+			"com64.c",
+			"compat.c",
+			"dpchk.c",
+			"omachcap.c"
+		],
+		"Clean": [
+			"y.tab.c",
+			"y.tab.h",
+			"y.debug",
+			"y.output"
+		]
+	}
+]

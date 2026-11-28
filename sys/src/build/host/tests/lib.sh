@@ -5,6 +5,8 @@ ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # KERNEL (its configuration: pc64, pc, qemu), QEMU, SUFFIX (manifests);
 # KBIN the ELF kernel the build leaves in /$objtype/bin
 eval "$(python3 "$ROOT/sys/src/build/gen/arch.py")" || exit 1
+# riscv64 MACHINE=pf, um: that machine's kernel (sys/src/build/host/guest/boot-cli.sh)
+[ "$objtype" != riscv64 ] || [ -z "$MACHINE" ] || KERNEL=$MACHINE
 KBIN=$objtype/bin/9$KERNEL
 case $objtype in amd64) KDIR=pc64 ;; 386) KDIR=pc ;; *) KDIR=$objtype ;; esac	# sys/src/9/$KDIR
 export objtype SUFFIX KERNEL KBIN KDIR
