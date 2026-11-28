@@ -1514,9 +1514,9 @@ keyequiv(Key *a, Key *b)
 static int
 certequiv(Cert *a, Cert *b)
 {
-	return	a->type == a->type &&
-		a->tag == a->tag &&
-		a->alg == a->alg &&
+	return	a->type == b->type &&
+		a->tag == b->tag &&
+		a->alg == b->alg &&
 		blockequiv(a, b);
 }
 
