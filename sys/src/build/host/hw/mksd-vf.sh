@@ -1,6 +1,6 @@
 #!/bin/bash
 # Make an SD card image for the StarFive VisionFive 2 (JH7110; kernel 9vf,
-# sys/src/9/riscv64/socvf.c): stage 1, a boot partition only.
+# sys/src/9/riscv64/socvf.c): the boot partition, with ROOTFS=1 the root too.
 # StarFive's u-boot in the board's flash (2021.10; boot switches on flash)
 # looks on the sd card (mmc 1) only at partition 3: it fatloads
 # vf2_uEnv.txt from there, imports it and runs boot2. So the card has
@@ -14,7 +14,11 @@
 # for the root.
 #
 # usage: sys/src/build/host/hw/mksd-vf.sh [image]	(default $CLI_DIR/9space-vf2-boot.img)
-#   env:	MB	image size in MB (default 128)
+#   env:	ROOTFS	1: the whole card with a root (partition 4: nvram and gefs,
+#		the distribution by disk/mkfs, mkdisk.sh MACHINE=vf in an amd64
+#		guest; default image 9space-vf2-full.img, 3770 MB): the
+#		board then boots its root from the card
+#	MB	image size in MB (default 128; ROOTFS=1 3770)
 #	KARGS	more plan9.ini lines (name=value, separated by spaces)
 #	KERNEL	another u-boot image of 9vf instead of riscv64/9vf.u (a test kernel)
 # Needs the riscv64 kernel (CC=gcc ARCH=riscv64 sys/src/cmd/build/build.exe:
@@ -24,7 +28,8 @@
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# CLI_DIR (dist/paths.env)
-OUT=${1:-$CLI_DIR/9space-vf2-boot.img}
+if [ "${ROOTFS:-0}" = 1 ]; then OUT=${1:-$CLI_DIR/9space-vf2-full.img}; else OUT=${1:-$CLI_DIR/9space-vf2-boot.img}; fi
+MB_SET=${MB:-}
 MB=${MB:-128}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -64,6 +69,18 @@ done
 echo 'boot2=setenv bootargs; mw.b 0x40100000 0x0 0x10000; fatload ${bootdev} ${devnum}:${bootpart} 0x40100000 plan9.ini; fatload ${bootdev} ${devnum}:${bootpart} 0x60000000 9vf.u; fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size}; bootm 0x60000000 - ${fdtcontroladdr}' \
 	> "$TMP/vf2_uEnv.txt"
 cp "$U" "$TMP/9vf.u"
+
+# ROOTFS=1: the whole card, with the root (mkdisk.sh MACHINE=vf in an amd64
+# guest: partition 4 Plan 9, nvram and a gefs root filled by disk/mkfs from
+# the distribution, plan9.ini's bootargs=local!/dev/sdM0/fs -A; on a larger
+# card gefs -g grows it to its partition)
+if [ "${ROOTFS:-0}" = 1 ]; then
+	[ -z "$KERNEL" ] || die "ROOTFS=1 takes the tree's riscv64/9vf.u, not KERNEL="
+	[ -z "$KARGS" ] || die "ROOTFS=1: no KARGS (mkdisk's plan9.ini)"
+	VF2ENV=$TMP/vf2_uEnv.txt objtype=riscv64 MACHINE=vf MB=${MB_SET:-3770} \
+		bash "$ROOT/sys/src/build/host/guest/mkdisk.sh" "$OUT"
+	exit
+fi
 
 rm -f "$OUT"
 truncate -s ${MB}M "$OUT"
