@@ -149,7 +149,7 @@ pcicfginit(void)
 
 	fmtinstall('T', tbdffmt);
 
-	pcimaxdno = 32;
+	pcimaxdno = 31;
 	if(p = getconf("*pcimaxdno"))
 		pcimaxdno = strtoul(p, 0, 0);
 
