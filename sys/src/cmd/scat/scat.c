@@ -1143,7 +1143,7 @@ lookup(char *s, int doreset)
 	if(t = alpha(s, "expand")){
 		n = 0;
 		if(*t){
-			if(*t<'0' && '9'<*t){
+			if(*t<'0' || '9'<*t){
 		Expanderr:
 				fprint(2, "syntax error in expand\n");
 				return;
