@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0111 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0114 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -225,6 +225,9 @@ change is then front's.
 | 0109 | vnc: screenputc's wrap test is nelem(xbuf) | bug fix |
 | 0110 | libcontrol: text's select syntax check is || | bug fix |
 | 0111 | libscribble: a bad recognizer's error message is a string, not an uninitialized array | bug fix |
+| 0112 | ape/bsd: rcmd closes the listener, not an unset fd2, when the command cannot be sent | bug fix |
+| 0113 | ape/bsd: accept and listen refuse a socket type they have no network for | bug fix |
+| 0114 | wavdec: a data chunk before the format chunk is refused, not decoded from stack contents | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1229,13 +1232,13 @@ register that no longer happens. Found by gcc's
 `-Wtautological-compare`, reviewed by a second agent, compiled with gcc
 and clang for pc and pc64, not run.
 
-### 0086 to 0111: found by gcc's and clang's warnings, second round
+### 0086 to 0114: found by gcc's and clang's warnings, second round
 
 The amd64 sweep of 2026-11-28 ran each of the tree's compiles through gcc
 (`-Wall -Wextra` and more) and clang. It found these: uninitialized
 variables (0086 to 0090), comparisons that are always true or false
 (`&&` for `||`, a function's address, a character against 9, a value
-against itself), `sizeof` where `nelem` is meant on Rune and pointer
+against itself), variables gcc's `-Wmaybe-uninitialized` found unset on one path (0112 to 0114), `sizeof` where `nelem` is meant on Rune and pointer
 arrays, a stray semicolon after a `for`, a nil block used in a refill,
 register offsets used as array indices, and a local array that a pointer
 outlives. Each one comes from 9front's code. The kencc build has them too,

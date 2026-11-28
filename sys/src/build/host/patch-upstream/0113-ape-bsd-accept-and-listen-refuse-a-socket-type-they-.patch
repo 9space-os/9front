@@ -1,8 +1,8 @@
 From 86eea9dffc5abec9fc5d174fc46438bf82d573c8 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sat, 28 Nov 2026 12:30:58 +0100
-Subject: [PATCH 113/114] ape/bsd: accept and listen refuse a socket type they
- have no network for
+Subject: [PATCH] ape/bsd: accept and listen refuse a socket type they have no
+ network for
 
 net was set for SOCK_DGRAM, SOCK_STREAM and SOCK_RDM only; another type
 passed an uninitialized pointer to _sock_data.  They fail with

@@ -1,8 +1,8 @@
 From ba28941e1d4a565ea8e3e667b9e6b35b385828bd Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sat, 28 Nov 2026 12:30:58 +0100
-Subject: [PATCH 114/114] wavdec: a data chunk before the format chunk is
- refused, not decoded from stack contents
+Subject: [PATCH] wavdec: a data chunk before the format chunk is refused, not
+ decoded from stack contents
 
 wav was set only by a fmt chunk; data first left it uninitialized for
 the format switch and string.  wav starts cleared: format 0 goes to the

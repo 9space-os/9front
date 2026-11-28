@@ -1,8 +1,8 @@
 From 0709f712de1b7cebfce5dc1b261e67d8d4cf5854 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sat, 28 Nov 2026 12:30:58 +0100
-Subject: [PATCH 112/114] ape/bsd: rcmd closes the listener, not an unset fd2,
- when the command cannot be sent
+Subject: [PATCH] ape/bsd: rcmd closes the listener, not an unset fd2, when the
+ command cannot be sent
 
 When writing the user names or the command failed, rcmd closed fd2,
 which accept had not set yet (an arbitrary descriptor), and left the
