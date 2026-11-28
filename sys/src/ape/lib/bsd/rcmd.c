@@ -92,7 +92,8 @@ rcmd(char **dst, int port, char *luser, char *ruser, char *cmd, int *fd2p)
 	|| write(fd, ruser, strlen(ruser)+1) < 0
 	|| write(fd, cmd, strlen(cmd)+1) < 0){
 		if(fd2p)
-			close(fd2);
+			close(lfd);
+		close(fd);
 		fprintf(stderr, pbotch);
 		return -1;
 	}
