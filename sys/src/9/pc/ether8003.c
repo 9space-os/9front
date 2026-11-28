@@ -87,7 +87,7 @@ reset8003(Ether* ether, uchar ea[Eaddrlen], uchar ic[8])
 	 * case the default irq gets used.
 	 */
 	if(memcmp(&ea[1], &ic[1], 5) == 0){
-		memset(ic, 0, 8);
+		memset(ic, 0, sizeof(ic));
 		ic[Msr] = (ether->mem>>13) & 0x3F;
 	}
 	else{
@@ -99,7 +99,7 @@ reset8003(Ether* ether, uchar ea[Eaddrlen], uchar ic[8])
 		outb(port+Gp2, 0xAA);
 		inb(port+Msr);				/* wiggle bus */
 		if(inb(port+Gp2) != 0xAA){
-			memset(ic, 0, 8);
+			memset(ic, 0, sizeof(ic));
 			ic[Msr] = (ether->mem>>13) & 0x3F;
 		}
 		else
