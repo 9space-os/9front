@@ -657,7 +657,7 @@ itsallsapesfault(Dir *d, int n)
 		t = atol(d[i].name);
 		if(t > r){
 			c = d[i].name[0];
-			if(c >= '0' && c <= 9)
+			if(c >= '0' && c <= '9')
 				break;
 		}
 		r = t;

@@ -1886,8 +1886,8 @@ bootsecdump32(int fd, Xfs *xf, Dosboot32 *b32)
 			else{
 				fprint(fd, "\nfat info %d\n", fisec);
 				fi = (Fatinfo*)p1->iobuf;
-				fprint(fd, "sig1: 0x%lux sb 0x%lux\n", GLONG(fi->sig1), FATINFOSIG1);
-				fprint(fd, "sig: 0x%lux sb 0x%lux\n", GLONG(fi->sig), FATINFOSIG);
+				fprint(fd, "sig1: 0x%lux sb 0x%lux\n", GLONG(fi->sig1), (ulong)FATINFOSIG1);	/* GCC port: an enum constant is int for gcc, ulong for kencc */
+				fprint(fd, "sig: 0x%lux sb 0x%lux\n", GLONG(fi->sig), (ulong)FATINFOSIG);	/* GCC port: an enum constant is int for gcc, ulong for kencc */
 				fprint(fd, "freeclust: %lud\n", GLONG(fi->freeclust));
 				fprint(fd, "nextfree: %lud\n", GLONG(fi->nextfree));
 				fprint(fd, "reserved: %lud %lud %lud\n", GLONG(fi->resrv), GLONG(fi->resrv+4), GLONG(fi->resrv+8));

@@ -43,6 +43,9 @@ accept(int fd, void *a, int *alen)
 		case SOCK_RDM:
 			net = "il";
 			break;
+		default:
+			errno = EOPNOTSUPP;
+			return -1;
 		}
 
 		/* get control file name from listener process */

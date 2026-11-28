@@ -128,7 +128,7 @@ enum
 };
 
 /* a lease that never expires */
-#define Lforever	~0UL
+#define Lforever	((ulong)~0UL)	/* GCC port: UL is 64-bit, ulong 32 */
 
 /* dhcp states */
 enum {

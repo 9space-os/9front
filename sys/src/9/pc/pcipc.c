@@ -757,7 +757,7 @@ pcicfginit(void)
 			panic("pcicfginit: can't allocate pci mem window");
 
 		ioa = ioreserve(-1, ioa, ioa, "pci");
-		if(ioa == -1UL)
+		if(ioa == (ulong)-1UL)	/* GCC port: UL is 64-bit, ulong 32 */
 			panic("pcicfginit: can't allocate pci io window");
 
 		DBG("Base:  mem=%.8llux io=%lux\n", mema, ioa);

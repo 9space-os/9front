@@ -378,7 +378,7 @@ readctl(Req *r)
 		if (drive->mmctype != Mmcnone) {
 			nwa = getnwa(drive);
 			p = seprint(p, e, " next writable sector ");
-			if (nwa == ~0ul)
+			if (nwa == (ulong)~0ul)	/* GCC port: UL is 64-bit, ulong 32 */
 				p = seprint(p, e, "none; disc full");
 			else
 				p = seprint(p, e, "%lud", nwa);

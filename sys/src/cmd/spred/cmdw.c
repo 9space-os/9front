@@ -163,7 +163,7 @@ cmdline(Win *w)
 
 	q = w->runes + w->opoint;
 	p = buf;
-	while(q < w->runes + w->nrunes && p < buf + nelem(buf) + 1)
+	while(q < w->runes + w->nrunes && p < buf + sizeof buf - UTFmax)
 		p += runetochar(p, q++);
 	*p = 0;
 	w->opoint = w->nrunes;

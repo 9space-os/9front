@@ -35,7 +35,7 @@ static Field p_fields[] =
 	{0}
 };
 
-#define ANYPORT ~0UL
+#define ANYPORT ((ulong)~0UL)	/* GCC port: UL is 64-bit, ulong 32 */
 
 static Mux p_mux[] =
 {
