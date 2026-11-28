@@ -20,7 +20,7 @@ access(const char *name, int mode)
 		1,
 		2,
 		0,
-		2,
+		3,	/* R_OK|X_OK: OEXEC, as libc's access (only approximate) */
 		2,
 		2
 	};
