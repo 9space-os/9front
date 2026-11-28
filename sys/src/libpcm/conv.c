@@ -49,7 +49,7 @@ enum {
 	Nin	= 2048,
 };
 
-#define MAXINT	((int)(~0UL>>1))
+#define MAXINT	((int)(~0U>>1))	/* GCC port: ~0U, 32 bits; gcc's ~0UL>>1 is 2^63-1, cast to int -1 */
 #define MININT	(MAXINT+1)
 
 static int
@@ -311,7 +311,7 @@ uiconv(int *dst, uchar *src, int bits, int skip, int count)
 		case 1:
 			v = (v<<8) | src[--i];
 		}
-		*dst++ = (v << s) - (~0UL>>1);
+		*dst++ = (v << s) - (~0U>>1);	/* GCC port: ~0U, 32 bits */
 		src += skip;
 	}
 }
@@ -337,7 +337,7 @@ Uiconv(int *dst, uchar *src, int bits, int skip, int count)
 		case 1:
 			v = (v<<8) | src[i];
 		}
-		*dst++ = (v << s) - (~0UL>>1);
+		*dst++ = (v << s) - (~0U>>1);	/* GCC port: ~0U, 32 bits */
 		src += skip;
 	}
 }
@@ -472,7 +472,7 @@ uoconv(int *src, uchar *dst, int bits, int skip, int count)
 	b = (bits+7)/8;
 	s = sizeof(uint)*8-bits;
 	while(count--){
-		v = ((~0UL>>1) + *src++) >> s;
+		v = ((~0U>>1) + *src++) >> s;	/* GCC port: ~0U, 32 bits */
 		i = 0;
 		switch(b){
 		case 4:
@@ -497,7 +497,7 @@ Uoconv(int *src, uchar *dst, int bits, int skip, int count)
 	b = (bits+7)/8;
 	s = sizeof(uint)*8-bits;
 	while(count--){
-		v = ((~0UL>>1) + *src++) >> s;
+		v = ((~0U>>1) + *src++) >> s;	/* GCC port: ~0U, 32 bits */
 		i = b;
 		switch(b){
 		case 4:
