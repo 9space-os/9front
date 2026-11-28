@@ -14,3 +14,9 @@ Soc soc = {
 	PHYSPLIC, 96, 1, 2,	/* hart h's supervisor context 2h+1 */
 	PHYSUART, 0, 1, IRQuart, 3686400,
 };
+
+/* sbi's system reset resets the machine (main.c: exit) */
+void
+socreset(void)
+{
+}

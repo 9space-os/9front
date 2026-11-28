@@ -118,6 +118,8 @@ extern int pcicfgrw16(int tbdf, int rno, int data, int read);
 extern int pcicfgrw32(int tbdf, int rno, int data, int read);
 extern void pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
+/* soc*.c */
+extern void socreset(void);
 
 /* bootargs */
 extern void bootargsinit(void);

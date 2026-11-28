@@ -238,6 +238,8 @@ exit(int)
 		zeroprivatepages();
 		poolreset(secrmem);
 
+		/* the board's own reset (the watchdog on vf), should sbi's do nothing */
+		socreset();
 		sbireset(SRSTCOLD);
 	}
 	/* back to the firmware, which can start us again */
