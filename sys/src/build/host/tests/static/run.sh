@@ -45,6 +45,17 @@ ulongmax(){
 }
 check "no ulong == / != a 64-bit ~0UL, -1UL, ~0L (kernel, libraries, commands)" ulongmax
 
+# 2a. the same literal under a shift or cut to a 32-bit type: kencc's ~0UL>>1
+#     is 2^31-1, gcc's 2^63-1, (int)(~0UL>>1) is -1 (libpcm's MAXINT made
+#     every resampled stream silent, tftpd refused every tsize, vmx's PCI
+#     masks were all ones, libmach's IBM() masks wrong); ~0U is 32 bits for both
+ulongshift(){
+	! git grep -nP '\(?(~0|-1)[uU][lL]\)?\s*(>>|<<)|\((int|uint|ulong|u32int|s32int|long)\)\s*\(?\s*\(?(~0|-1)[uU][lL]\b(?![lL])' -- \
+		'sys/src/9/*.[ch]' 'sys/src/lib*.[ch]' 'sys/src/cmd/*.[ch]' 'sys/src/games/*.[ch]' 'sys/src/ape/*.[ch]' |
+		grep -vE "sys/src/cmd/(cc|[5678kqv][ac]|gs)/|sys/src/9/(xen|teg2)/|sys/src/ape/lib/musl/" | grep -v 'GCC port'
+}
+check "no 64-bit ~0UL, -1UL shifted or cut to 32 bits (kernel, libraries, commands, APE)" ulongshift
+
 # 3. explicit casts to an unnamed member's type: gcc does not adjust the
 #    address like 8c; every remaining cast must be reviewed (allow list)
 casts(){
