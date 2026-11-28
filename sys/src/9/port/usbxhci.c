@@ -229,6 +229,7 @@ struct Port
 {
 	char	spec[4];
 	int	proto;
+	int	ocpower;	/* powered again after an over-current (portstatus) */
 
 	u32int	*reg;
 };
@@ -1793,6 +1794,19 @@ portstatus(Hci *hp, int port)
 
 	ps = 0;
 	psc = ctlr->port[port-1].reg[PORTSC];
+	/*
+	 * An over-current takes the port's power (PP clear, OCC set) and
+	 * nobody gives it back: usbd powers each port once. When it has
+	 * passed (OCA clear), power the port again and acknowledge OCC.
+	 * The VL805 (VisionFive 2) latches one at power-on on two of its
+	 * ports. At most three times a port: a real short would repeat.
+	 */
+	if((psc & (OCC|PP|OCA)) == OCC && ctlr->port[port-1].ocpower < 3){
+		ctlr->port[port-1].ocpower++;
+		print("xhci: port %d: powered again after an over-current\n", port);
+		ctlr->port[port-1].reg[PORTSC] = (psc & ~(PED|CSC|PEC|WRC|OCC|PRC|PLC|CEC|PR|WPR)) | OCC | PP;
+		psc = ctlr->port[port-1].reg[PORTSC];
+	}
 	if(psc & CCS)	ps |= HPpresent;
 	if(psc & PED)	ps |= HPenable;
 	if(psc & OCA)	ps |= HPovercurrent;
