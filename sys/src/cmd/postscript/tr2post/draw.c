@@ -277,7 +277,7 @@ parsebuf(char *buf)
  *
  */
 
-	for( ; p != nil ; p = q ) {
+	for( p = buf ; p != nil ; p = q ) {
 		if( q = strchr(p, ' ') ) {
 			*q++ = '\0';
 		}

@@ -91,7 +91,7 @@ glyphout(Rune rune, char *stoken, BOOLEAN specialflag) {
 	struct psfent *psfp;
 	int i, t;
 	int fontid;	/* this is the troff font table index, not the mounted font table index */
-	int mi, fi, wid;
+	int mi = 0, fi, wid;
 	Rune r;
 
 	settrfont();
@@ -108,7 +108,7 @@ if (debug) fprint(2, "	looking through current font: trying %s\n", troffontab[fo
 		/* check special fonts for the special character */
 		/* cycle through the (troff) mounted fonts starting at the next font */
 		for (mi=0; mi<fontmnt; mi++) {
-			if (troffontab[fontid].trfontid==0) error(WARNING, "glyphout:troffontab[%d].trfontid=0x%x, botch!\n",
+			if (troffontab[fontid].trfontid==0) error(WARNING, "glyphout:troffontab[%d].trfontid=%#p, botch!\n",
 				fontid, troffontab[fontid].trfontid);
 			if (fontmtab[mi]==0) {
 				if (debug) fprint(2, "fontmtab[%d]=%#p, fontmnt=%d\n", mi, fontmtab[mi], fontmnt);
@@ -147,6 +147,7 @@ if (debug) fprint(2, "	looking through font at position 1: trying %s\n", troffon
 
 	/* use the peter face in lieu of the character that we couldn't find */
 	rune = 'p';	stoken = "pw";
+	if (fontmnt > 0)
 	for (i=(mi+1)%fontmnt; i!=mi; i=(i+1)%fontmnt) {
 		if (fontmtab[i]==0) {
 			if (debug) fprint(2, "fontmtab[%d]=%#p\n", i, fontmtab[i]);
