@@ -47,6 +47,9 @@ listenproc(Rock *r, int fd)
 	case SOCK_RDM:
 		net = "il";
 		break;
+	default:
+		errno = EOPNOTSUPP;
+		return -1;
 	}
 
 	strcpy(listen, r->ctl);
