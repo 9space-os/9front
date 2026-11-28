@@ -691,7 +691,7 @@ reset(Ether* edev)
 		for(i = 0; i < Eaddrlen; i++)
 			edev->ea[i] = vin8(&ctlr->dev, Vnet_mac0+i);
 	} else {
-		for(i = 0; i < Eaddrlen; i++);
+		for(i = 0; i < Eaddrlen; i++)
 			vout8(&ctlr->dev, Vnet_mac0+i, edev->ea[i]);
 	}
 
