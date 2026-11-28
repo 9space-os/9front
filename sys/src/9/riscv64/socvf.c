@@ -43,24 +43,87 @@ pciintrdisable(int, void (*)(Ureg*, void*), void*)
 }
 
 /*
- * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
- * 1.2 of the board's flash) returns nothing and resets nothing. The
- * registers after NetBSD's jh7110_wdt.c and jh7110_clkc.c: syscrg's
- * gates wdt_apb and wdt_core (clocks 122, 123, bit 31), its resets 109
- * and 110 (assert word 3, bits 13 and 14) released; the watchdog
- * unlocked, reset enabled, loaded, started by its interrupt enable. It
- * counts down from the load value twice on the 24MHz oscillator before
- * it resets. Both blocks are below 1 GB: vmap maps them directly, safe
- * on exit's path.
+ * the JH7110's clock and reset generators (syscrg, aoncrg), after
+ * NetBSD's jh7110_clkc.c: a clock's register at 4*id, its gate bit 31
+ * (the dividers and muxes stay as u-boot set them); resets as bits of
+ * assert words (released at 0), syscrg's from 0x2f8, aoncrg's from
+ * 0x38. The ids are the device tree's (dt-bindings starfive,jh7110-crg.h).
+ * Both blocks are below 1 GB: vmap maps them directly (no lock, no
+ * allocation), so this is safe on exit's path too.
  */
 enum {
 	Syscrg		= 0x13020000,
-	Clkwdtapb	= 122*4,
-	Clkwdtcore	= 123*4,
+	Sysrst		= 0x2f8,
+	Aoncrg		= 0x17000000,
+	Aonrst		= 0x38,
 	Clken		= 1<<31,
-	Rstassert3	= 0x2f8 + 3*4,
-	Rstwdt		= 1<<13 | 1<<14,
+};
 
+static void
+clkon(uintptr crg, int id)
+{
+	volatile u32int *r;	/* volatile: device registers */
+
+	r = vmap(crg, 0x400);
+	r[id] |= Clken;
+	coherence();
+}
+
+static void
+rstoff(uintptr crg, int assert, int id)
+{
+	volatile u32int *r;	/* volatile: device registers */
+	int i;
+
+	r = vmap(crg, 0x400);
+	r[assert/4 + id/32] &= ~(1<<(id%32));
+	coherence();
+	/* the status word after the assert words: 1 once released */
+	for(i = 0; i < 1000 && (r[assert/4 + (crg == Syscrg ? 4 : 1) + id/32] & 1<<(id%32)) == 0; i++)
+		microdelay(1);
+}
+
+/*
+ * the gmacs' clocks and resets (the device tree's ethernet nodes),
+ * which u-boot turns off when it is done with its network: else the
+ * whole register block reads 0. gmac0 is in the always-on domain.
+ */
+void
+socetheron(int ctlrno)
+{
+	switch(ctlrno){
+	case 0:
+		clkon(Aoncrg, 2);	/* gmac0_ahb */
+		clkon(Aoncrg, 3);	/* gmac0_axi */
+		clkon(Aoncrg, 5);	/* gmac0_tx */
+		clkon(Syscrg, 108);	/* gmac0_gtxclk */
+		clkon(Syscrg, 109);	/* gmac0_ptp */
+		clkon(Syscrg, 110);	/* gmac_phy */
+		clkon(Syscrg, 111);	/* gmac0_gtxc */
+		rstoff(Aoncrg, Aonrst, 0);	/* gmac0 axi */
+		rstoff(Aoncrg, Aonrst, 1);	/* gmac0 ahb */
+		break;
+	case 1:
+		clkon(Syscrg, 97);	/* gmac1_ahb */
+		clkon(Syscrg, 98);	/* gmac1_axi */
+		clkon(Syscrg, 102);	/* gmac1_ptp */
+		clkon(Syscrg, 105);	/* gmac1_tx */
+		clkon(Syscrg, 107);	/* gmac1_gtxc */
+		rstoff(Syscrg, Sysrst, 66);	/* gmac1 axi */
+		rstoff(Syscrg, Sysrst, 67);	/* gmac1 ahb */
+		break;
+	}
+}
+
+/*
+ * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
+ * 1.2 of the board's flash) returns nothing and resets nothing. After
+ * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,
+ * its resets (109, 110) released; unlocked, reset enabled, loaded,
+ * started by its interrupt enable. It counts down from the load value
+ * twice on the 24MHz oscillator before it resets.
+ */
+enum {
 	Wdt		= 0x13070000,
 	Wdtload		= 0x000/4,
 	Wdtctl		= 0x008/4,
@@ -74,16 +137,13 @@ enum {
 void
 socreset(void)
 {
-	volatile u32int *crg, *wdt;	/* volatile: device registers */
+	volatile u32int *wdt;	/* volatile: device registers */
 
-	crg = vmap(Syscrg, 0x400);
+	clkon(Syscrg, 122);
+	clkon(Syscrg, 123);
+	rstoff(Syscrg, Sysrst, 109);
+	rstoff(Syscrg, Sysrst, 110);
 	wdt = vmap(Wdt, 0x1000);
-	if(crg == nil || wdt == nil)
-		return;
-	crg[Clkwdtapb/4] |= Clken;
-	crg[Clkwdtcore/4] |= Clken;
-	crg[Rstassert3/4] &= ~Rstwdt;
-	coherence();
 	wdt[Wdtlock] = Wdtunlock;
 	wdt[Wdtctl] = Wdtresen;
 	wdt[Wdtintclr] = 1;

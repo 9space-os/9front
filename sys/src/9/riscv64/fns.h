@@ -120,6 +120,7 @@ extern void pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
 /* soc*.c */
 extern void socreset(void);
+extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */
 
 /* bootargs */
 extern void bootargsinit(void);

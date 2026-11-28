@@ -6,8 +6,8 @@
  * imx8/etherimx.c: Bpool, kprocs for receive, transmit and the sent
  * buffers, the phy through ethermii. The controllers where the
  * machine has them (soc.ether, soc.etherirq); the dma is coherent
- * (dmaflush for others). Clocks and resets are the firmware's (u-boot
- * probes both); the phy's rgmii delays and tx clock inversion are the
+ * (dmaflush for others). Clocks and resets on by socetheron (u-boot
+ * turns them off when it leaves its network); the phy's rgmii delays and tx clock inversion are the
  * board's (soc.etherphy, from the board's device tree). The mac address:
  * plan9.ini's ea=, else the device tree's local-mac-address (u-boot's
  * ethaddr, soc.etherea), else what u-boot left in the registers.
@@ -690,6 +690,7 @@ pnp(Ether *edev)
 			ctlr = malloc(sizeof *ctlr);
 			if(ctlr == nil)
 				break;
+			socetheron(i);	/* its clocks and resets (socvf.c) */
 			ctlr->regs = vmap(soc.ether[i], 0x2000);
 			if(ctlr->regs == nil){
 				free(ctlr);
