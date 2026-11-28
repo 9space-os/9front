@@ -28,6 +28,9 @@
 			"-gdwarf-2",
 			"-ggdb",
 			"-O0",
+			"-fno-strict-aliasing",
+			"-fwrapv",
+			"-fno-delete-null-pointer-checks",
 			"-static"
 		],
 		"Oflags": [
