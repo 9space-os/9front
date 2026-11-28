@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0084 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -198,6 +198,7 @@ change is then front's.
 | 0082 | cec: muxproc clears the whole Muxproc, not sizeof a pointer | cleanup |
 | 0083 | spf: spfinit clears the whole Squery, not sizeof a pointer (cidrtail and ptrmatch started as stack contents) | bug fix |
 | 0084 | venti/fixarenas: readdisk fills len bytes with 0xFB past the partition, not sizeof a pointer | bug fix |
+| 0085 | usbuhci: drop the port guess that never ran; two root ports, as the BSDs | cleanup |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1184,3 +1185,15 @@ not run.
   of the buffer was not set to 0xFB, so the hash over it was not
   deterministic. `pagein`'s lines of the same form stay unchanged: there
   `buf` is the global 4 MB array.
+
+### 0085 usbuhci: drop the port guess that never ran; two root ports, as the BSDs
+
+`init` counted ports 2 to 5 when `(sts & PSreserved1) == 1`.
+`PSreserved1` is 0x0080, so the test was never true and every controller
+kept its two ports. Fixing the test to `!= 0` (as Linux counts ports)
+would probe and zero registers beyond the two that UHCI defines, and
+could add phantom ports. The BSDs use two ports, and the loop is removed
+here too. Behaviour is unchanged, apart from one read of a reserved
+register that no longer happens. Found by gcc's
+`-Wtautological-compare`, reviewed by a second agent, compiled with gcc
+and clang for pc and pc64, not run.
