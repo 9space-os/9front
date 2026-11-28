@@ -145,7 +145,7 @@ socmmcon(int n)
  * its resets (109, 110) released; unlocked, reset enabled, loaded,
  * started by its interrupt enable. It counts down from the load value
  * twice on the 24MHz oscillator before it resets: in ms milliseconds
- * (at most 357 s); a second call rearms it.
+ * (at most 357 s); a later call shortens it, never lengthens it.
  */
 enum {
 	Wdt		= 0x13070000,
@@ -161,8 +161,20 @@ enum {
 void
 socreset(int ms)
 {
+	static Lock lk;
+	static uvlong until;	/* the reset armed: its time, 0 none */
 	volatile u32int *wdt;	/* volatile: device registers */
+	uvlong now, hz, t;
 
+	/* the harts exit together: one at a time, and never later than armed */
+	now = fastticks(&hz);
+	t = now + (uvlong)ms*hz/1000;
+	lock(&lk);
+	if(until != 0 && t >= until){
+		unlock(&lk);
+		return;
+	}
+	until = t;
 	clkon(Syscrg, 122);
 	clkon(Syscrg, 123);
 	rstoff(Syscrg, Sysrst, 109);
@@ -171,8 +183,9 @@ socreset(int ms)
 	wdt[Wdtlock] = Wdtunlock;
 	wdt[Wdtctl] = Wdtresen;
 	wdt[Wdtintclr] = 1;
-	wdt[Wdtload] = 24000*ms/2;	/* counted down twice */
+	wdt[Wdtload] = (uvlong)24000*ms/2;	/* counted down twice */
 	wdt[Wdtctl] = Wdtresen | Wdtinten;
 	wdt[Wdtlock] = 1;
 	coherence();
+	unlock(&lk);
 }
