@@ -266,7 +266,7 @@ rdmagic(void)
 	for(int i = 0; i < 6; i++)
 		print("%#x,", buf[i]);
 
-	sysfatal("Out of phase(%s)--get MERT help", buf);
+	sysfatal("Out of phase(%s)--get MERT help", (char*)buf);
 }
 
 void
