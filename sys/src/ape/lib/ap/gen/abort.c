@@ -16,4 +16,13 @@ abort(void)
 		__plan9_abort();
 #endif
 	kill(getpid(), SIGABRT);
+	/*
+	 * GCC port: abort is _Noreturn, gcc puts no return after this.  The
+	 * signal was caught and its handler returned, or it is ignored:
+	 * again with its default action, which ends the process; _exit if
+	 * even that comes back.
+	 */
+	signal(SIGABRT, SIG_DFL);
+	kill(getpid(), SIGABRT);
+	_exit(1);
 }
