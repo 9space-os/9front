@@ -32,7 +32,7 @@ init(Vga* vga, Ctlr* ctlr)
 	 * take it from the mode.
 	 * Check it's within range.
 	 */
-	if(vga->f == 0)
+	if(vga->f[0] == 0)
 		vga->f[0] = vga->mode->frequency;
 	if(vga->f[0] > pclk)
 		error("%s: invalid pclk - %ld\n", ctlr->name, vga->f[0]);
