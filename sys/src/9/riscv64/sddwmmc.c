@@ -110,6 +110,7 @@ struct Ctlr {
 	int	fifow;			/* bytes per fifo word, 4 or 8 */
 	int	fifodepth;		/* in fifo words */
 	ulong	clk;			/* the card clock (ciu) */
+	ulong	maxhz;			/* the card's clock at most (dwmmcbus) */
 
 	Rendez	r;
 	u32int	sts;			/* interrupts seen since the command */
@@ -332,6 +333,9 @@ dwmmcinit(SDio *io)
 		c->clk = strtoul(p, nil, 0);
 	if(c->clk == 0)
 		c->clk = 50000000;
+	c->maxhz = 25000000;
+	if((p = getconf("*dwmmcmaxhz")) != nil)
+		c->maxhz = strtoul(p, nil, 0);
 	ver = rd(c, Verid) & 0xFFFF;
 	c->fifo = (ver >= 0x240A? 0x200: 0x100)/4;
 	c->fifow = ((rd(c, Hcon) >> Hdatashift) & 7) == 2? 8: 4;
@@ -509,6 +513,16 @@ dwmmcbus(SDio *io, int width, int speed)
 		wr(c, Ctype, Width8);
 		break;
 	}
+	/*
+	 * at most 25MHz (default speed): with programmed i/o the fifo fills
+	 * while the interrupt drains it, the host stops the card clock
+	 * inside a block, and at high speed's 50MHz (the JH7110's 49.5MHz:
+	 * pll2 1188MHz /3 /8) the reads after a stop come with data crc
+	 * errors (Rintsts bit 7; gefs after a ream). The internal dma would
+	 * lift it; *dwmmcmaxhz= overrides.
+	 */
+	if(speed > c->maxhz)
+		speed = c->maxhz;
 	if(speed)
 		setclock(c, speed);
 }
