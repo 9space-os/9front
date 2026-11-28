@@ -322,6 +322,7 @@ dwmmcinit(SDio *io)
 	if(n >= nelem(soc.dwmmc) || soc.dwmmc[n] == 0)
 		return -1;
 	c = &dwmmcctlr[n];
+	socmmcon(n);	/* its clocks and reset (socvf.c) */
 	c->regs = vmap(soc.dwmmc[n], 0x1000);
 	if(c->regs == nil)
 		return -1;

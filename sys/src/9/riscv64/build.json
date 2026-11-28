@@ -721,7 +721,8 @@
 					"ethersink",
 					"ethermedium",
 					"loopbackmedium",
-					"netdevmedium"
+					"netdevmedium",
+					"sddwmmc"
 				],
 				"Ip": [
 					"tcp",

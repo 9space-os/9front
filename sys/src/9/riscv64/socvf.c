@@ -116,6 +116,27 @@ socetheron(int ctlrno)
 }
 
 /*
+ * the sd card's and emmc's hosts (soc.dwmmc 0: sdio1, 1: sdio0, the
+ * device tree's mmc nodes): their bus and card clocks, their reset
+ */
+void
+socmmcon(int n)
+{
+	switch(n){
+	case 0:
+		clkon(Syscrg, 92);	/* sdio1_ahb */
+		clkon(Syscrg, 94);	/* sdio1_sdcard */
+		rstoff(Syscrg, Sysrst, 65);	/* sdio1 ahb */
+		break;
+	case 1:
+		clkon(Syscrg, 91);	/* sdio0_ahb */
+		clkon(Syscrg, 93);	/* sdio0_sdcard */
+		rstoff(Syscrg, Sysrst, 64);	/* sdio0 ahb */
+		break;
+	}
+}
+
+/*
  * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
  * 1.2 of the board's flash) returns nothing and resets nothing. After
  * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,

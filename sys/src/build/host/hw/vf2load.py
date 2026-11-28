@@ -18,10 +18,12 @@ Environment:
   BEFORE='a;b'  u-boot commands run before the boot (e.g. setenv bootargs;
                 fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size})
   TYPE='a;b'    lines typed at bootfs's "bootargs is" prompt, TYPEGAP
-                seconds apart (default 3)
+                seconds apart (default 3); split at newlines instead if
+                TYPE has any (for lines that hold a ;)
   INI=name      plan9.ini from the tftp root instead of the card's
   FACTOTUM=1    answer factotum's questions (as boot-cli.sh) and type TYPE's
                 lines at each rc prompt: for a root over the network
+  REBOOT=1      first reboot a running 9vf (types echo reboot >/dev/reboot)
   NOSTOP=1      only log the next boot from the card (u-boot's own autoboot)
   WAIT=seconds  how long to wait for the countdown (default 600)
 Only RAM is written, unless BEFORE writes (fatwrite to the card).
@@ -69,6 +71,12 @@ t0 = time.time()
 buf = b''
 
 
+def typelines():
+	"""TYPE's lines: split at newlines if it has any (a line may hold a ;), else at ;"""
+	t = os.environ.get('TYPE', '')
+	return [x for x in t.split('\n' if '\n' in t else ';') if x]
+
+
 def read(t):
 	global buf
 	end = time.time() + t
@@ -108,23 +116,25 @@ ANSWERS = ((b'authid: ', b'glenda'), (b'authdom: ', b'9front'), (b'secstore key:
 
 
 def answer(end):
+	"""each question answered once where it appears (kernel output may follow
+	it on the same line); TYPE's lines at each new rc prompt"""
 	global buf
-	typed = [x for x in os.environ.get('TYPE', '').split(';') if x]
+	typed = typelines()
 	done = 0
 	while time.time() < end:
 		read(0.5)
-		line = buf[buf.rfind(b'\n')+1:].rstrip(b'\r')
-		if len(buf) == done:
-			continue
 		for q, a in ANSWERS:
-			if q in line and (line.endswith(b': ') or line.endswith(b']: ')):
+			i = buf.rfind(q)
+			if i >= done:
+				time.sleep(0.3)
 				os.write(fd, a + b'\r')
-				done = len(buf)
+				done = i + len(q)
 				break
 		else:
-			if typed and (line.endswith(b'% ') or line.endswith(b'term% ') or line.endswith(b'cpu% ')):
+			i = max(buf.rfind(b'\n% '), buf.rfind(b'\nterm% '), buf.rfind(b'\ncpu% '))
+			if typed and i >= done and buf.endswith((b'% ', b'%  ')):
 				os.write(fd, typed.pop(0).encode() + b'\r')
-				done = len(buf)
+				done = i + 3
 
 
 def cmd(c, t=3):
@@ -139,7 +149,7 @@ if os.environ.get('NOSTOP'):
 	if not wait(b'Hit any key', float(os.environ.get('WAIT', '600')), stall=True):
 		sys.exit('no "Hit any key" in time')
 	end = time.time() + after
-	typed = [x for x in os.environ.get('TYPE', '').split(';') if x]
+	typed = typelines()
 	if typed and wait(b'bootargs is', after):
 		for x in typed:
 			time.sleep(float(os.environ.get('TYPEGAP', '3')))
@@ -148,6 +158,19 @@ if os.environ.get('NOSTOP'):
 	read(max(0, end - time.time()))
 	print('ok')
 	sys.exit(0)
+
+# REBOOT=1: a running 9vf (at bootfs's prompt or in rc) reboots first (its
+# watchdog reset), so a board that came up from the card needs no power cycle
+if os.environ.get('REBOOT'):
+	# bootfs's prompt knows only !rc (bootrc's ask); in rc (that one, or
+	# a running system's) the reboot. Pauses: what comes while bootrc is
+	# still busy with the line before gets lost
+	os.write(fd, b'\r')
+	read(2)
+	os.write(fd, b'!rc\r')
+	read(2)
+	os.write(fd, b'echo reboot >/dev/reboot\r')
+	read(1)
 
 # at a prompt already: a return gives it again; else wait for the countdown
 os.write(fd, b'\r')
@@ -207,7 +230,7 @@ for c in ('mw.b 0x40100000 0x0 0x10000',) + (('tftpboot 0x40100000 ' + ini,) if 
 buf = b''
 os.write(fd, b'bootm 0x60000000 - ${fdtcontroladdr}\r')
 end = time.time() + after
-typed = [x for x in os.environ.get('TYPE', '').split(';') if x]	# TYPE='a;b': lines for the bootargs prompt
+typed = typelines()	# TYPE='a;b': lines for the bootargs prompt
 if os.environ.get('FACTOTUM'):
 	answer(end)
 elif typed and wait(b'bootargs is', after):
