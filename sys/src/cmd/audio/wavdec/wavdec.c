@@ -69,6 +69,7 @@ main(int argc, char **argv)
 	if(memcmp(getcc(buf), "WAVE", 4) != 0)
 		sysfatal("not a wave file");
 
+	memset(&wav, 0, sizeof wav);	/* a data chunk before fmt: format 0, not supported */
 	for(;;){
 		getcc(buf);
 		len = get4();

@@ -53,7 +53,7 @@ getmask(uchar *m, ulong v)
 	int i;
 
 	m[0] = m[1] = 0;
-	if(v != ~0L && v & (1<<31) && v & 1){	/* MB > ME */
+	if(v != (ulong)~0L && v & (1<<31) && v & 1){	/* MB > ME */	/* GCC port: ~0L is 64-bit, ulong 32 */
 		if(getmask(m, ~v)){
 			i = m[0]; m[0] = m[1]+1; m[1] = i-1;
 			return 1;

@@ -39,8 +39,8 @@ union FPdbleword
 {
 	double	x;
 	struct {	/* little endian */
-		long lo;
-		long hi;
+		int lo;	/* GCC port: int, kencc's 32-bit long; gcc's long is 64 bits and hi lay past the double */
+		int hi;
 	};
 };
 

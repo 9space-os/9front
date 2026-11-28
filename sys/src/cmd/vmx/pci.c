@@ -240,7 +240,7 @@ pciio(int isin, u16int port, u32int val, int sz, void *)
 	case 0x10cf8: return cfgaddr & ~0x7f000003;
 	case 0xcfc: case 0xcfd: case 0xcfe: case 0xcff:
 		val <<= 8 * (port & 3);
-		mask = -1UL >> 32 - 8 * sz << 8 * (port & 3);
+		mask = ~0U >> 32 - 8 * sz << 8 * (port & 3);	/* GCC port: ~0U, 32 bits: -1UL>>24 was 0xffffffffff, every mask all ones */
 		if((cfgaddr & 1<<31) != 0 && (d = findpcidev(cfgaddr & 0xffff00), d != nil))
 			pciwrite(d, cfgaddr & 0xfc, val, mask);
 		return 0;

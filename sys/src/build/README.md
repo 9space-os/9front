@@ -132,6 +132,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 |---|---|
 | `cmp-struct-layout.sh` | struct sizes against kencc's (long 32 bit, `#pragma pack`); no argument: all known file/wire formats. `sys/src/build/host/check/cmp-struct-layout.sh` |
 | `find-long-io.py` | candidates: `long` data written to or read from files, wire, devices. `sys/src/build/host/check/find-long-io.py sys/src/cmd/cwfs` |
+| `find-common-mismatch.py` | globals (common symbols, `-fcommon`) with two sizes: between a library's members, a program's objects, or a program's objects and its binary (a library's definition of another size took it over); arrays declared without a size pass (DWARF); only objects of `$objtype` (the arches share the source directories' objects). In `tests/build`. `objtype=arm64 sys/src/build/host/check/find-common-mismatch.py` |
 | `find-spinloops.sh` | busy-wait loops gcc made endless, in a kernel binary. `sys/src/build/host/check/find-spinloops.sh amd64/bin/9pc64` |
 | `find-dropped-volatile.py` | where a kernel drops vmap's volatile from a device register's pointer, casts too (`-Wdiscarded-qualifiers -Wcast-qual` on every kernel source); in `sys/src/build/host/tests/static`. `sys/src/build/host/check/find-dropped-volatile.py [pc64 pc arm64]` |
 | `find-narrow-mmio.py` | volatile loads gcc made narrower than their type (a register read as a byte), from the GIMPLE dump's volatile loads and the objects' reads per line; x86 kernels; in `sys/src/build/host/tests/static`. `sys/src/build/host/check/find-narrow-mmio.py [manifest...]` |

@@ -2191,7 +2191,6 @@ static void
 init(Hci *hp)
 {
 	Ctlr *ctlr;
-	int sts;
 	int i;
 
 	ctlr = hp->Hciimpl.aux;
@@ -2204,15 +2203,6 @@ init(Hci *hp)
 		INS(Cmd), INS(Status), INS(SOFmod));
 	dprint(" flb %#ulx frno %#ux psc0 %#ux psc1 %#ux",
 		INL(Flbaseadd), INS(Frnum), INS(PORT(0)), INS(PORT(1)));
-	/* guess other ports */
-	for(i = 2; i < 6; i++){
-		sts = INS(PORT(i));
-		if(sts != 0xFFFF && (sts & PSreserved1) == 1){
-			dprint(" psc%d %#ux", i, sts);
-			hp->nports++;
-		}else
-			break;
-	}
 	for(i = 0; i < hp->nports; i++)
 		OUTS(PORT(i), 0);
 	iunlock(&ctlr->Lock);

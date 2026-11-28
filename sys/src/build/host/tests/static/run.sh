@@ -46,12 +46,28 @@ check "manifests match sys/src/build/linux/genbuild.py" python3 sys/src/build/li
 check "LinuxKPI holds no GPL text of Linux (sys/src/build/linux/provenance.py --check)" \
 	python3 sys/src/build/linux/provenance.py --check
 
-# 2. no 32-bit ulong compared against the 64-bit ~0UL (sys/src/build/host/fix/fixulongmax.py)
+# 2. no 32-bit ulong compared against a 64-bit all-ones UL or L literal
+#    (sys/src/build/host/fix/fixulongmax.py): ~0UL, ~0ul, -1UL, ~0L in a
+#    comparison, or a macro that is one (dhcp.h's Lforever, snoopy's
+#    ANYPORT); marked GCC port lines are the fixed ones, an enum's value
+#    (venti's Unspecified) is clang's -Wtautological-constant-out-of-range-compare's
 ulongmax(){
-	! grep -rnP "[!=]=\s*~0UL\b(?!L)|~0UL\s*[!=]=" sys/src/9/port sys/src/9/pc sys/src/9/ip \
-		sys/src/lib* sys/src/cmd --include=*.c | grep -vE "/cmd/(cc|[5678kqv][ac]|gs)/"
+	! git grep -nP '[!=]=\s*\(?(~0|-1)[uU]?[lL]\b(?![lL])|(~0|-1)[uU]?[lL]\b(?![lL])\s*[!=]=|^#define\s+\w+\s+\(?(~0|-1)[uU]?[lL]\)?\s*($|/)' -- \
+		'sys/src/9/*.[ch]' 'sys/src/lib*.[ch]' 'sys/src/cmd/*.[ch]' 'sys/src/games/*.[ch]' |
+		grep -vE "sys/src/cmd/(cc|[5678kqv][ac]|gs)/|sys/src/9/xen/" | grep -v 'GCC port'
 }
-check "no ulong == / != ~0UL (kernel, libraries, commands)" ulongmax
+check "no ulong == / != a 64-bit ~0UL, -1UL, ~0L (kernel, libraries, commands)" ulongmax
+
+# 2a. the same literal under a shift or cut to a 32-bit type: kencc's ~0UL>>1
+#     is 2^31-1, gcc's 2^63-1, (int)(~0UL>>1) is -1 (libpcm's MAXINT made
+#     every resampled stream silent, tftpd refused every tsize, vmx's PCI
+#     masks were all ones, libmach's IBM() masks wrong); ~0U is 32 bits for both
+ulongshift(){
+	! git grep -nP '\(?(~0|-1)[uU][lL]\)?\s*(>>|<<)|\((int|uint|ulong|u32int|s32int|long)\)\s*\(?\s*\(?(~0|-1)[uU][lL]\b(?![lL])' -- \
+		'sys/src/9/*.[ch]' 'sys/src/lib*.[ch]' 'sys/src/cmd/*.[ch]' 'sys/src/games/*.[ch]' 'sys/src/ape/*.[ch]' |
+		grep -vE "sys/src/cmd/(cc|[5678kqv][ac]|gs)/|sys/src/9/(xen|teg2)/|sys/src/ape/lib/musl/" | grep -v 'GCC port'
+}
+check "no 64-bit ~0UL, -1UL shifted or cut to 32 bits (kernel, libraries, commands, APE)" ulongshift
 
 # 3. explicit casts to an unnamed member's type: gcc does not adjust the
 #    address like 8c; every remaining cast must be reviewed (allow list)
@@ -65,11 +81,14 @@ check "no unreviewed casts to embedded member types" casts
 
 # 3b. casts the port added relative to 9front: only pointer-to-pointer
 #     ones (void** -> T**, which gcc requires) and documented ones
-#     (/* GCC port: ... */, e.g. union members) may remain; member
+#     (/* GCC port: ... */, e.g. union members, or a 9front fix marked
+#     /* patch-upstream N */) may remain; member
 #     conversions must stay implicit as in 9front (gcc's
 #     -fplan9-extensions does them right, an explicit cast does not)
 addedcasts(){
-	python3 sys/src/build/host/check/find-added-casts.py | grep -v '\*\*)' | grep -v 'GCC port' | grep . && return 1
+	# the script's own failure fails the check (a pipe would hide it)
+	out=$(python3 sys/src/build/host/check/find-added-casts.py) || return 1
+	printf '%s\n' "$out" | grep -v '\*\*)' | grep -v 'GCC port' | grep -v 'patch-upstream [0-9]' | grep . && return 1
 	return 0
 }
 check "no casts added to 9front sources except T** conversions" addedcasts

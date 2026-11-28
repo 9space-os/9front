@@ -86,7 +86,7 @@ main(int argc, char **argv)
 	if(dir==REV && (units==CHARS || follow || origin==BEG))
 		fatal("incompatible options");
 	if(!anycount)
-		count = dir==REV? ~0UL>>1: 10;
+		count = dir==REV? ~0U>>1: 10;	/* GCC port: ~0U, kencc's value */
 	if(origin==BEG && units==LINES && count>0)
 		count--;
 	if(argc > 2)

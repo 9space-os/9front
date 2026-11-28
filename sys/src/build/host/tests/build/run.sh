@@ -123,4 +123,12 @@ spinloops(){
 	return $bad
 }
 check "kernels: no busy-wait compiled into a branch to itself" spinloops
+
+# -fcommon: a header's global is one object for every file; two files that
+# give one name two types share it at the larger size and one of them
+# misuses it (stats' Machine *mach against libmach's Mach *mach). Arrays
+# declared without their size are no mismatch (the objects' DWARF says so).
+# sys/src/build/host/check/find-common-mismatch.py
+check "globals: no name with two sizes in a library or a program's objects and binary (-fcommon)" \
+	python3 sys/src/build/host/check/find-common-mismatch.py
 done_tests

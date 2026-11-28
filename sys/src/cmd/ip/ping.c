@@ -12,7 +12,7 @@ enum {
 	SLEEPMS		= 1000,
 
 	SECOND		= 1000000000LL,
-	MINUTE		= 60*SECOND,
+	MINUTE		= 60LL*SECOND,	/* GCC port: SECOND is an int inside the enum for gcc, 60*SECOND overflowed */
 };
 
 typedef struct Req Req;

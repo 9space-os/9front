@@ -30,8 +30,12 @@ def strip_comment(s):
 
 def main():
 	paths = sys.argv[1:] or ['sys/src']
-	diff = subprocess.run(['git', 'diff', '-U0', 'front', '--'] + paths,
-		cwd=ROOT, capture_output=True, text=True).stdout
+	# 9front's sources are not all UTF-8 (Latin-1 comments): bytes as they are
+	r = subprocess.run(['git', 'diff', '-U0', 'front', '--'] + paths,
+		cwd=ROOT, capture_output=True)
+	if r.returncode != 0:
+		sys.exit('find-added-casts: git diff failed: ' + r.stderr.decode('utf-8', 'replace'))
+	diff = r.stdout.decode('utf-8', 'surrogateescape')
 	f = None
 	minus, plus = [], []
 	def flush():

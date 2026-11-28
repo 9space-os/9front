@@ -825,7 +825,7 @@ mmcinfertracks(Drive *drive, int first, int last)
 		}
 	}
 
-	if((long)drive->track[0].beg < 0)  /* i've seen negative track 0's */
+	if((s32int)drive->track[0].beg < 0)  /* i've seen negative track 0's */	/* GCC port: s32int, gcc's long never takes bit 31 for a sign */
 		drive->track[0].beg = 0;
 
 	tot = 0;
