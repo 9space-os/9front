@@ -223,7 +223,7 @@ prologues(void) {
 	if (aspectratio != 1) Bprint(Bstdout, "/aspectratio %g def\n", aspectratio);
 	if (copies != 1) Bprint(Bstdout, "/#copies %d store\n", copies);
 	if (landscape) Bprint(Bstdout, "/landscape true def\n");
-	if (magnification != 1) Bprint(Bstdout, "/magnification %s def\n", magnification);
+	if (magnification != 1) Bprint(Bstdout, "/magnification %g def\n", magnification);
 	if (pointsize != 10) Bprint(Bstdout, "/pointsize %d def\n", pointsize);
 	if (xoffset != .25) Bprint(Bstdout, "/xoffset %g def\n", xoffset);
 	if (yoffset != .25) Bprint(Bstdout, "/yoffset %g def\n", yoffset);
