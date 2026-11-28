@@ -37,9 +37,14 @@ bash "$ROOT/sys/src/build/host/guest/stage-dist.sh" "$CLI_DIR/src9"
 echo "make the CD in the guest"
 DSK=$CLI_DIR/mkiso.raw
 rm -f "$DSK"
-# the guest writes the CD here (sparse: only what it writes takes room);
-# 4 GB: with GPU programs (wsys, ui: libvulkan.a) it is past 2 GB
-truncate -s 4G "$DSK"
+# the staged tree's size sets the guest's disk and memory: the image is about
+# that size (the X1's full CD with gcc, Rust, Go, clang, MCP and the browser:
+# 3.6 GB staged, 3.4 GB ISO, past the fixed 4 GB disk and 6 GB memory of before)
+staged=$(du -smL "$CLI_DIR/src9" | cut -f1)
+# the guest writes the CD here (sparse: only what it writes takes room)
+disk=$(( staged + staged / 8 + 512 ))
+[ $disk -ge 4096 ] || disk=4096
+truncate -s ${disk}M "$DSK"
 mkdir -p "$TMP/extra/rc/bin"
 cp "$ROOT/sys/src/build/host/guest/boot/mkiso.rc" "$TMP/extra/rc/bin/mkiso"
 if [ -n "$PLAN9INI" ]; then
@@ -47,11 +52,18 @@ if [ -n "$PLAN9INI" ]; then
 	grep -qv '^[A-Za-z0-9_*.]*=' "$TMP/extra/mkiso.ini" && die "PLAN9INI: lines name=value"
 	echo "plan9.ini:"; sed 's/^/	/' "$TMP/extra/mkiso.ini"
 fi
-# MEM: the guest holds the whole image in its ramfs (mkiso.rc) besides the system: the
-# amd64 CD is past 2 GB since wsys links libvulkan.a (2048 MB: "ramfs: Insufficient
-# physical memory"); the 386 CD is smaller, and 9pc uses at most 4 GB
-[ "$objtype" = 386 ] && mem=3072 || mem=6144
-SRC9=$CLI_DIR/src9 DISK=$DSK UFS_EXTRA=$TMP/extra MEM=${MEM:-$mem} \
+# MEM: the guest holds the whole image in its ramfs (mkiso.rc) besides the system,
+# and ramfs needs more than the data (a 3.1 GB CD made with 6144 MB, a 3.4 GB one
+# from a 3.6 GB tree did not: "ramfs: Insufficient physical memory"; with 12288 it
+# did): twice the tree and 2 GB; 9pc uses at most 4 GB
+mem=$(( staged * 2 + 2048 ))
+[ $mem -ge 6144 ] || mem=6144
+[ "$objtype" = 386 ] && mem=3072	# as before: 9pc's 4 GB at most; its CD is the smaller one
+mem=${MEM:-$mem}
+avail=$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo)
+[ $mem -le $(( avail - 1024 )) ] || die "the guest needs $mem MB for a ${staged} MB tree, the host has $avail MB available (MEM= to set it)"
+echo "guest: $mem MB of memory, a $disk MB disk for a ${staged} MB tree"
+SRC9=$CLI_DIR/src9 DISK=$DSK UFS_EXTRA=$TMP/extra MEM=$mem \
 WAITFOR='mkiso: (done|failed)' WAITMAX=${WAITMAX:-7200} CMDWAIT=5 \
 	bash "$ROOT/sys/src/build/host/guest/boot-cli.sh" "mkiso $objtype" > "$CLI_DIR/mkiso.log" 2>&1 || true
 size=$(tr -d '\r' < "$CLI_DIR/mkiso.log" | sed -n 's/^mkiso: done \([0-9][0-9]*\)$/\1/p')

@@ -22,6 +22,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <errno.h>
 
 /* $cputype of the system the test runs on (sys/src/build/host/tests/guest/run.sh: ARCH=$objtype) */
 #if defined(__x86_64__)
@@ -243,6 +244,30 @@ testmemmove(void)
 		check("memcpy, memmove at every alignment", 1, NULL);
 }
 
+/* access(R_OK|X_OK) of a file that may be read and run but not written:
+ * APE opened it ORDWR and said no (clang on the CD found no ld.lld) */
+static void
+testaccess(void)
+{
+	char *f = "/tmp/apetest.access";
+	int fd;
+
+	remove(f);
+	fd = open(f, O_WRONLY|O_CREAT|O_TRUNC, 0755);
+	if(fd < 0){
+		check("access: make a test file", 0, "%s", strerror(errno));
+		return;
+	}
+	write(fd, "#!/bin/rc\n", 10);
+	close(fd);
+	chmod(f, 0555);
+	check("access(R_OK|X_OK) of a file without write permission", access(f, R_OK|X_OK) == 0, "%s", strerror(errno));
+	check("access(X_OK) of it", access(f, X_OK) == 0, "%s", strerror(errno));
+	check("access(W_OK) of it fails", access(f, W_OK) != 0, NULL);
+	chmod(f, 0644);
+	remove(f);
+}
+
 int
 main(int argc, char **argv, char **envp)
 {
@@ -252,6 +277,7 @@ main(int argc, char **argv, char **envp)
 	testsignal();
 	testfork();
 	testmemmove();
+	testaccess();
 	printf("apetest: %d ok, %d failed\n", nok, nfail);
 	return nfail != 0;
 }
