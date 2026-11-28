@@ -1,0 +1,34 @@
+From 4a3358eb7301e79e8e478d378c6b51b26bc944e5 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 10:47:29 +0100
+Subject: [PATCH 83/84] spf: spfinit clears the whole Squery, not sizeof a
+ pointer
+
+memset(q, 0, sizeof q) cleared only Squery's first 8 (386: 4) bytes, the
+three chars.  q is main's automatic, so cidrtail and ptrmatch started as
+stack contents, read by the first ip4/ip6/a/mx mechanism (spfaddcidr,
+ptrmatch): garbage appended to an address, entries dropped (a wrong
+verdict) or a fault on a wild pointer.
+Found by clang's -Wsizeof-pointer-memaccess; checked by a second (review) agent and compiled with gcc and clang (on the gcc branch), not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/upas/spf/spf.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/upas/spf/spf.c b/sys/src/cmd/upas/spf/spf.c
+index 6b83ef102..c78dce48a 100644
+--- a/sys/src/cmd/upas/spf/spf.c
++++ b/sys/src/cmd/upas/spf/spf.c
+@@ -500,7 +500,7 @@ spfinit(Squery *q, char *dom, int argc, char **argv)
+ {
+ 	uchar a[IPaddrlen];
+ 
+-	memset(q, 0, sizeof q);
++	memset(q, 0, sizeof *q);
+ 	q->ip = argc>0? argv[1]: 0;
+ 	if(q->ip && parseip(a, q->ip) == -1)
+ 		sysfatal("bogus ip");
+-- 
+2.56.1
+

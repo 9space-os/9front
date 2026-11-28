@@ -1,0 +1,40 @@
+From f1a76b0a7b404fac962830f914e88dd884cc19ec Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 10:47:29 +0100
+Subject: [PATCH 84/84] venti/fixarenas: readdisk fills len bytes with 0xFB
+ past the partition, not sizeof a pointer
+
+readdisk's buf is a uchar * parameter; memset(buf, 0xFB, sizeof buf)
+filled 8 (386: 4) bytes.  For an arena running past the partition's end
+the rest kept the previous read's data or stack contents, so the SHA1
+over it was not deterministic.  Every caller's buffer holds len bytes.
+pagein's lines of the same form stay: there buf is the global 4 MB array.
+Found by clang's -Wsizeof-pointer-memaccess; checked by a second (review) agent and compiled with gcc and clang (on the gcc branch), not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/venti/srv/fixarenas.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/cmd/venti/srv/fixarenas.c b/sys/src/cmd/venti/srv/fixarenas.c
+index 15d904708..0e1e7d8b5 100644
+--- a/sys/src/cmd/venti/srv/fixarenas.c
++++ b/sys/src/cmd/venti/srv/fixarenas.c
+@@ -130,12 +130,12 @@ readdisk(uchar *buf, vlong offset, int len)
+ 	int i, j, k, n;
+ 
+ 	if(offset >= partend){
+-		memset(buf, 0xFB, sizeof buf);
++		memset(buf, 0xFB, len);
+ 		return buf;
+ 	}
+ 	
+ 	if(offset+len > partend){
+-		memset(buf, 0xFB, sizeof buf);
++		memset(buf, 0xFB, len);
+ 		len = partend - offset;
+ 	}
+ 
+-- 
+2.56.1
+

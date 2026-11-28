@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`).
+`upstream`); 0081 to 0084 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -194,6 +194,10 @@ change is then front's.
 | 0078 | p9bitpost: c85 is a uchar array, cast it for %s | cleanup |
 | 0079 | cpiofs: rdmagic's buf is uchar, cast it for %s | cleanup |
 | 0080 | ethervgbe: print the descriptor's PCI address with %#08p (a uintptr on pc64, cut to 32 bits by %ulx) | bug fix |
+| 0081 | ether8003: reset8003 clears all 8 bytes of ic, not sizeof a pointer (a stale Laar for an 8013EBT on 386) | bug fix |
+| 0082 | cec: muxproc clears the whole Muxproc, not sizeof a pointer | cleanup |
+| 0083 | spf: spfinit clears the whole Squery, not sizeof a pointer (cidrtail and ptrmatch started as stack contents) | bug fix |
+| 0084 | venti/fixarenas: readdisk fills len bytes with 0xFB past the partition, not sizeof a pointer | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1156,3 +1160,27 @@ takes a `uintptr` on both. pc64's kernel does not configure ethervgbe, so
 kencc never checked it there. Found by clang's `-Wplan9-format`; compiled
 with gcc and clang for pc and pc64, not run. The file's BSD-4-Clause
 notice is untouched.
+
+### 0081 to 0084: memset with sizeof a pointer
+
+Four `memset`s took `sizeof` of a pointer (a parameter declared as an
+array, or a pointer to a struct) for the size of what it points to, found
+by clang's `-Wsizeof-pointer-memaccess` and `-Wsizeof-array-argument`.
+A second agent reviewed each one: what the code reads afterwards, the
+callers, and that nothing else in the function has the same mistake.
+They were compiled with gcc and clang on `gcc` (ether8003 for pc) and
+not run.
+
+- 0081, ether8003: on 386, the only kernel with the driver, `ic[Laar]`
+  kept the value read from the port. For an 8013EBT in a 16-bit slot that
+  value then went into the shared memory base and the Laar write.
+- 0082, cec: every field is set right after, so this changes nothing at
+  run time. It is listed as a cleanup.
+- 0083, spf: `q` is `main`'s automatic variable, so `cidrtail` and
+  `ptrmatch` started as stack contents and were read by the first
+  ip4/ip6/a/mx mechanism. The result could be garbage appended to an
+  address, a wrong verdict or a fault.
+- 0084, venti/fixarenas: for an arena past the partition's end the tail
+  of the buffer was not set to 0xFB, so the hash over it was not
+  deterministic. `pagein`'s lines of the same form stay unchanged: there
+  `buf` is the global 4 MB array.

@@ -1,0 +1,43 @@
+From 3c5f5d482b9a2f9a67c5bc03e90002474e7847f5 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 10:47:29 +0100
+Subject: [PATCH 81/84] ether8003: reset8003 clears all 8 bytes of ic, not
+ sizeof a pointer
+
+ic is the parameter uchar ic[8], so memset(ic, 0, sizeof(ic)) cleared
+only a pointer's size: on 386, the only kernel with the driver, ic[0..3].
+ic[Laar] kept what was read from the ports; for an 8013EBT in a 16-bit
+slot it then went into the shared memory base (ether->mem) and the Laar
+write.  It is cleared now, as the code means.
+Found by clang's -Wsizeof-pointer-memaccess; checked by a second (review) agent and compiled with gcc and clang (on the gcc branch), not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/pc/ether8003.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/9/pc/ether8003.c b/sys/src/9/pc/ether8003.c
+index 13ee44893..01a1c3078 100644
+--- a/sys/src/9/pc/ether8003.c
++++ b/sys/src/9/pc/ether8003.c
+@@ -87,7 +87,7 @@ reset8003(Ether* ether, uchar ea[Eaddrlen], uchar ic[8])
+ 	 * case the default irq gets used.
+ 	 */
+ 	if(memcmp(&ea[1], &ic[1], 5) == 0){
+-		memset(ic, 0, sizeof(ic));
++		memset(ic, 0, 8);
+ 		ic[Msr] = (ether->mem>>13) & 0x3F;
+ 	}
+ 	else{
+@@ -99,7 +99,7 @@ reset8003(Ether* ether, uchar ea[Eaddrlen], uchar ic[8])
+ 		outb(port+Gp2, 0xAA);
+ 		inb(port+Msr);				/* wiggle bus */
+ 		if(inb(port+Gp2) != 0xAA){
+-			memset(ic, 0, sizeof(ic));
++			memset(ic, 0, 8);
+ 			ic[Msr] = (ether->mem>>13) & 0x3F;
+ 		}
+ 		else
+-- 
+2.56.1
+
