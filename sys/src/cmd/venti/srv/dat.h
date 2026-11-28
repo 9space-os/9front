@@ -48,7 +48,7 @@ enum
 	MaxIo			= 64*1024,	/* max size of a single read or write operation */
 	ICacheBits		= 16,		/* default bits for indexing icache */
 	MaxAMap			= 31*1024,	/* max. allowed arenas in an address mapping; must be < 32*1024 */
-	Unspecified		= ~0ul,
+	Unspecified		= (u32int)~0,	/* GCC port: ~0ul is 64-bit and made the enum 64-bit, the u32int mem fields never matched it */
 
 	/*
 	 * return codes from syncarena
