@@ -438,7 +438,7 @@ filldir(File *t, Ofile *f, int dnum, int nrecur)
 	filldir(t, f, d.left, nrecur+1);
 
 	/* add current tree entry */
-	runestrecpy(rbuf, rbuf+sizeof rbuf, d.name);
+	runestrecpy(rbuf, rbuf+nelem(rbuf), d.name);
 	for(i=0; rbuf[i]; i++)
 		if(rbuf[i] == L' ')
 			rbuf[i] = L'␣';
