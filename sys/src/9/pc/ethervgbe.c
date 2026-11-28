@@ -797,7 +797,7 @@ vgbetransmit(Ether* edev)
 		length = BLEN(block);
 
 		if(ctlr->debugflags & DumpTx)
-			print("vgbe: Tx-Desc[%03d] Block:%#p, addr=%#08ulx, len:%ld\n", index, block,
+			print("vgbe: Tx-Desc[%03d] Block:%#p, addr=%#08p, len:%ld\n", index, block,
 				PCIWADDR(block->rp), length);
 
 		ctlr->tx_blocks[index] = block;
