@@ -502,8 +502,8 @@ dp83820rballoc(Ctlr *ctlr, Desc* desc)
 
 	bp = desc->bp;
 	if(bp == nil){
-		desc->bp = iallocbp(&ctlr->pool);
-		if(desc->bp == nil){
+		bp = iallocbp(&ctlr->pool);
+		if(bp == nil){
 			desc->cmdsts = Own;
 			return nil;
 		}
@@ -888,10 +888,10 @@ dp83820ifstat(void *a, char *p, char *e)
 	edev = a;
 	ctlr = edev->ctlr;
 
-	edev->crcs = ctlr->mibd[Mibd+(1*sizeof(int))];
-	edev->frames = ctlr->mibd[Mibd+(3*sizeof(int))];
-	edev->buffs = ctlr->mibd[Mibd+(5*sizeof(int))];
-	edev->overflows = ctlr->mibd[Mibd+(2*sizeof(int))];
+	edev->crcs = ctlr->mibd[1];
+	edev->frames = ctlr->mibd[3];
+	edev->buffs = ctlr->mibd[5];
+	edev->overflows = ctlr->mibd[2];
 
 	if(p >= e)
 		return p;
