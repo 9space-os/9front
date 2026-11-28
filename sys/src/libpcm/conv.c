@@ -50,7 +50,7 @@ enum {
 };
 
 #define MAXINT	((int)(~0U>>1))	/* GCC port: ~0U, 32 bits; gcc's ~0UL>>1 is 2^63-1, cast to int -1 */
-#define MININT	(MAXINT+1)
+#define MININT	(-MAXINT-1)	/* GCC port: without the overflow of MAXINT+1 */
 
 static int
 clip(vlong v)
