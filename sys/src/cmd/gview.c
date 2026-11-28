@@ -137,7 +137,7 @@ int get_click_or_kbd(int but, Mouse* m, const char* expected)
 {
 	Event ev;
 	ulong expbits[4], ty;
-	expbits[0] = expbits[1] = expbits[2] = expbits[3];
+	expbits[0] = expbits[1] = expbits[2] = expbits[3] = 0;
 	for (; *expected!=0; expected++)
 		expbits[((*expected)>>5)&3] |= 1 << (*expected&31);
 	do ty = eread(Emouse|Ekeyboard, &ev);
