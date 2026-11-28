@@ -446,7 +446,7 @@ whichtarget(Page *p, int t)
 		r = p->parent;
 		break;
 	default:
-		if(targetname(t) == L"?")
+		if(runestrcmp(targetname(t), L"?") == 0)
 			error("targetname");
 		r = whichtarget1(&p->w->page, targetname(t));
 	}
