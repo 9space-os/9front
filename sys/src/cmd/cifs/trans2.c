@@ -469,7 +469,7 @@ T2fssizeinfo(Session *s, Share *sp, uvlong *total, uvlong *unused)
 	n = gl32(p);		/* sectors per block */
 	b = gl32(p);		/* bytes per sector */
 
-	if(free)
+	if(unused)
 		*unused = f * n * b;
 	if(total)
 		*total = t * n * b;
