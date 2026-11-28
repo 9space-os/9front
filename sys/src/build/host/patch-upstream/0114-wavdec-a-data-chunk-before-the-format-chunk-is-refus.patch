@@ -1,0 +1,31 @@
+From ba28941e1d4a565ea8e3e667b9e6b35b385828bd Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:30:58 +0100
+Subject: [PATCH 114/114] wavdec: a data chunk before the format chunk is
+ refused, not decoded from stack contents
+
+wav was set only by a fmt chunk; data first left it uninitialized for
+the format switch and string.  wav starts cleared: format 0 goes to the
+existing "not supported" error.
+Found by gcc's -Wmaybe-uninitialized; reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/audio/wavdec/wavdec.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sys/src/cmd/audio/wavdec/wavdec.c b/sys/src/cmd/audio/wavdec/wavdec.c
+index 376f8cd5d..ce6614b20 100644
+--- a/sys/src/cmd/audio/wavdec/wavdec.c
++++ b/sys/src/cmd/audio/wavdec/wavdec.c
+@@ -69,6 +69,7 @@ main(int argc, char **argv)
+ 	if(memcmp(getcc(buf), "WAVE", 4) != 0)
+ 		sysfatal("not a wave file");
+ 
++	memset(&wav, 0, sizeof wav);	/* a data chunk before fmt: format 0, not supported */
+ 	for(;;){
+ 		getcc(buf);
+ 		len = get4();
+-- 
+2.56.1
+

@@ -1,0 +1,33 @@
+From 0709f712de1b7cebfce5dc1b261e67d8d4cf5854 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:30:58 +0100
+Subject: [PATCH 112/114] ape/bsd: rcmd closes the listener, not an unset fd2,
+ when the command cannot be sent
+
+When writing the user names or the command failed, rcmd closed fd2,
+which accept had not set yet (an arbitrary descriptor), and left the
+listener lfd and the connection fd open.  It closes lfd and fd.
+Found by gcc's -Wmaybe-uninitialized; reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/ape/lib/bsd/rcmd.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/ape/lib/bsd/rcmd.c b/sys/src/ape/lib/bsd/rcmd.c
+index bac11735f..0e2c3027a 100644
+--- a/sys/src/ape/lib/bsd/rcmd.c
++++ b/sys/src/ape/lib/bsd/rcmd.c
+@@ -92,7 +92,8 @@ rcmd(char **dst, int port, char *luser, char *ruser, char *cmd, int *fd2p)
+ 	|| write(fd, ruser, strlen(ruser)+1) < 0
+ 	|| write(fd, cmd, strlen(cmd)+1) < 0){
+ 		if(fd2p)
+-			close(fd2);
++			close(lfd);
++		close(fd);
+ 		fprintf(stderr, pbotch);
+ 		return -1;
+ 	}
+-- 
+2.56.1
+

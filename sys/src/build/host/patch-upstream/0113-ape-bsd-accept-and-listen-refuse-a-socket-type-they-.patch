@@ -1,0 +1,48 @@
+From 86eea9dffc5abec9fc5d174fc46438bf82d573c8 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:30:58 +0100
+Subject: [PATCH 113/114] ape/bsd: accept and listen refuse a socket type they
+ have no network for
+
+net was set for SOCK_DGRAM, SOCK_STREAM and SOCK_RDM only; another type
+passed an uninitialized pointer to _sock_data.  They fail with
+EOPNOTSUPP now.
+Found by gcc's -Wmaybe-uninitialized; reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/ape/lib/bsd/accept.c | 3 +++
+ sys/src/ape/lib/bsd/listen.c | 3 +++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/sys/src/ape/lib/bsd/accept.c b/sys/src/ape/lib/bsd/accept.c
+index 7a087c590..c03b540ea 100644
+--- a/sys/src/ape/lib/bsd/accept.c
++++ b/sys/src/ape/lib/bsd/accept.c
+@@ -43,6 +43,9 @@ accept(int fd, void *a, int *alen)
+ 		case SOCK_RDM:
+ 			net = "il";
+ 			break;
++		default:
++			errno = EOPNOTSUPP;
++			return -1;
+ 		}
+ 
+ 		/* get control file name from listener process */
+diff --git a/sys/src/ape/lib/bsd/listen.c b/sys/src/ape/lib/bsd/listen.c
+index 34557cdaf..709588ff4 100644
+--- a/sys/src/ape/lib/bsd/listen.c
++++ b/sys/src/ape/lib/bsd/listen.c
+@@ -47,6 +47,9 @@ listenproc(Rock *r, int fd)
+ 	case SOCK_RDM:
+ 		net = "il";
+ 		break;
++	default:
++		errno = EOPNOTSUPP;
++		return -1;
+ 	}
+ 
+ 	strcpy(listen, r->ctl);
+-- 
+2.56.1
+
