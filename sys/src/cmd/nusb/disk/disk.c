@@ -424,10 +424,10 @@ umsrequest(Umsc *umsc, ScsiPtr *cmd, ScsiPtr *data, int *status)
 
 	werrstr("");		/* we use %r later even for n == 0 */
 	if(diskdebug){
-		fprint(2, "%s: cmd: tag %#lx: ", argv0, cbw.tag);
+		fprint(2, "%s: cmd: tag %#x: ", argv0, cbw.tag);	/* GCC port: s32int, %x */
 		for(n = 0; n < cbw.len; n++)
 			fprint(2, " %2.2x", cbw.command[n]&0xFF);
-		fprint(2, " datalen: %ld\n", cbw.datalen);
+		fprint(2, " datalen: %d\n", cbw.datalen);	/* GCC port: s32int, %d */
 	}
 
 	/* issue tunnelled scsi command */
@@ -473,7 +473,7 @@ Again:
 		goto Fail;
 	}
 	if(csw.tag != cbw.tag){
-		dprint(2, "%s: status tag mismatch: %lux != %lux\n", argv0, csw.tag, cbw.tag);
+		dprint(2, "%s: status tag mismatch: %ux != %ux\n", argv0, csw.tag, cbw.tag);	/* GCC port: s32int, %ux */
 		goto Again;
 	}
 	if(csw.status >= CswPhaseErr){
@@ -483,7 +483,7 @@ Again:
 	if(csw.dataresidue == 0 || ums->wrongresidues)
 		csw.dataresidue = data->count - nio;
 	if(diskdebug){
-		fprint(2, "%s: status: %2.2ux residue: %ld\n",
+		fprint(2, "%s: status: %2.2ux residue: %d\n",	/* GCC port: s32int, %d */
 			argv0, csw.status, csw.dataresidue);
 		if(cbw.command[0] == ScmdRsense){
 			fprint(2, "sense data:");
