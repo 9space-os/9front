@@ -385,7 +385,7 @@ findtfn(char *fontname, BOOLEAN insflg) {
 	int i, j;
 
 	if (debug) {
-		if (fontname==0) fprint(2, "findtfn(0x%x,%d)\n", fontname, insflg);
+		if (fontname==0) fprint(2, "findtfn(%#p,%d)\n", fontname, insflg);
 		else fprint(2, "findtfn(%s,%d)\n", fontname, insflg);
 	}
 	for (i=0; i<troffontcnt; i++) {
