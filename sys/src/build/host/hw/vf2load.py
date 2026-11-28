@@ -19,6 +19,9 @@ Environment:
                 fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size})
   TYPE='a;b'    lines typed at bootfs's "bootargs is" prompt, TYPEGAP
                 seconds apart (default 3)
+  INI=name      plan9.ini from the tftp root instead of the card's
+  FACTOTUM=1    answer factotum's questions (as boot-cli.sh) and type TYPE's
+                lines at each rc prompt: for a root over the network
   NOSTOP=1      only log the next boot from the card (u-boot's own autoboot)
   WAIT=seconds  how long to wait for the countdown (default 600)
 Only RAM is written, unless BEFORE writes (fatwrite to the card).
@@ -98,6 +101,32 @@ def wait(pat, t, stall=False):
 	return False
 
 
+# factotum's nvram questions (the board has none) answered as on the console,
+# as sys/src/build/host/guest/boot-cli.sh does; then TYPE at rc's prompt
+ANSWERS = ((b'authid: ', b'glenda'), (b'authdom: ', b'9front'), (b'secstore key: ', b''),
+	(b'password: ', b'gccport9'), (b'enable legacy p9sk1', b''), (b'user[', b''))
+
+
+def answer(end):
+	global buf
+	typed = [x for x in os.environ.get('TYPE', '').split(';') if x]
+	done = 0
+	while time.time() < end:
+		read(0.5)
+		line = buf[buf.rfind(b'\n')+1:].rstrip(b'\r')
+		if len(buf) == done:
+			continue
+		for q, a in ANSWERS:
+			if q in line and (line.endswith(b': ') or line.endswith(b']: ')):
+				os.write(fd, a + b'\r')
+				done = len(buf)
+				break
+		else:
+			if typed and (line.endswith(b'% ') or line.endswith(b'term% ') or line.endswith(b'cpu% ')):
+				os.write(fd, typed.pop(0).encode() + b'\r')
+				done = len(buf)
+
+
 def cmd(c, t=3):
 	global buf
 	buf = b''
@@ -170,14 +199,18 @@ if wdt:
 	print('watchdog armed:', wdt, 's', flush=True)
 for c in [x for x in os.environ.get('BEFORE', '').split(';') if x.strip()]:	# BEFORE='cmd;cmd': u-boot commands first
 	cmd(c.strip(), 10)
-for c in ('mw.b 0x40100000 0x0 0x10000', 'mmc dev 1',
-	'fatload mmc 1:3 0x40100000 plan9.ini'):
+# INI=name: plan9.ini by TFTP (one setting a line, spaces allowed), else the card's
+ini = os.environ.get('INI')
+for c in ('mw.b 0x40100000 0x0 0x10000',) + (('tftpboot 0x40100000 ' + ini,) if ini else
+	('mmc dev 1', 'fatload mmc 1:3 0x40100000 plan9.ini')):
 	cmd(c, 10)
 buf = b''
 os.write(fd, b'bootm 0x60000000 - ${fdtcontroladdr}\r')
 end = time.time() + after
 typed = [x for x in os.environ.get('TYPE', '').split(';') if x]	# TYPE='a;b': lines for the bootargs prompt
-if typed and wait(b'bootargs is', after):
+if os.environ.get('FACTOTUM'):
+	answer(end)
+elif typed and wait(b'bootargs is', after):
 	for x in typed:
 		time.sleep(float(os.environ.get('TYPEGAP', '3')))
 		os.write(fd, x.encode() + b'\r')
