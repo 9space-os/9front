@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0114 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0115 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -228,6 +228,7 @@ change is then front's.
 | 0112 | ape/bsd: rcmd closes the listener, not an unset fd2, when the command cannot be sent | bug fix |
 | 0113 | ape/bsd: accept and listen refuse a socket type they have no network for | bug fix |
 | 0114 | wavdec: a data chunk before the format chunk is refused, not decoded from stack contents | bug fix |
+| 0115 | arm64/pciqemu: pcimaxdno is 31, the last device number (32 wrapped to device 0: every bus's device 0 scanned twice) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1245,3 +1246,13 @@ outlives. Each one comes from 9front's code. The kencc build has them too,
 or they are undefined behaviour for any compiler. 9space-3e reviewed each
 one, and each was compiled with gcc and clang (the kernel drivers for pc
 and pc64). None was run. The commit messages give the effect.
+
+### 0115 arm64/pciqemu: pcimaxdno is 31, the last device number
+
+`pciscan` loops `dno <= pcimaxdno` and `MKBUS` keeps 5 bits of the device
+number. With `pcimaxdno = 32`, device 32 became device 0, so every bus's
+device 0 was scanned twice and got two Pcidevs: on QEMU virt the host
+bridge, and behind a bridge its secondary bus as well. 31 is the last
+device number, as in pcipc.c. 9space-83 found it on the VisionFive 2's
+PCIe, in riscv64's pcivirt.c, which had taken the code from arm64.
+Compiled with gcc for arm64, not run.
