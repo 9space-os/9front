@@ -500,7 +500,7 @@ spfinit(Squery *q, char *dom, int argc, char **argv)
 {
 	uchar a[IPaddrlen];
 
-	memset(q, 0, sizeof q);
+	memset(q, 0, sizeof *q);
 	q->ip = argc>0? argv[1]: 0;
 	if(q->ip && parseip(a, q->ip) == -1)
 		sysfatal("bogus ip");
