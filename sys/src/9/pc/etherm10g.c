@@ -287,7 +287,7 @@ whichfw(Pcidev *p)
 	print("m10g: %d lanes; ecrc=%d; ", lanes, ecrc);
 	if(s = getconf("myriforce")){
 		i = strtol(s, 0, 0);
-		if(i != 4*KiB || i != 2*KiB)
+		if(i != 4*KiB && i != 2*KiB)
 			i = 2*KiB;
 		print("fw = %d [forced]\n", i);
 		return i;
