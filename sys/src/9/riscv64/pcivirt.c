@@ -150,7 +150,7 @@ pcicfginit(void)
 
 	fmtinstall('T', tbdffmt);
 
-	pcimaxdno = 32;
+	pcimaxdno = 31;	/* the last device number: pciscan runs to it inclusive, MKBUS masks 32 to 0 */
 	if(p = getconf("*pcimaxdno"))
 		pcimaxdno = strtoul(p, 0, 0);
 
