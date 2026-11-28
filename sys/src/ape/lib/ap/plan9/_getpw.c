@@ -160,7 +160,7 @@ _grpmems(char *list)
 		memset(holdlist, 0, sizeof(holdlist));
 		strncpy(holdlist, list, sizeof(holdlist)-1);
 		p = holdlist;
-		while(v< &holdvec[sizeof(holdvec)]-1 && *p){
+		while(v< &holdvec[sizeof(holdvec)/sizeof(holdvec[0])]-1 && *p){
 			*v++ = p;
 			p = strchr(p, ',');
 			if(p == 0)
