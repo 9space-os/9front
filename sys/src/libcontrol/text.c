@@ -346,7 +346,7 @@ textctl(Control *c, CParse *cp)
 				memset(t->selected, 0, t->nline);
 				break;
 			}
-			if(cp->args[1][0]<'0' && '9'<cp->args[1][0])
+			if(cp->args[1][0]<'0' || '9'<cp->args[1][0])
 				goto badselect;
 			texttogglei(t, cp->iargs[1]);
 			break;
