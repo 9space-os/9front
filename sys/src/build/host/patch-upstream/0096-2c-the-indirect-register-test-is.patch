@@ -1,0 +1,30 @@
+From fbe17cd76b4babbef1689cfd3a6b28cc47e8d087 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] 2c: the indirect-register test is ||
+
+t < I_INDIR+D_A0 && t >= I_INDIR+D_A0+8 can never be true; || is meant.
+Found by gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/2c/peep.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/2c/peep.c b/sys/src/cmd/2c/peep.c
+index 52bb6d366..105294df8 100644
+--- a/sys/src/cmd/2c/peep.c
++++ b/sys/src/cmd/2c/peep.c
+@@ -980,7 +980,7 @@ tasas(Adr *a, Adr *v)
+ 	if(v->index != D_NONE)
+ 		return 0;
+ 	t = a->type;
+-	if(t < I_INDIR+D_A0 && t >= I_INDIR+D_A0+8)
++	if(t < I_INDIR+D_A0 || t >= I_INDIR+D_A0+8)
+ 		return 0;
+ 	if(v->type != t)
+ 		return 0;
+-- 
+2.56.1
+

@@ -1,0 +1,34 @@
+From ca17ea203795848c880d6d06aea286904a82f34a Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] ndb/dn: certequiv compares a with b
+
+a->type == a->type (tag, alg too) compared a with itself: any two certs
+of the same data were equal.  Found by clang's -Wtautological-compare.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/ndb/dn.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/sys/src/cmd/ndb/dn.c b/sys/src/cmd/ndb/dn.c
+index a46621fe5..9fe8fa62c 100644
+--- a/sys/src/cmd/ndb/dn.c
++++ b/sys/src/cmd/ndb/dn.c
+@@ -1514,9 +1514,9 @@ keyequiv(Key *a, Key *b)
+ static int
+ certequiv(Cert *a, Cert *b)
+ {
+-	return	a->type == a->type &&
+-		a->tag == a->tag &&
+-		a->alg == a->alg &&
++	return	a->type == b->type &&
++		a->tag == b->tag &&
++		a->alg == b->alg &&
+ 		blockequiv(a, b);
+ }
+ 
+-- 
+2.56.1
+

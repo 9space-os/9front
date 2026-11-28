@@ -1,0 +1,30 @@
+From 6fff2f4904795f455e5300089214c069710f3877 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] 1c: the indirect-register test is ||
+
+t < I_INDIR+D_A0 && t >= I_INDIR+D_A0+8 can never be true; || is meant.
+Found by gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/1c/peep.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/1c/peep.c b/sys/src/cmd/1c/peep.c
+index 7583da5dd..b970f1f5b 100644
+--- a/sys/src/cmd/1c/peep.c
++++ b/sys/src/cmd/1c/peep.c
+@@ -970,7 +970,7 @@ tasas(Adr *a, Adr *v)
+ 	int t;
+ 
+ 	t = a->type;
+-	if(t < I_INDIR+D_A0 && t >= I_INDIR+D_A0+8)
++	if(t < I_INDIR+D_A0 || t >= I_INDIR+D_A0+8)
+ 		return 0;
+ 	if(v->type != t)
+ 		return 0;
+-- 
+2.56.1
+

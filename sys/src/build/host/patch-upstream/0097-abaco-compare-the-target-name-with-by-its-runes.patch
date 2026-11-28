@@ -1,0 +1,30 @@
+From f57958dfc8dde753bcc7cb89dcceb264061975fe Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] abaco: compare the target name with "?" by its runes
+
+targetname(t) == L"?" compared two pointers and was never true.  Found
+by clang's -Wstring-compare.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/abaco/html.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/abaco/html.c b/sys/src/cmd/abaco/html.c
+index 633f02e06..56434b842 100644
+--- a/sys/src/cmd/abaco/html.c
++++ b/sys/src/cmd/abaco/html.c
+@@ -446,7 +446,7 @@ whichtarget(Page *p, int t)
+ 		r = p->parent;
+ 		break;
+ 	default:
+-		if(targetname(t) == L"?")
++		if(runestrcmp(targetname(t), L"?") == 0)
+ 			error("targetname");
+ 		r = whichtarget1(&p->w->page, targetname(t));
+ 	}
+-- 
+2.56.1
+

@@ -1,0 +1,35 @@
+From 917df7d4a27650d0f534983acf64eeb85838c3d2 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:20:24 +0100
+Subject: [PATCH] screenlock: the user line's point is set when the picture
+ cannot be read
+
+p was set only when readimage succeeded; a picture that opened but did not
+decode put "user ... at ..." at an uninitialized point.  It is set before.
+Found by clang's -Wsometimes-uninitialized/-Wuninitialized (gcc's -Wuninitialized); reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/screenlock.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/cmd/screenlock.c b/sys/src/cmd/screenlock.c
+index 1b46fc97e..d4a355b62 100644
+--- a/sys/src/cmd/screenlock.c
++++ b/sys/src/cmd/screenlock.c
+@@ -172,10 +172,10 @@ lockscreen(void)
+ 		sysfatal("initdraw failed");
+ 	screen = _screen->image;	/* fullscreen */
+ 
++	r = screen->r;
++	p = Pt(r.max.x / 2, r.max.y * 2 / 3);
+ 	if((fd = open(pic, OREAD)) >= 0){
+ 		if((i = readimage(display, fd, 0)) != nil){
+- 			r = screen->r;
+-			p = Pt(r.max.x / 2, r.max.y * 2 / 3); 
+ 			dx = (Dx(screen->r) - Dx(i->r)) / 2;
+ 			r.min.x += dx;
+ 			r.max.x -= dx;
+-- 
+2.56.1
+

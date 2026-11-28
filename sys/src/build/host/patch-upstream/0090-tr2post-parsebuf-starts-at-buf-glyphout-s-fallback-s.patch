@@ -1,0 +1,66 @@
+From 34f0d9c04cee01b5eebc062431be627a911869fd Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:20:25 +0100
+Subject: [PATCH] tr2post: parsebuf starts at buf; glyphout's fallback starts
+ at mount 0
+
+parsebuf's loop began with p uninitialized: every x X DrawPath read
+through a wild pointer.  glyphout's "peter face" fallback for a character
+not found began at mi, set only for a special character: an endless loop
+(mi >= fontmnt) or a read before fontmtab; mi starts at 0 (troff mounts
+from 1) and the loop needs fontmnt > 0 (no division by 0).  The botch
+warning beside it printed a char * with %x; %#p as in patch 0076.
+Found by clang's -Wsometimes-uninitialized/-Wuninitialized (gcc's -Wuninitialized); reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/postscript/tr2post/draw.c  | 2 +-
+ sys/src/cmd/postscript/tr2post/utils.c | 5 +++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/sys/src/cmd/postscript/tr2post/draw.c b/sys/src/cmd/postscript/tr2post/draw.c
+index 0cb368ae4..d8c3f7ad7 100644
+--- a/sys/src/cmd/postscript/tr2post/draw.c
++++ b/sys/src/cmd/postscript/tr2post/draw.c
+@@ -277,7 +277,7 @@ parsebuf(char *buf)
+  *
+  */
+ 
+-	for( ; p != nil ; p = q ) {
++	for( p = buf ; p != nil ; p = q ) {
+ 		if( q = strchr(p, ' ') ) {
+ 			*q++ = '\0';
+ 		}
+diff --git a/sys/src/cmd/postscript/tr2post/utils.c b/sys/src/cmd/postscript/tr2post/utils.c
+index fc321ae77..92c0cca93 100644
+--- a/sys/src/cmd/postscript/tr2post/utils.c
++++ b/sys/src/cmd/postscript/tr2post/utils.c
+@@ -91,7 +91,7 @@ glyphout(Rune rune, char *stoken, BOOLEAN specialflag) {
+ 	struct psfent *psfp;
+ 	int i, t;
+ 	int fontid;	/* this is the troff font table index, not the mounted font table index */
+-	int mi, fi, wid;
++	int mi = 0, fi, wid;
+ 	Rune r;
+ 
+ 	settrfont();
+@@ -108,7 +108,7 @@ if (debug) fprint(2, "	looking through current font: trying %s\n", troffontab[fo
+ 		/* check special fonts for the special character */
+ 		/* cycle through the (troff) mounted fonts starting at the next font */
+ 		for (mi=0; mi<fontmnt; mi++) {
+-			if (troffontab[fontid].trfontid==0) error(WARNING, "glyphout:troffontab[%d].trfontid=0x%x, botch!\n",
++			if (troffontab[fontid].trfontid==0) error(WARNING, "glyphout:troffontab[%d].trfontid=%#p, botch!\n",
+ 				fontid, troffontab[fontid].trfontid);
+ 			if (fontmtab[mi]==0) {
+ 				if (debug) fprint(2, "fontmtab[%d]=%#p, fontmnt=%d\n", mi, fontmtab[mi], fontmnt);
+@@ -147,6 +147,7 @@ if (debug) fprint(2, "	looking through font at position 1: trying %s\n", troffon
+ 
+ 	/* use the peter face in lieu of the character that we couldn't find */
+ 	rune = 'p';	stoken = "pw";
++	if (fontmnt > 0)
+ 	for (i=(mi+1)%fontmnt; i!=mi; i=(i+1)%fontmnt) {
+ 		if (fontmtab[i]==0) {
+ 			if (debug) fprint(2, "fontmtab[%d]=%#p\n", i, fontmtab[i]);
+-- 
+2.56.1
+

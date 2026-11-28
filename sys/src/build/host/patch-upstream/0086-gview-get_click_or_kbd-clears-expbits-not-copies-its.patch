@@ -1,0 +1,31 @@
+From 73fcd35ebde426ea891a4bfe19921558106c1dd2 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:20:24 +0100
+Subject: [PATCH] gview: get_click_or_kbd clears expbits, not copies its last
+ word
+
+expbits[0] = ... = expbits[3]; gave the four words the uninitialized
+expbits[3]: random characters counted as expected.  = 0 is meant.
+Found by clang's -Wsometimes-uninitialized/-Wuninitialized (gcc's -Wuninitialized); reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/gview.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/gview.c b/sys/src/cmd/gview.c
+index cd0fdebe6..058d42c77 100644
+--- a/sys/src/cmd/gview.c
++++ b/sys/src/cmd/gview.c
+@@ -137,7 +137,7 @@ int get_click_or_kbd(int but, Mouse* m, const char* expected)
+ {
+ 	Event ev;
+ 	ulong expbits[4], ty;
+-	expbits[0] = expbits[1] = expbits[2] = expbits[3];
++	expbits[0] = expbits[1] = expbits[2] = expbits[3] = 0;
+ 	for (; *expected!=0; expected++)
+ 		expbits[((*expected)>>5)&3] |= 1 << (*expected&31);
+ 	do ty = eread(Emouse|Ekeyboard, &ev);
+-- 
+2.56.1
+

@@ -1,0 +1,53 @@
+From 71b9d07ae64cef720e2cb900beaaa039a0482137 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] etherdp83820: the receive refill allocates into bp; ifstat
+ reads mibd by index
+
+dp83820rballoc tested bp == nil and then put iallocbp's block into
+desc->bp, used bp->rp of the nil bp (a fault at the first refill) and set
+desc->bp back to nil; the block goes into bp now.  ifstat read
+ctlr->mibd[Mibd+(n*sizeof(int))], the register offset as an index into
+the 11-word array (index 100 and up): crcs, frames, buffs and overflows
+were whatever lay past the Ctlr; mibd[1], [3], [5], [2] are meant.
+Found by gcc's -Wnull-dereference and clang's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/pc/etherdp83820.c | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/sys/src/9/pc/etherdp83820.c b/sys/src/9/pc/etherdp83820.c
+index bf7196148..082fd302b 100644
+--- a/sys/src/9/pc/etherdp83820.c
++++ b/sys/src/9/pc/etherdp83820.c
+@@ -502,8 +502,8 @@ dp83820rballoc(Ctlr *ctlr, Desc* desc)
+ 
+ 	bp = desc->bp;
+ 	if(bp == nil){
+-		desc->bp = iallocbp(&ctlr->pool);
+-		if(desc->bp == nil){
++		bp = iallocbp(&ctlr->pool);
++		if(bp == nil){
+ 			desc->cmdsts = Own;
+ 			return nil;
+ 		}
+@@ -888,10 +888,10 @@ dp83820ifstat(void *a, char *p, char *e)
+ 	edev = a;
+ 	ctlr = edev->ctlr;
+ 
+-	edev->crcs = ctlr->mibd[Mibd+(1*sizeof(int))];
+-	edev->frames = ctlr->mibd[Mibd+(3*sizeof(int))];
+-	edev->buffs = ctlr->mibd[Mibd+(5*sizeof(int))];
+-	edev->overflows = ctlr->mibd[Mibd+(2*sizeof(int))];
++	edev->crcs = ctlr->mibd[1];
++	edev->frames = ctlr->mibd[3];
++	edev->buffs = ctlr->mibd[5];
++	edev->overflows = ctlr->mibd[2];
+ 
+ 	if(p >= e)
+ 		return p;
+-- 
+2.56.1
+

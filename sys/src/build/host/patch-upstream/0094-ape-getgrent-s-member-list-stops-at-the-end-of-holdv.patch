@@ -1,0 +1,32 @@
+From d7ee84402caafd2009fe887ac36148ecc6c4d3c3 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] ape: getgrent's member list stops at the end of holdvec
+
+holdvec is char *[200]; the bound &holdvec[sizeof(holdvec)]-1 was 1600
+(800 on 386) entries: a group with more than 199 members wrote past the
+static array.  sizeof(holdvec)/sizeof(holdvec[0]) is meant (APE has no
+nelem).  Found by clang's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/ape/lib/ap/plan9/_getpw.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/ape/lib/ap/plan9/_getpw.c b/sys/src/ape/lib/ap/plan9/_getpw.c
+index c75f1dbfe..9664929d0 100644
+--- a/sys/src/ape/lib/ap/plan9/_getpw.c
++++ b/sys/src/ape/lib/ap/plan9/_getpw.c
+@@ -160,7 +160,7 @@ _grpmems(char *list)
+ 		memset(holdlist, 0, sizeof(holdlist));
+ 		strncpy(holdlist, list, sizeof(holdlist)-1);
+ 		p = holdlist;
+-		while(v< &holdvec[sizeof(holdvec)]-1 && *p){
++		while(v< &holdvec[sizeof(holdvec)/sizeof(holdvec[0])]-1 && *p){
+ 			*v++ = p;
+ 			p = strchr(p, ',');
+ 			if(p == 0)
+-- 
+2.56.1
+

@@ -1,0 +1,30 @@
+From c9dd02e71b9c0706a8537687a3e6f4770c3e3952 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] aux/olefs: runestrecpy's end is nelem(rbuf)
+
+rbuf is Rune[40]; rbuf+sizeof rbuf let a long name run four times past
+it.  Found by gcc's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/aux/olefs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/aux/olefs.c b/sys/src/cmd/aux/olefs.c
+index e08c07786..28151b2d6 100644
+--- a/sys/src/cmd/aux/olefs.c
++++ b/sys/src/cmd/aux/olefs.c
+@@ -438,7 +438,7 @@ filldir(File *t, Ofile *f, int dnum, int nrecur)
+ 	filldir(t, f, d.left, nrecur+1);
+ 
+ 	/* add current tree entry */
+-	runestrecpy(rbuf, rbuf+sizeof rbuf, d.name);
++	runestrecpy(rbuf, rbuf+nelem(rbuf), d.name);
+ 	for(i=0; rbuf[i]; i++)
+ 		if(rbuf[i] == L' ')
+ 			rbuf[i] = L'␣';
+-- 
+2.56.1
+

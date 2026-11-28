@@ -1,0 +1,30 @@
+From 7041ba94fcf7199f215564474daf876fcb8e7351 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] upas/ned: the digit test compares with '9'
+
+c <= 9 compared a character with the number 9; '9' is meant.  Found by
+gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/upas/ned/nedmail.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/upas/ned/nedmail.c b/sys/src/cmd/upas/ned/nedmail.c
+index e1c038abf..f8460653d 100644
+--- a/sys/src/cmd/upas/ned/nedmail.c
++++ b/sys/src/cmd/upas/ned/nedmail.c
+@@ -657,7 +657,7 @@ itsallsapesfault(Dir *d, int n)
+ 		t = atol(d[i].name);
+ 		if(t > r){
+ 			c = d[i].name[0];
+-			if(c >= '0' && c <= 9)
++			if(c >= '0' && c <= '9')
+ 				break;
+ 		}
+ 		r = t;
+-- 
+2.56.1
+

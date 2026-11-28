@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0111 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -194,11 +194,37 @@ change is then front's.
 | 0078 | p9bitpost: c85 is a uchar array, cast it for %s | cleanup |
 | 0079 | cpiofs: rdmagic's buf is uchar, cast it for %s | cleanup |
 | 0080 | ethervgbe: print the descriptor's PCI address with %#08p (a uintptr on pc64, cut to 32 bits by %ulx) | bug fix |
-| 0081 | ether8003: reset8003 clears all 8 bytes of ic, not sizeof a pointer (a stale Laar for an 8013EBT on 386) | bug fix |
+| 0081 | *withdrawn*: ether8003's 8-byte clear (it would zero Laar, which the 16-bit path reads; see below) | withdrawn |
 | 0082 | cec: muxproc clears the whole Muxproc, not sizeof a pointer | cleanup |
 | 0083 | spf: spfinit clears the whole Squery, not sizeof a pointer (cidrtail and ptrmatch started as stack contents) | bug fix |
 | 0084 | venti/fixarenas: readdisk fills len bytes with 0xFB past the partition, not sizeof a pointer | bug fix |
 | 0085 | usbuhci: drop the port guess that never ran; two root ports, as the BSDs | cleanup |
+| 0086 | gview: get_click_or_kbd clears expbits, not copies its last word | bug fix |
+| 0087 | jpg/readv210: the size guess without a stat uses Pixels | bug fix |
+| 0088 | screenlock: the user line's point is set when the picture cannot be read | bug fix |
+| 0089 | mothra/libpanel: a chorded scrollbar release does not scroll | bug fix |
+| 0090 | tr2post: parsebuf starts at buf; glyphout's fallback starts at mount 0 | bug fix |
+| 0091 | etherdp83820: the receive refill allocates into bp; ifstat reads mibd by index | bug fix |
+| 0092 | ethervirtio10: an ea= from plan9.ini is written to the device | bug fix |
+| 0093 | etherm10g: myriforce takes 4096 or 2048, as meant | bug fix |
+| 0094 | ape: getgrent's member list stops at the end of holdvec | bug fix |
+| 0095 | 1c: the indirect-register test is || | bug fix |
+| 0096 | 2c: the indirect-register test is || | bug fix |
+| 0097 | abaco: compare the target name with "?" by its runes | bug fix |
+| 0098 | aux/olefs: runestrecpy's end is nelem(rbuf) | bug fix |
+| 0099 | aux/vga/att20c49x: take the mode's frequency when f[0] is unset | bug fix |
+| 0100 | cifs: T2fssizeinfo tests unused, not the function free | bug fix |
+| 0101 | htmlroff: getqarg's end is nelem(buf) | bug fix |
+| 0102 | cifsd: the client's buffer size is taken only between 1024 and BUFFERSIZE | bug fix |
+| 0103 | ndb/cs: tmp lives as long as host points into it | bug fix |
+| 0104 | ndb/dn: certequiv compares a with b | bug fix |
+| 0105 | scat: the expand syntax check is || | bug fix |
+| 0106 | spred: cmdline stops before the end of buf | bug fix |
+| 0107 | imap4d: a failed delete answers NO | bug fix |
+| 0108 | upas/ned: the digit test compares with '9' | bug fix |
+| 0109 | vnc: screenputc's wrap test is nelem(xbuf) | bug fix |
+| 0110 | libcontrol: text's select syntax check is || | bug fix |
+| 0111 | libscribble: a bad recognizer's error message is a string, not an uninitialized array | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1172,7 +1198,12 @@ callers, and that nothing else in the function has the same mistake.
 They were compiled with gcc and clang on `gcc` (ether8003 for pc) and
 not run.
 
-- 0081, ether8003: on 386, the only kernel with the driver, `ic[Laar]`
+- 0081, ether8003 (**withdrawn**, reverted on `upstream` and `gcc`): the
+  second review found that clearing all 8 bytes zeroes `ic[Laar]`, which the
+  8013EBT's 16-bit path then ors into the shared memory base: a new wrong
+  address. The 4-byte clear is what has always run, and nothing here can
+  test which value the card wants. Before the withdrawal the entry read:
+  on 386, the only kernel with the driver, `ic[Laar]`
   kept the value read from the port. For an 8013EBT in a 16-bit slot that
   value then went into the shared memory base and the Laar write.
 - 0082, cec: every field is set right after, so this changes nothing at
@@ -1197,3 +1228,17 @@ here too. Behaviour is unchanged, apart from one read of a reserved
 register that no longer happens. Found by gcc's
 `-Wtautological-compare`, reviewed by a second agent, compiled with gcc
 and clang for pc and pc64, not run.
+
+### 0086 to 0111: found by gcc's and clang's warnings, second round
+
+The amd64 sweep of 2026-11-28 ran each of the tree's compiles through gcc
+(`-Wall -Wextra` and more) and clang. It found these: uninitialized
+variables (0086 to 0090), comparisons that are always true or false
+(`&&` for `||`, a function's address, a character against 9, a value
+against itself), `sizeof` where `nelem` is meant on Rune and pointer
+arrays, a stray semicolon after a `for`, a nil block used in a refill,
+register offsets used as array indices, and a local array that a pointer
+outlives. Each one comes from 9front's code. The kencc build has them too,
+or they are undefined behaviour for any compiler. 9space-3e reviewed each
+one, and each was compiled with gcc and clang (the kernel drivers for pc
+and pc64). None was run. The commit messages give the effect.

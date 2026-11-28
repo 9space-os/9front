@@ -1,0 +1,31 @@
+From 61750e1ca699449dda32d35756440de1694cdfb4 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] etherm10g: myriforce takes 4096 or 2048, as meant
+
+i != 4*KiB || i != 2*KiB is always true, so every forced value became
+2048 and the 4 KB firmware could not be forced.  && is meant.  Found by
+gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/pc/etherm10g.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/9/pc/etherm10g.c b/sys/src/9/pc/etherm10g.c
+index c20341ef7..ac09e091e 100644
+--- a/sys/src/9/pc/etherm10g.c
++++ b/sys/src/9/pc/etherm10g.c
+@@ -287,7 +287,7 @@ whichfw(Pcidev *p)
+ 	print("m10g: %d lanes; ecrc=%d; ", lanes, ecrc);
+ 	if(s = getconf("myriforce")){
+ 		i = strtol(s, 0, 0);
+-		if(i != 4*KiB || i != 2*KiB)
++		if(i != 4*KiB && i != 2*KiB)
+ 			i = 2*KiB;
+ 		print("fw = %d [forced]\n", i);
+ 		return i;
+-- 
+2.56.1
+

@@ -1,0 +1,33 @@
+From cdcc0981b66747cb273f691b21ab5f905c51f92b Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] cifsd: the client's buffer size is taken only between 1024
+ and BUFFERSIZE
+
+bs >= 1024 || bs <= BUFFERSIZE is always true: any size the client sent
+became remotebuffersize, and main's r.re = r.rh + remotebuffersize then
+pointed past the static buffer for a size above BUFFERSIZE.  && is meant.
+Found by gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/ip/cifsd/smb.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/ip/cifsd/smb.c b/sys/src/cmd/ip/cifsd/smb.c
+index 8097ecb1c..cecd8608a 100644
+--- a/sys/src/cmd/ip/cifsd/smb.c
++++ b/sys/src/cmd/ip/cifsd/smb.c
+@@ -140,7 +140,7 @@ smbsessionsetupandx(Req *r, uchar *h, uchar *p, uchar *e)
+ 	}
+ 	sessionuid = (namehash(getuser()) & 0x7FFF) | 1;
+ 	r->uid = sessionuid;
+-	if(bs >= 1024 || bs <= BUFFERSIZE)
++	if(bs >= 1024 && bs <= BUFFERSIZE)
+ 		remotebuffersize = bs;
+ 	if(!pack(r->rh, r->rp, r->re, "#0b{*2b_@2ww}#1w{fff}{.}",
+ 		xcmd, remoteuser ? 0 : SMB_SETUP_GUEST,
+-- 
+2.56.1
+

@@ -1,0 +1,30 @@
+From 8407267df3395fac18259a7e971c8aa8949e570d Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] vnc: screenputc's wrap test is nelem(xbuf)
+
+xbuf is int[256]; &xbuf[sizeof(xbuf)] let xp run four times past it on a
+long line.  Found by clang's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/vnc/screen.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/vnc/screen.c b/sys/src/cmd/vnc/screen.c
+index 51361584d..4c06b191a 100644
+--- a/sys/src/cmd/vnc/screen.c
++++ b/sys/src/cmd/vnc/screen.c
+@@ -273,7 +273,7 @@ screenputc(char *buf)
+ 	static int *xp;
+ 	static int xbuf[256];
+ 
+-	if(xp < xbuf || xp >= &xbuf[sizeof(xbuf)])
++	if(xp < xbuf || xp >= &xbuf[nelem(xbuf)])
+ 		xp = xbuf;
+ 
+ 	switch(buf[0]){
+-- 
+2.56.1
+
