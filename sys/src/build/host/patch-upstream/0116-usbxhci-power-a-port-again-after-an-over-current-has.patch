@@ -1,0 +1,57 @@
+From 7072368d8b44c847cf9579c3649204047511d109 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 15:25:44 +0100
+Subject: [PATCH] usbxhci: power a port again after an over-current has passed
+
+An over-current clears a port's power (PP) and sets OCC, and nothing gave
+the power back: usbd powers each port once, devusb's root hub has no
+clear-feature for the change bits and portpower leaves OCC set.  On the
+VisionFive 2's VL805, SuperSpeed ports 3 and 5 read 0x100088 (OCA) at
+usbd's power-on and stayed off for good.  portstatus now acknowledges OCC
+and sets PP when OCC is set, PP clear and OCA gone, at most three times a
+port (a real short repeats), with a print; Linux's hub driver powers the
+port again likewise.  It does nothing where no over-current latches.
+Found and tested on the board by 9space-83 (ports 3 and 5 come up); the
+write mask is the driver's RW1CS|RW1S.  Compiled with gcc on the gcc
+branch.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/port/usbxhci.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/sys/src/9/port/usbxhci.c b/sys/src/9/port/usbxhci.c
+index 1e7354620..db295fbbb 100644
+--- a/sys/src/9/port/usbxhci.c
++++ b/sys/src/9/port/usbxhci.c
+@@ -229,6 +229,7 @@ struct Port
+ {
+ 	char	spec[4];
+ 	int	proto;
++	int	ocpower;	/* powered again after an over-current (portstatus) */
+ 
+ 	u32int	*reg;
+ };
+@@ -1793,6 +1794,19 @@ portstatus(Hci *hp, int port)
+ 
+ 	ps = 0;
+ 	psc = ctlr->port[port-1].reg[PORTSC];
++	/*
++	 * An over-current takes the port's power (PP clear, OCC set) and
++	 * nobody gives it back: usbd powers each port once. When it has
++	 * passed (OCA clear), power the port again and acknowledge OCC.
++	 * The VL805 (VisionFive 2) latches one at power-on on two of its
++	 * ports. At most three times a port: a real short would repeat.
++	 */
++	if((psc & (OCC|PP|OCA)) == OCC && ctlr->port[port-1].ocpower < 3){
++		ctlr->port[port-1].ocpower++;
++		print("xhci: port %d: powered again after an over-current\n", port);
++		ctlr->port[port-1].reg[PORTSC] = (psc & ~(PED|CSC|PEC|WRC|OCC|PRC|PLC|CEC|PR|WPR)) | OCC | PP;
++		psc = ctlr->port[port-1].reg[PORTSC];
++	}
+ 	if(psc & CCS)	ps |= HPpresent;
+ 	if(psc & PED)	ps |= HPenable;
+ 	if(psc & OCA)	ps |= HPovercurrent;
+-- 
+2.56.1
+

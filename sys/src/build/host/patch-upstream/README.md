@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0115 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0116 on them there (2026-11-28).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -229,6 +229,7 @@ change is then front's.
 | 0113 | ape/bsd: accept and listen refuse a socket type they have no network for | bug fix |
 | 0114 | wavdec: a data chunk before the format chunk is refused, not decoded from stack contents | bug fix |
 | 0115 | arm64/pciqemu: pcimaxdno is 31, the last device number (32 wrapped to device 0: every bus's device 0 scanned twice) | bug fix |
+| 0116 | usbxhci: power a port again after an over-current has passed (it stayed off for good) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1256,3 +1257,18 @@ bridge, and behind a bridge its secondary bus as well. 31 is the last
 device number, as in pcipc.c. 9space-83 found it on the VisionFive 2's
 PCIe, in riscv64's pcivirt.c, which had taken the code from arm64.
 Compiled with gcc for arm64, not run.
+
+### 0116 usbxhci: power a port again after an over-current has passed
+
+An over-current clears the port's power (PP) and sets OCC, and nothing
+gave the power back. usbd powers each port once, devusb's root hub has no
+clear-feature for the change bits, and portpower leaves OCC set. On the
+VisionFive 2's VL805, two SuperSpeed ports latched one at usbd's power-on
+and stayed off. When OCC is set, PP clear and OCA gone, `portstatus` now
+acknowledges OCC and sets PP. It does that at most three times per port,
+because a real short trips again, and prints a line each time. It does
+nothing where no over-current latches. The fuller fix would be for
+devusb's root hub to answer usbd's clear-feature and for usbd to power
+the port again. The driver-local form is the smaller change. 9space-83
+found it and tested it on the board; 9space-3e reviewed it. Compiled with
+gcc and clang for pc64.
