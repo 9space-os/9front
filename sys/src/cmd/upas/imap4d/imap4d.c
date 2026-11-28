@@ -764,7 +764,7 @@ deletecmd(char *tg, char *cmd)
 		setname("[none]");
 	}
 
-	if(!cistrcmp(mbox, "mbox") || !removembox(mbox) == -1)
+	if(!cistrcmp(mbox, "mbox") || !removembox(mbox))
 		Bprint(&bout, "%s NO %s cannot delete mailbox %#Y\r\n", tg, cmd, mbox);
 	else
 		Bprint(&bout, "%s OK %#Y %s completed\r\n", tg, mbox, cmd);
