@@ -499,11 +499,10 @@ int recognizer_translate(recognizer rec,
 			 rec_alternative** ret)
 {
     int retval;
-    char msg[80];
     /*Make sure magic numbers right.*/
 
     if( !RI_CHECK_MAGIC(rec) ) {
-	the_last_error = dgettext(INTL_DOMAIN, msg);
+	the_last_error = dgettext(INTL_DOMAIN,"Bad recognizer object.");
 	return(-1);
     }
 
