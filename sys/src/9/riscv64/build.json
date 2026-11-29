@@ -742,7 +742,8 @@
 					"socvf",
 					"plic",
 					"uarti8250",
-					"sdmmc sddwmmc"
+					"sdmmc sddwmmc",
+					"sdnvme pci"
 				]
 			},
 			"Ramfiles": {
@@ -812,6 +813,7 @@
 			"plic.c",
 			"sddwmmc.c",
 			"../port/sdmmc.c",
+			"../port/sdnvme.c",
 			"socvf.c",
 			"../ip/tcp.c",
 			"uarti8250.c",

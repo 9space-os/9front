@@ -14,8 +14,12 @@
  * interrupt (the plic's source 56, port 1: 57). No MSI yet (the
  * controller has 32 vectors of its own, Imsiaddr/Istatusmsi).
  *
- * One port only (Port0): port/pci.c has one root and one bus number
- * space; the second port needs its buses after the first's (see README).
+ * Both ports are roots of their own: port/pci.c has one bus number space,
+ * so port n's buses are Nbus*n and up there, while each controller counts
+ * its own from 0 (its cfg window holds Nbus buses, and it tells its own
+ * and the link's bus from the request's bus number): cfgaddr takes the
+ * port's first bus off, and the bus number registers of the bridges on a
+ * port are read and written with it added and taken off (busnos).
  */
 #include "u.h"
 #include "../port/lib.h"
@@ -45,6 +49,14 @@ struct Port {
 	uvlong	pmemsize;
 	int	irq;
 	int	n;		/* for socpcieon: clocks, resets, phy, PERST# */
+
+	int	bno;		/* its first bus for port/pci.c: Nbus*n */
+	volatile u32int *regs;	/* volatile: device registers (apb) */
+	volatile uchar *ecam;	/* volatile: configuration registers */
+	int	linkup;
+	Pcidev	*root;
+	Lock	veclock;
+	Intvec	vec[16];
 };
 
 static Port ports[] = {
@@ -55,8 +67,6 @@ static Port ports[] = {
 };
 
 enum {
-	Port0		= 0,		/* the VL805's */
-
 	Stgsyscon	= 0x10240000,
 
 	/* the controller's registers (words) */
@@ -106,12 +116,21 @@ enum {
 	Nbus		= 16,			/* a megabyte of the cfg window each */
 };
 
-static volatile u32int *apb;	/* volatile: device registers */
-static volatile u32int *stg;
-static volatile uchar *ecam;	/* volatile: configuration registers */
-static int linkup;
-static Intvec vec[32];
-static Lock veclock;
+static volatile u32int *stg;	/* volatile: device registers; both ports' words */
+
+/* the port of a bus number of port/pci.c's, nil if it has none (not there, not mapped) */
+static Port*
+busport(int bno)
+{
+	Port *pt;
+
+	if(bno < 0 || bno >= Nbus*nelem(ports))
+		return nil;
+	pt = &ports[bno/Nbus];
+	if(pt->ecam == nil)
+		return nil;
+	return pt;
+}
 
 static int
 log2of(uvlong v)
@@ -124,25 +143,26 @@ log2of(uvlong v)
 }
 
 /*
- * The root port (bus 0) and the link's other end (bus 1) hold one
- * device each; the controller answers for every device number there
- * (NetBSD's conf_ok, OpenBSD's bus_maxdevs). Nothing behind the root
- * port may be asked while the link is down.
+ * The root port (a port's bus 0) and the link's other end (its bus 1)
+ * hold one device each; the controller answers for every device number
+ * there (NetBSD's conf_ok, OpenBSD's bus_maxdevs). Nothing behind the
+ * root port may be asked while the link is down.
  */
 static volatile void*
 cfgaddr(int tbdf, int rno)
 {
+	Port *pt;
 	int bno, dno;
 
-	bno = BUSBNO(tbdf);
-	dno = BUSDNO(tbdf);
-	if(ecam == nil || bno >= Nbus)
+	if((pt = busport(BUSBNO(tbdf))) == nil)
 		return nil;
+	bno = BUSBNO(tbdf) - pt->bno;
+	dno = BUSDNO(tbdf);
 	if(bno < 2 && dno != 0)
 		return nil;
-	if(bno > 0 && !linkup)
+	if(bno > 0 && !pt->linkup)
 		return nil;
-	return ecam + (bno<<20 | dno<<15 | BUSFNO(tbdf)<<12) + rno;
+	return pt->ecam + (bno<<20 | dno<<15 | BUSFNO(tbdf)<<12) + rno;
 }
 
 /*
@@ -154,19 +174,69 @@ cfgaddr(int tbdf, int rno)
 static int
 hidden(int tbdf, int rno)
 {
-	return BUSBNO(tbdf) == 0 && (rno == PciBAR0 || rno == PciBAR1);
+	Port *pt;
+
+	pt = busport(BUSBNO(tbdf));
+	return pt != nil && BUSBNO(tbdf) == pt->bno && (rno == PciBAR0 || rno == PciBAR1);
+}
+
+/*
+ * A bridge's bus numbers (the word at PciPBN: primary, secondary,
+ * subordinate, a timer) between port/pci.c's numbering and the
+ * controller's own, which starts at 0 on each port: base is added when
+ * read (add 1) and taken off when written. A secondary or subordinate
+ * of 0 stays 0: pciscan takes it for "not set". Port 0's base is 0.
+ */
+static u32int
+busnos(u32int v, int base, int add)
+{
+	int i, b;
+
+	if(base == 0)
+		return v;
+	for(i = 0; i < 3; i++){
+		b = (v >> 8*i) & 0xFF;
+		if(add){
+			if(i == 0 || b != 0)
+				b += base;
+		}else
+			b = b >= base? b - base: 0;
+		v = (v & ~(0xFFu << 8*i)) | (b & 0xFF) << 8*i;
+	}
+	return v;
+}
+
+/* is this the bus number word of a bridge (header type 1) */
+static int
+isbusnos(int tbdf, int rno)
+{
+	volatile u32int *p;	/* volatile: configuration registers */
+
+	if(rno != PciPBN)
+		return 0;
+	if((p = cfgaddr(tbdf, PciHDT & ~3)) == nil)
+		return 0;
+	return ((*p >> 8*(PciHDT & 3)) & 0x7F) == 1;
 }
 
 int
 pcicfgrw32(int tbdf, int rno, int data, int read)
 {
 	volatile u32int *p;	/* volatile: configuration registers */
+	Port *pt;
 
 	rno &= ~3;
 	if((p = cfgaddr(tbdf, rno)) == nil)
 		return -1;
 	if(hidden(tbdf, rno))
 		return read ? 0 : data;
+	pt = busport(BUSBNO(tbdf));
+	if(pt->bno != 0 && isbusnos(tbdf, rno)){
+		if(read)
+			return busnos(*p, pt->bno, 1);
+		*p = busnos(data, pt->bno, 0);
+		return data;
+	}
 	if(read)
 		data = *p;
 	else
@@ -185,16 +255,13 @@ cfgrwpart(int tbdf, int rno, int data, int read, int size)
 	int x, shift;
 	u32int mask;
 
+	if(cfgaddr(tbdf, rno & ~3) == nil)
+		return -1;
 	shift = (rno & 3) * 8;
 	mask = (size == 1 ? 0xFF : 0xFFFF) << shift;
 	x = pcicfgrw32(tbdf, rno, 0, 1);
-	if(read){
-		if(cfgaddr(tbdf, rno & ~3) == nil)
-			return -1;
+	if(read)
 		return (x & mask) >> shift;
-	}
-	if(cfgaddr(tbdf, rno & ~3) == nil)
-		return -1;
 	if((rno & ~3) == PciPCR)
 		x &= 0xFFFF;
 	x = (x & ~mask) | ((data << shift) & mask);
@@ -216,26 +283,28 @@ pcicfgrw8(int tbdf, int rno, int data, int read)
 
 /*
  * INTx are level interrupts: the handlers first, then the acknowledge
- * (as both BSD drivers). All four pins call every handler: the vectors
- * are few and the handlers check their own device.
+ * (as both BSD drivers). All four pins of a port call each of its
+ * handlers: the vectors are few and the handlers check their own device.
  */
 static void
-pciinterrupt(Ureg *ureg, void*)
+pciinterrupt(Ureg *ureg, void *arg)
 {
 	u32int status;
 	Intvec *v;
+	Port *pt;
 	int i;
 
-	status = apb[Istatus];
+	pt = arg;
+	status = pt->regs[Istatus];
 	if(status == 0)
 		return;
 	if(status & Intx)
-		for(i = 0; i < nelem(vec); i++){
-			v = &vec[i];
+		for(i = 0; i < nelem(pt->vec); i++){
+			v = &pt->vec[i];
 			if(v->f != nil)
 				v->f(ureg, v->a);
 		}
-	apb[Istatus] = status;
+	pt->regs[Istatus] = status;
 	coherence();
 }
 
@@ -244,17 +313,18 @@ pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a)
 {
 	Pcidev *p;
 	Intvec *v;
+	Port *pt;
 	int i;
 
-	if(apb == nil)
+	if((pt = busport(BUSBNO(tbdf))) == nil)
 		return;
 	if((p = pcimatchtbdf(tbdf)) == nil){
 		print("pciintrenable: %T: unknown device\n", tbdf);
 		return;
 	}
-	ilock(&veclock);
-	for(i = 0; i < nelem(vec); i++){
-		v = &vec[i];
+	ilock(&pt->veclock);
+	for(i = 0; i < nelem(pt->vec); i++){
+		v = &pt->vec[i];
 		if(v->f == nil){
 			v->p = p;
 			v->a = a;
@@ -262,8 +332,8 @@ pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a)
 			break;
 		}
 	}
-	iunlock(&veclock);
-	if(i == nelem(vec))
+	iunlock(&pt->veclock);
+	if(i == nelem(pt->vec))
 		print("pciintrenable: %T: no vector free\n", tbdf);
 }
 
@@ -272,21 +342,22 @@ pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a)
 {
 	Pcidev *p;
 	Intvec *v;
+	Port *pt;
 	int i;
 
-	if(apb == nil)
+	if((pt = busport(BUSBNO(tbdf))) == nil)
 		return;
 	if((p = pcimatchtbdf(tbdf)) == nil){
 		print("pciintrdisable: %T: unknown device\n", tbdf);
 		return;
 	}
-	ilock(&veclock);
-	for(i = 0; i < nelem(vec); i++){
-		v = &vec[i];
+	ilock(&pt->veclock);
+	for(i = 0; i < nelem(pt->vec); i++){
+		v = &pt->vec[i];
 		if(v->p == p && v->f == f && v->a == a)
 			v->f = nil;
 	}
-	iunlock(&veclock);
+	iunlock(&pt->veclock);
 }
 
 static void
@@ -298,11 +369,11 @@ stgrmw(int off, u32int clr, u32int set)
 
 /* a translation table: 2^(size field + 1) bytes from cpu to pci (see README on the field) */
 static void
-atr(int n, uvlong cpu, uvlong pci, uvlong size, int kind)
+atr(Port *pt, int n, uvlong cpu, uvlong pci, uvlong size, int kind)
 {
 	volatile u32int *t;	/* volatile: device registers */
 
-	t = apb + Atr + 8*n;
+	t = pt->regs + Atr + 8*n;
 	t[Aparam] = (u32int)cpu | (log2of(size)-1)<<1 | Impl;
 	t[Asrchi] = cpu>>32;
 	t[Atrsllo] = (u32int)pci;
@@ -313,16 +384,18 @@ atr(int n, uvlong cpu, uvlong pci, uvlong size, int kind)
 static int
 pcieinit(Port *pt)
 {
+	volatile u32int *apb;	/* volatile: device registers */
+	volatile uchar *ecam;	/* volatile: configuration registers */
 	int i;
 
 	apb = vmap(pt->apb, 0x100000);
-	stg = vmap(Stgsyscon, 0x1000);
+	if(stg == nil)
+		stg = vmap(Stgsyscon, 0x1000);
 	ecam = vmap(pt->cfg, Nbus<<20);
-	if(apb == nil || stg == nil || ecam == nil){
-		apb = nil;
-		ecam = nil;
+	if(apb == nil || stg == nil || ecam == nil)
 		return -1;
-	}
+	pt->regs = apb;
+	pt->bno = Nbus * (pt - ports);
 
 	/* the order is NetBSD's and OpenBSD's attach */
 	stgrmw(pt->stg + Rpnep, 0, Krpnep);
@@ -351,9 +424,9 @@ pcieinit(Port *pt)
 	apb[Winrom] |= Pref64;
 	apb[Pmsgrx] &= ~Ltr;
 
-	atr(0, pt->cfg, 0, pt->cfgsize, Trslcfg);
-	atr(1, pt->mem, pt->mem, pt->memsize, Trslmem);
-	atr(2, pt->pmem, pt->pmem, pt->pmemsize, Trslmem);
+	atr(pt, 0, pt->cfg, 0, pt->cfgsize, Trslcfg);
+	atr(pt, 1, pt->mem, pt->mem, pt->memsize, Trslmem);
+	atr(pt, 2, pt->pmem, pt->pmem, pt->pmemsize, Trslmem);
 
 	/* devices reach all of memory (NetBSD: 2^38 from 0) */
 	apb[Win0param] |= Win0size;
@@ -371,8 +444,9 @@ pcieinit(Port *pt)
 			break;
 		delay(1);
 	}
-	linkup = i < 500;
-	if(!linkup){
+	pt->linkup = i < 500;
+	pt->ecam = ecam;		/* from here on cfgaddr answers for the port */
+	if(!pt->linkup){
 		print("pcie%d: no link\n", pt->n);
 		return 0;	/* the root port alone is still scanned */
 	}
@@ -383,47 +457,54 @@ pcieinit(Port *pt)
 static void
 pcicfginit(Port *pt)
 {
-	char *p;
-	Pcidev *pciroot;
 	ulong ioa;
 	uvlong base;
 
-	fmtinstall('T', tbdffmt);
-
-	pcimaxdno = 31;	/* the last device number: pciscan runs to it inclusive, MKBUS masks 32 to 0 */
-	if(p = getconf("*pcimaxdno"))
-		pcimaxdno = strtoul(p, 0, 0);
-
-	pciscan(0, &pciroot, nil);
-	if(pciroot == nil)
+	pciscan(pt->bno, &pt->root, nil);
+	if(pt->root == nil)
 		return;
 
-	intrenable(pt->irq, pciinterrupt, nil, BUSUNKNOWN, "pci");
-	apb[Imask] = Intx;
+	intrenable(pt->irq, pciinterrupt, pt, BUSUNKNOWN, "pci");
+	pt->regs[Imask] = Intx;
 	coherence();
 
 	/* no i/o space; memory from the 32-bit window */
 	ioa = 0;
 	base = pt->mem;
-	pcibusmap(pciroot, &base, &ioa, 1);
+	pcibusmap(pt->root, &base, &ioa, 1);
 	if(base > pt->mem + pt->memsize)
 		print("pcie%d: memory window too small: %#llux\n", pt->n, base - pt->mem);
 
 	if(getconf("*pcihinv"))
-		pcihinv(pciroot);
+		pcihinv(pt->root);
 }
 
+/*
+ * *nopci= none; *nopcie1= leaves the m.2 slot's port alone (and
+ * *nopcie0= the VL805's).
+ */
 void
 pcivflink(void)
 {
+	char name[16], *p;
 	Port *pt;
 
 	if(getconf("*nopci"))
 		return;
-	pt = &ports[Port0];
-	if(pcieinit(pt) < 0){
-		print("pcie%d: can't map registers\n", pt->n);
-		return;
+
+	fmtinstall('T', tbdffmt);
+	pcimaxdno = 31;	/* the last device number: pciscan runs to it inclusive, MKBUS masks 32 to 0 */
+	if(p = getconf("*pcimaxdno"))
+		pcimaxdno = strtoul(p, 0, 0);
+
+	for(pt = ports; pt < &ports[nelem(ports)]; pt++){
+		snprint(name, sizeof name, "*nopcie%d", pt->n);
+		if(getconf(name))
+			continue;
+		if(pcieinit(pt) < 0){
+			print("pcie%d: can't map registers\n", pt->n);
+			continue;
+		}
+		pcicfginit(pt);
 	}
-	pcicfginit(pt);
 }

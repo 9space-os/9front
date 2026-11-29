@@ -48,6 +48,7 @@ misc
 	plic
 	uarti8250
 	sdmmc		sddwmmc
+	sdnvme		pci
 port
 	int cpuserver = 0;
 bootdir
