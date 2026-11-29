@@ -92,6 +92,7 @@ enum {
 
 	/* dc8200 registers (word index); those of output/plane n at +n */
 	Dcintr		= 0x0010/4,	/* vertical sync of output n: bit n; read clears */
+	Dcintren	= 0x0014/4,	/* its enables, bit n: the status latches only while set */
 	Dcfbaddr	= 0x1400/4,
 	Dcfbstride	= 0x1408/4,
 	Dcdither	= 0x1410/4,
@@ -107,7 +108,7 @@ enum {
 	Dcvsync		= 0x1448/4,
 	 Syncon		= 1<<30,
 	 Syncneg	= 1u<<31,
-	Dcpos		= 0x1450/4,	/* current position */
+	Dcpos		= 0x1450/4,	/* current position; reads 0 on the board: not a counter */
 	Dcdpi		= 0x14B8/4,	/* dpi output format */
 	 Dpirgb888	= 5,
 	Dcfbcfg		= 0x1518/4,	/* framebuffer configuration */
@@ -483,30 +484,30 @@ waitvsync(int ms)
 	return -1;
 }
 
-/* is the output running: its position moves, vertical sync comes, no underflow */
+/*
+ * is the output running: its vertical sync comes, no underflow. The
+ * status (0x10) latches only while the output's enable (0x14) is set,
+ * so the enable is set for the wait and then put back as it was. The
+ * dc8200's interrupt line stays off at the plic (nothing calls
+ * intrenable for it): nothing reaches the cpu.
+ */
 static int
 dcrunning(char *when)
 {
-	u32int p0, p1;
+	u32int en;
 	int ok;
 
-	p0 = dc[Dcpos+Out];
-	microdelay(1000);
-	p1 = dc[Dcpos+Out];
-	print("vout: %s: position %#.8ux, 1 ms later %#.8ux: %s\n",
-		when, p0, p1, p0 != p1 ? "moving" : "STANDS STILL");
-	ok = 0;
-	if(waitvsync(20) < 0)
-		print("vout: no vertical sync within 20 ms\n");
-	else if(waitvsync(20) < 0)
-		print("vout: one vertical sync, no second within 20 ms\n");
-	else{
-		print("vout: vertical sync seen twice\n");
-		ok = 1;
-	}
-	print("vout: fb cfg %#.8ux (underflow %d), cfg2 %#.8ux, panel2 %#.8ux\n",
+	en = dc[Dcintren];
+	dc[Dcintren] = en | 1<<Out;
+	coherence();
+	ok = waitvsync(50) == 0;	/* three frames at 60 Hz */
+	dc[Dcintren] = en;
+	coherence();
+	dc[Dcintr];	/* acknowledge */
+	print("vout: %s: %s\n", when, ok ? "running, vertical sync" : "no vertical sync within 50 ms");
+	print("vout: fb cfg %#.8ux (underflow %d), cfg2 %#.8ux, panel2 %#.8ux, position %#.8ux (not a counter on this board)\n",
 		dc[Dcfbcfg+Out], (dc[Dcfbcfg+Out] & Fbunderflow) != 0,
-		dc[Dcfbcfg2+Out], dc[Dcpanel2+Out]);
+		dc[Dcfbcfg2+Out], dc[Dcpanel2+Out], dc[Dcpos+Out]);
 	return ok;
 }
 
