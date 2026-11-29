@@ -1185,7 +1185,7 @@ epclose(Ep *ep)
 static void
 initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
 {
-	int ival;
+	int ival, burst;
 
 	if(ep->dev->speed == Lowspeed || ep->dev->speed == Fullspeed){
 		for(ival=3; ival < 11 && (1<<ival) < ep->pollival; ival++)
@@ -1194,9 +1194,19 @@ initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
 		for(ival=0; ival < 15 && (1<<ival) < ep->pollival; ival++)
 			;
 	}
+	/*
+	 * Max Burst Size: at high speed the additional transactions per
+	 * µframe (ntds-1, intr and iso); at SuperSpeed the endpoint
+	 * companion's bMaxBurst, as FreeBSD's xhci (usb_transfer.c's
+	 * max_packet_count) gives it for bulk endpoints too: without it
+	 * the device sends one packet per burst
+	 */
+	burst = ep->ntds-1;
+	if(ep->dev->speed == Superspeed && ep->ttype == Tbulk)
+		burst = ep->maxburst;
 	memset(w, 0, 32<<ctlr->csz);
 	w[0] = ival<<16;
-	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | (ep->ntds-1)<<8 | ep->maxpkt<<16;
+	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | burst<<8 | ep->maxpkt<<16;
 	if(ep->ttype != Tiso)
 		w[1] |= 3<<1;
 	*((u64int*)&w[2]) = (*ctlr->dmaaddr)(r->base) | 1;

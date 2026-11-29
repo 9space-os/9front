@@ -74,6 +74,7 @@ enum {
 	Dstr		= 3,
 	Diface		= 4,
 	Dep		= 5,
+	Dsscomp		= 0x30,	/* SuperSpeed endpoint companion */
 	Dreport		= 0x22,
 	Dfunction	= 0x24,
 	Dphysical	= 0x23,
@@ -207,6 +208,7 @@ struct Ep
 	int	pollival;
 	int	maxpkt;		/* max. packet size */
 	int	ntds;		/* nb. of Tds per µframe */
+	int	maxburst;	/* SuperSpeed: bMaxBurst of the endpoint companion */
 
 	/* chain of endpoints with same address (used in different interfaces/altsettings) */
 	Ep*	next;

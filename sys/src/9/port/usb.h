@@ -174,6 +174,7 @@ struct Ep
 	long	hz;		/* poll frequency (iso) */
 	long	samplesz;	/* sample size (iso) */
 	int	ntds;		/* nb. of Tds per µframe */
+	int	maxburst;	/* SuperSpeed: packets per burst - 1 (endpoint companion's bMaxBurst) */
 	int	tmout;		/* 0 or timeout for transfers (ms) */
 	int	sampledelay;	/* maximum delay introduced by buffering (iso) */
 	int	uframes;	/* uframes mode (iso); 0 = normal behaviour, 1 = return only one uframe per read */
