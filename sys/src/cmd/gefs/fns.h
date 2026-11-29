@@ -103,7 +103,7 @@ User*	uid2user(int);
 User*	name2user(char*);
 
 void	respond(Fmsg*, Fcall*);
-void	writectl(Fmsg*, Fid*);
+void	writectl(Fmsg*, Fid*, Amsg**);
 void	readstatus(Fmsg*, Fid*, Fcall*);
 
 void	btupsert(Tree*, Msg*, int);
