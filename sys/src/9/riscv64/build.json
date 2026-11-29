@@ -740,9 +740,11 @@
 				],
 				"Misc": [
 					"socvf",
+					"vout",
 					"plic",
 					"uarti8250",
-					"sdmmc sddwmmc"
+					"sdmmc sddwmmc",
+					"sdnvme pci"
 				]
 			},
 			"Ramfiles": {
@@ -812,12 +814,14 @@
 			"plic.c",
 			"sddwmmc.c",
 			"../port/sdmmc.c",
+			"../port/sdnvme.c",
 			"socvf.c",
 			"../ip/tcp.c",
 			"uarti8250.c",
 			"../ip/udp.c",
 			"../port/usbxhci.c",
 			"../port/usbxhcipci.c",
+			"vout.c",
 			"../port/alarm.c",
 			"../port/alloc.c",
 			"../port/allocb.c",

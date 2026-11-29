@@ -1,0 +1,59 @@
+# riscv64: the sizes of each system call's arguments, 4 (int, long, ulong)
+# or 8 (pointers, vlong, usize), from its prototype in libc.h (APE: the
+# same calls), for the stubs gen-9syscall.sh and rc/gen-9syscall.rc make:
+# jc's layout, which the kernel reads (sys/src/9/riscv64/dat.h: ARG).
+# 9space's segattach, segfree and segflush take a usize length, which
+# the kernel reads as 8 bytes (port/sysproc.c).
+#	NAME (as in sys.h) sizes...
+SYSR1
+_ERRSTR 8
+BIND 8 8 4
+CHDIR 8
+CLOSE 4
+DUP 4 4
+ALARM 4
+EXEC 8 8
+EXITS 8
+_FSESSION 4 8 4
+FAUTH 4 8
+_FSTAT 4 8
+SEGBRK 8 8
+_MOUNT 4 8 4 8
+OPEN 8 4
+_READ 4 8 4
+OSEEK 4 4 4
+SLEEP 4
+_STAT 8 8
+RFORK 4
+_WRITE 4 8 4
+PIPE 8
+CREATE 8 4 4
+FD2PATH 4 8 4
+BRK_ 8
+REMOVE 8
+_WSTAT 8 8
+_FWSTAT 4 8
+NOTIFY 8
+NOTED 4
+SEGATTACH 4 8 8 8
+SEGDETACH 8
+SEGFREE 8 8
+SEGFLUSH 8 8
+RENDEZVOUS 8 8
+UNMOUNT 8 8
+_WAIT 8
+SEMACQUIRE 8 4
+SEMRELEASE 8 4
+SEEK 8 4 8 4
+FVERSION 4 4 8 4
+ERRSTR 8 4
+STAT 8 8 4
+FSTAT 4 8 4
+WSTAT 8 8 4
+FWSTAT 4 8 4
+MOUNT 4 4 8 4 8
+AWAIT 8 4
+PREAD 4 8 4 8
+PWRITE 4 8 4 8
+TSEMACQUIRE 8 4
+_NSEC
