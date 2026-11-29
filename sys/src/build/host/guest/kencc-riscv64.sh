@@ -46,7 +46,7 @@ mkdir -p "$T/extra/riscv64" "$T/extra/amd64/lib" "$T/extra/acme" "$T/extra/lib/f
 archs=$(git -C "$ROOT" ls-files '*/include/*' | cut -d/ -f1 | sort -u | grep -v '^sys$')
 for a in $archs; do mkdir -p "$T/extra/$a/include"; done
 
-setup='srv tcp!10.0.2.101!5641 src9; mount -c /srv/src9 /n/src9;'
+setup='srv $src9 src9; mount -c /srv/src9 /n/src9;'
 setup="$setup bind /n/src9/sys/src /sys/src; bind /n/src9/sys/include /sys/include;"
 setup="$setup bind -c /n/src9/riscv64 /riscv64; bind -c /n/src9/.guest/amd64/lib /amd64/lib;"
 setup="$setup bind -a /n/src9/amd64 /amd64; bind -c /n/src9/acme /acme;"
