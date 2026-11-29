@@ -27,7 +27,10 @@ ls -l $d
 echo '###' ream gefs
 sname=gefs.newfs
 gefs -n $sname -r $user -SAf $d/fs || fail ream
-gefs -n $sname -SAf $d/fs || fail gefs
+# a small cache, synced each minute: with the default (a quarter of the
+# ram, 2 GB here) the whole copy waits in memory and the last sync must
+# write it all at the card's ~2 MB/s (the first install's never returned)
+gefs -n $sname -m 256M -SAf $d/fs || fail gefs
 mount -c /srv/$sname /n/newfs %main || fail mount
 mount -c /srv/$sname /n/newfs.adm %adm || fail mount adm
 echo fork empty other > /n/newfs.adm/ctl
@@ -48,6 +51,8 @@ echo sync > /n/newfs.adm/ctl
 echo users > /n/newfs.adm/ctl
 
 echo '###' copy the distribution
+@{ while(test -e /srv/$sname){ sleep 60; echo sync > /n/newfs.adm/ctl; echo -n . } } &
+syncer=$apid
 # mkfs warns about a file it cannot read, create or write: every warning a failure here
 protos=($src/sys/lib/sysconfig/proto/distproto)
 test -f $src/gccproto && protos=($protos $src/gccproto)
@@ -60,5 +65,6 @@ chmod 700 /n/newfs.other/usr/$user^('' /tmp)
 chgrp $user /n/newfs.other/usr/$user^('' /tmp)
 chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
 du -s /n/newfs
+kill $syncer >[2]/dev/null; echo kill > /proc/$syncer/note >[2]/dev/null
 echo sync > /n/newfs.adm/ctl
 echo '###' mkvfroot: done
