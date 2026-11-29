@@ -1538,6 +1538,12 @@ func main() {
 	// the environment of the manifests and their steps: an unset variable gets
 	// $ARCH's default, one set in the environment (even empty) stays
 	for k, v := range archEnv[a] {
+		// TOOLPREFIX names the Linux host's cross binutils
+		// (arm64's aarch64-linux-musl-): a 9space system's
+		// native ones in /$cputype/gnu/bin carry no prefix
+		if k == "TOOLPREFIX" && runtime.GOOS == "plan9" {
+			v = ""
+		}
 		if _, ok := os.LookupEnv(k); !ok {
 			os.Setenv(k, v)
 		}
