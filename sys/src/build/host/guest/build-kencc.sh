@@ -21,7 +21,8 @@
 #   env: WAITMAX  seconds at most for the build in the guest (10800)
 #        SMP      CPUs of the guest (4; mk builds in parallel, NPROC)
 #        DIRS     only these directories of /sys/src (e.g. "cmd/audio cmd/aux/gpu/intel"),
-#                 not all of sys/src/mkfile's; the kernel too unless "kernel" etc. say
+#                 not all of sys/src/mkfile's; the kernel (kencc's modes) then fails
+#                 unless the libraries are among them
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# CLI_DIR, CACHE (dist/paths.env: 9space/cache/cli)
