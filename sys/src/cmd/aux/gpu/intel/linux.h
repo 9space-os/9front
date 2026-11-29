@@ -23,7 +23,7 @@ typedef vlong	s64;
 #define __is_constexpr(x)	1
 #define BIT(n)			(1UL << (n))
 #define BIT_ULL(n)		(1ULL << (n))
-#define GENMASK(h, l)		((~0UL << (l)) & (~0UL >> (8*sizeof(long) - 1 - (h))))
+#define GENMASK(h, l)		((~0UL << (l)) & (~0UL >> (8*sizeof(long) - 1 - (h))))	/* GCC port: Linux's, for its 64-bit unsigned long (gcc only, no kencc) */
 #define U32_MAX			((u32)~0U)
 #define REG_BIT(n)		((u32)BIT(n))
 #define REG_GENMASK(h, l)	((u32)GENMASK(h, l))

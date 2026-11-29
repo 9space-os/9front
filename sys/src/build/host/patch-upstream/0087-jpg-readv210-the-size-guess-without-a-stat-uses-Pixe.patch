@@ -1,0 +1,30 @@
+From a2608a34173ee26a9ae494b22ace703d5512cd57 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:20:24 +0100
+Subject: [PATCH] jpg/readv210: the size guess without a stat uses Pixels
+
+The fallback size read the uninitialized local pixels where the constant
+Pixels is meant (the guess only feeds the size check).
+Found by clang's -Wsometimes-uninitialized/-Wuninitialized (gcc's -Wuninitialized); reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/jpg/readv210.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/jpg/readv210.c b/sys/src/cmd/jpg/readv210.c
+index 2a69bb031..1399f4322 100644
+--- a/sys/src/cmd/jpg/readv210.c
++++ b/sys/src/cmd/jpg/readv210.c
+@@ -88,7 +88,7 @@ BreadV210(Biobuf *bp, int colourspace)
+ 	}
+ 	else {
+ 		fprint(2, "cannot stat input, assuming pixelsx576x10bit\n");
+-		sz = Pixels * R601pal * 2L + (pixels * R601pal / 2L);
++		sz = Pixels * R601pal * 2L + (Pixels * R601pal / 2L);
+ 	}
+ 
+ 	if(looksize("/lib/video.specs", sz, &pixels, &lines, &chunk) == -1){
+-- 
+2.56.1
+

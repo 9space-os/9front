@@ -74,6 +74,10 @@ else
 	git -C "$ROOT" archive HEAD | tar -xf - -C "$S"
 fi
 (cd "$ROOT/sys/src/cmd/build" && GOOS=plan9 GOARCH=$A GO111MODULE=off go build -o "$S/sys/src/cmd/build/build.exe" .)
+# and as /$objtype/bin/build, the installed tool an installed system has:
+# the guest has no Go, so build-tool.rc keeps it (check-install expects it)
+mkdir -p "$S/$A/bin"
+cp "$S/sys/src/cmd/build/build.exe" "$S/$A/bin/build"
 objtype=$A python3 "$ROOT/sys/src/build/step/check-install.py" -l > "$S/sys/src/build/check-install.$A"
 
 T=$(mktemp -d)
@@ -93,6 +97,9 @@ mb=$(( $(du -sm "$S" | cut -f1) + ${ROOM:-16384} ))
 rm -f "$IMG"
 mkfs.ext4 -q -F -L src9 -O ^has_journal,^orphan_file,^metadata_csum,^metadata_csum_seed \
 	-E root_owner=$(id -u):$(id -g) -d "$S" "$IMG" ${mb}M || die "mkfs.ext4 $IMG"
+# on the disk before QEMU opens it: else the host's writeback of the copy
+# (GBs) holds QEMU in its open past boot-cli's wait for the serial line
+sync "$IMG" || die "sync $IMG"
 
 LOG=$CLI_DIR/mkself.$A.log
 objtype=$A MEM=${MEM:-$mem} UFS_EXTRA=$T/extra \

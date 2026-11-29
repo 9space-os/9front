@@ -200,7 +200,7 @@ writeimage(int fd, Image *i, int)
 		goto ErrOut;
 	for(miny = r.min.y; miny != r.max.y; miny += nl){
 		n = _compresslines(data+(miny-r.min.y)*bpl, bpl, r.max.y-miny, outbuf, ncblock, &nl);
-		if((long)n <= 0 || nl == 0)
+		if((s32int)n <= 0 || nl == 0)	/* GCC port: s32int, _compresslines' -1 in a ulong; gcc's (long) of it is 4294967295 */
 			goto ErrOut;
 		sprint(hdr, "%11d %11ld ", miny+nl, n);
 		write(fd, hdr, 2*12);

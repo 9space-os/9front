@@ -1,0 +1,42 @@
+From b19bfd5f76319b28a78f1dfeac00b43878c2bbd0 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:20:24 +0100
+Subject: [PATCH] mothra/libpanel: a chorded scrollbar release does not scroll
+
+The scrollbar passes the buttons pressed together (3, 5, 6, 7) on release;
+pl_scrolltextview's default left yoffs/xoffs uninitialized (SET) and
+scrolled the text to that offset.  It returns now.
+Found by clang's -Wsometimes-uninitialized/-Wuninitialized (gcc's -Wuninitialized); reviewed by 9space-3e; compiled with gcc and clang on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/mothra/libpanel/textview.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/sys/src/cmd/mothra/libpanel/textview.c b/sys/src/cmd/mothra/libpanel/textview.c
+index f93cb8ef0..880d8f281 100644
+--- a/sys/src/cmd/mothra/libpanel/textview.c
++++ b/sys/src/cmd/mothra/libpanel/textview.c
+@@ -130,8 +130,7 @@ void pl_scrolltextview(Panel *p, int dir, int buttons, int num, int den){
+ 	if(dir==VERT){
+ 		switch(buttons){
+ 		default:
+-			SET(yoffs);
+-			break;
++			return;
+ 		case 1:		/* left -- top moves to pointer */
+ 			yoffs=(vlong)tp->offs.y-num*size.y/den;
+ 			if(yoffs<0) yoffs=0;
+@@ -154,8 +153,7 @@ void pl_scrolltextview(Panel *p, int dir, int buttons, int num, int den){
+ 	}else{ /* dir==HORIZ */
+ 		switch(buttons){
+ 		default:
+-			SET(xoffs);
+-			break;
++			return;
+ 		case 1:		/* left */
+ 			xoffs=(vlong)tp->offs.x-num*size.x/den;
+ 			if(xoffs<0) xoffs=0;
+-- 
+2.56.1
+

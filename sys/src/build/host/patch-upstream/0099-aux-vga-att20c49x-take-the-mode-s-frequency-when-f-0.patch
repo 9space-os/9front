@@ -1,0 +1,31 @@
+From c2129d86e0902f591ae48b7bd739c874201487db Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] aux/vga/att20c49x: take the mode's frequency when f[0] is
+ unset
+
+vga->f == 0 tested the array, never nil: the mode's frequency was never
+taken.  vga->f[0] == 0 is meant.  Found by gcc's -Waddress.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/aux/vga/att20c49x.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/aux/vga/att20c49x.c b/sys/src/cmd/aux/vga/att20c49x.c
+index 49e573e8e..44e761287 100644
+--- a/sys/src/cmd/aux/vga/att20c49x.c
++++ b/sys/src/cmd/aux/vga/att20c49x.c
+@@ -32,7 +32,7 @@ init(Vga* vga, Ctlr* ctlr)
+ 	 * take it from the mode.
+ 	 * Check it's within range.
+ 	 */
+-	if(vga->f == 0)
++	if(vga->f[0] == 0)
+ 		vga->f[0] = vga->mode->frequency;
+ 	if(vga->f[0] > pclk)
+ 		error("%s: invalid pclk - %ld\n", ctlr->name, vga->f[0]);
+-- 
+2.56.1
+

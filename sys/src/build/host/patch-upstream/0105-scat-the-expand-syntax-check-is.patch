@@ -1,0 +1,30 @@
+From 8d14fccc34f15f60c7457823a6d1e580992567d9 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] scat: the expand syntax check is ||
+
+*t<'0' && '9'<*t can never be true, so a non-number went to atoi.
+Found by gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/scat/scat.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/scat/scat.c b/sys/src/cmd/scat/scat.c
+index 24f974552..5e79aedb0 100644
+--- a/sys/src/cmd/scat/scat.c
++++ b/sys/src/cmd/scat/scat.c
+@@ -1143,7 +1143,7 @@ lookup(char *s, int doreset)
+ 	if(t = alpha(s, "expand")){
+ 		n = 0;
+ 		if(*t){
+-			if(*t<'0' && '9'<*t){
++			if(*t<'0' || '9'<*t){
+ 		Expanderr:
+ 				fprint(2, "syntax error in expand\n");
+ 				return;
+-- 
+2.56.1
+

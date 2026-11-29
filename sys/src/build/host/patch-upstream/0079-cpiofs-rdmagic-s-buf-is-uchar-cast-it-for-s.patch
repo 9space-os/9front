@@ -1,0 +1,30 @@
+From 59ee58dcfec638d848483cf2ae6b710e1dd31198 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 09:50:54 +0100
+Subject: [PATCH 79/79] cpiofs: rdmagic's buf is uchar, cast it for %s
+
+The sysfatal for an unknown header prints buf, a uchar[8], with %s,
+which takes a char *.  kencc warns about it (format mismatch s IND
+UCHAR); clang's -Wplan9-format does too.  No change in what is printed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/tapefs/cpiofs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/tapefs/cpiofs.c b/sys/src/cmd/tapefs/cpiofs.c
+index 0ffd187c3..2777d0e61 100644
+--- a/sys/src/cmd/tapefs/cpiofs.c
++++ b/sys/src/cmd/tapefs/cpiofs.c
+@@ -266,7 +266,7 @@ rdmagic(void)
+ 	for(int i = 0; i < 6; i++)
+ 		print("%#x,", buf[i]);
+ 
+-	sysfatal("Out of phase(%s)--get MERT help", buf);
++	sysfatal("Out of phase(%s)--get MERT help", (char*)buf);
+ }
+ 
+ void
+-- 
+2.56.1
+

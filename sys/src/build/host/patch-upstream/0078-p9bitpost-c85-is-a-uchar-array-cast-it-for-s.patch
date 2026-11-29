@@ -1,0 +1,40 @@
+From 4ffaeeeac9c2ba8e4baa95c2537a8fb6ec706eb2 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 09:50:54 +0100
+Subject: [PATCH 78/79] p9bitpost: c85 is a uchar array, cast it for %s
+
+cmap2ascii85's buffer c85 is uchar[6]; %s takes a char *.  The lines
+beside them cast it already (strlen, strcmp, strcpy); the two Bprints
+do now too.  No change in what is printed.  Found by clang's
+-Wplan9-format (p9bitpost builds without -F).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/postscript/p9bitpost/pslib.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/cmd/postscript/p9bitpost/pslib.c b/sys/src/cmd/postscript/p9bitpost/pslib.c
+index afe2e7646..875b1ec33 100644
+--- a/sys/src/cmd/postscript/p9bitpost/pslib.c
++++ b/sys/src/cmd/postscript/p9bitpost/pslib.c
+@@ -688,7 +688,7 @@ imagebits(Biobuf *ioutb, Memimage *im)
+ 	for (i = 0; i < n4; i += 4){
+ 		cmap2ascii85(data+i, c85);
+ 		lsf += strlen((char *)c85);
+-		Bprint(ioutb, "%s", c85);
++		Bprint(ioutb, "%s", (char *)c85);
+ 		if (lsf > 74) {
+ 			Bprint(ioutb, "\n");
+ 			lsf = 0;
+@@ -705,7 +705,7 @@ imagebits(Biobuf *ioutb, Memimage *im)
+ 		cmap2ascii85(foo, c85);
+ 		if (strcmp((char *)c85, "z") == 0 )
+ 			strcpy((char *)c85, "!!!!!");
+-		Bprint(ioutb, "%.*s", nrest+1, c85);
++		Bprint(ioutb, "%.*s", nrest+1, (char *)c85);
+ 	}
+ 	Bprint(ioutb, "\n~>");
+ 	Bprint(ioutb, "\n");
+-- 
+2.56.1
+

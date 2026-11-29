@@ -90,6 +90,13 @@ struct Gpudrv {
 	void	(*tree)(File *dir, char *user);	/* its own files in /shr/gpu/N */
 	int	(*read)(Req*);		/* 1: done (responded) */
 	int	(*write)(Req*);		/* 1: done (responded): its own files, a request it takes as it is */
+	/*
+	 * 9space: f(a) on a proc of the driver's kind, left to run (a
+	 * context's ctxfree: ctxfreeproc): bgthread (gpukms.c) for a driver
+	 * of libthread's, bgfork for one of plain procs; nil: f here, on the
+	 * server's proc
+	 */
+	void	(*bg)(void (*f)(void*), void *a);
 };
 
 static Gpudrv drv;	/* the driver's, defined after this file */
@@ -97,6 +104,36 @@ static char *outname[Nout];
 static int nout;
 static QLock ctxlock;
 static Gctx *ctxs[Nctx];
+/*
+ * 9space: a context's place while its driver frees it (ctxfreeproc): the
+ * number stays taken, and lookups see it gone
+ */
+static Gctx freeing;
+
+typedef struct Gfree Gfree;
+struct Gfree {
+	void	*lc;
+	int	id;
+};
+
+/*
+ * the driver's ctxfree on a proc of its own: it waits for the context's
+ * fences (i915, amdgpu: up to seconds each), and on the server's proc,
+ * under ctxlock, every client of the GPU waited with it; its number free
+ * again when it is done (a new context could otherwise get one the
+ * driver still has)
+ */
+static void
+ctxfreeproc(void *a)
+{
+	Gfree *g = a;
+
+	drv.ctxfree(g->lc);
+	qlock(&ctxlock);
+	ctxs[g->id] = nil;
+	qunlock(&ctxlock);
+	free(g);
+}
 static File *ctxdir;
 static Srv fs;
 
@@ -205,11 +242,35 @@ newctx(char *uid)
 	return c;
 }
 
+/* a proc of its own for f(a): rfork's, for a driver without libthread (virtio) */
+static void
+bgfork(void (*f)(void*), void *a)
+{
+	switch(rfork(RFPROC|RFMEM|RFNOWAIT)){
+	case -1:
+		f(a);	/* no proc: here then */
+		break;
+	case 0:
+		f(a);
+		_exits(nil);
+	}
+}
+
 static void
 freectx(Gctx *c)
 {
-	ctxs[c->id] = nil;
-	drv.ctxfree(c->lc);
+	Gfree *g;
+
+	if(drv.bg == nil){
+		ctxs[c->id] = nil;
+		drv.ctxfree(c->lc);
+	}else{
+		ctxs[c->id] = &freeing;
+		g = emalloc9p(sizeof *g);
+		g->lc = c->lc;
+		g->id = c->id;
+		drv.bg(ctxfreeproc, g);
+	}
 	removefile(c->fence);
 	removefile(c->submit);
 	removefile(c->ctl);
@@ -248,7 +309,7 @@ fsopen(Req *r)
 	case Xctxsubmit:
 	case Xctxfence:
 		qlock(&ctxlock);
-		if((c = ctxs[CTXN(r->fid->file)]) == nil){
+		if((c = ctxs[CTXN(r->fid->file)]) == nil || c == &freeing){
 			qunlock(&ctxlock);
 			respond(r, "context gone");
 			return;

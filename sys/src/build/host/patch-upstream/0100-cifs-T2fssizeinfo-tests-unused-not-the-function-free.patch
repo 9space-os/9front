@@ -1,0 +1,30 @@
+From 06b7c31a91b3be561beef240cae350c7be5c86b8 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] cifs: T2fssizeinfo tests unused, not the function free
+
+if(free) *unused = ... tested the address of free(), always true; a nil
+unused was written through.  Found by gcc's -Waddress.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/cifs/trans2.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/cifs/trans2.c b/sys/src/cmd/cifs/trans2.c
+index 8ce9d1381..64a1e931a 100644
+--- a/sys/src/cmd/cifs/trans2.c
++++ b/sys/src/cmd/cifs/trans2.c
+@@ -469,7 +469,7 @@ T2fssizeinfo(Session *s, Share *sp, uvlong *total, uvlong *unused)
+ 	n = gl32(p);		/* sectors per block */
+ 	b = gl32(p);		/* bytes per sector */
+ 
+-	if(free)
++	if(unused)
+ 		*unused = f * n * b;
+ 	if(total)
+ 		*total = t * n * b;
+-- 
+2.56.1
+

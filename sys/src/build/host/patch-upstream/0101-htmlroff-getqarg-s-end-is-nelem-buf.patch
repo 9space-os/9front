@@ -1,0 +1,30 @@
+From 436820e7a3307df3b17a40f5f02c46d0c11dfa58 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] htmlroff: getqarg's end is nelem(buf)
+
+buf is Rune[MaxLine]; p+sizeof buf-1 was four times past it, so a long
+quoted argument overran the static buffer.  Found by gcc's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/htmlroff/t2.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/htmlroff/t2.c b/sys/src/cmd/htmlroff/t2.c
+index 54481d0a5..3f2b0f652 100644
+--- a/sys/src/cmd/htmlroff/t2.c
++++ b/sys/src/cmd/htmlroff/t2.c
+@@ -26,7 +26,7 @@ getqarg(void)
+ 	Rune *p, *e;
+ 	
+ 	p = buf;
+-	e = p+sizeof buf-1;
++	e = p+nelem(buf)-1;
+ 	
+ 	if(getrune() != '\'')
+ 		return nil;
+-- 
+2.56.1
+

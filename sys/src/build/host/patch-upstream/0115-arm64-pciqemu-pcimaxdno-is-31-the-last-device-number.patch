@@ -1,0 +1,34 @@
+From f5b3866ff8a434aa493affe9285e24ac534ae587 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 14:34:51 +0100
+Subject: [PATCH] arm64/pciqemu: pcimaxdno is 31, the last device number
+
+pciscan loops dno <= pcimaxdno and MKBUS keeps 5 bits of the device
+number ((d)&0x1F): with pcimaxdno = 32 device 32 became device 0, so
+every bus's device 0 was scanned twice and got two Pcidevs (on QEMU virt
+the host bridge 00.00.0; behind a bridge its secondary bus twice too).
+31 is the last device as pcipc.c has it.  Found by 9space-83 on the
+VisionFive 2's PCIe (riscv64's pcivirt.c, taken from here); compiled with
+gcc for arm64 on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/arm64/pciqemu.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/9/arm64/pciqemu.c b/sys/src/9/arm64/pciqemu.c
+index 56fad12d0..1ecd675c6 100644
+--- a/sys/src/9/arm64/pciqemu.c
++++ b/sys/src/9/arm64/pciqemu.c
+@@ -149,7 +149,7 @@ pcicfginit(void)
+ 
+ 	fmtinstall('T', tbdffmt);
+ 
+-	pcimaxdno = 32;
++	pcimaxdno = 31;
+ 	if(p = getconf("*pcimaxdno"))
+ 		pcimaxdno = strtoul(p, 0, 0);
+ 
+-- 
+2.56.1
+

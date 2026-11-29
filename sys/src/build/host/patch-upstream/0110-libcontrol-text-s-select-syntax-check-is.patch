@@ -1,0 +1,30 @@
+From b669b261fd874f48f25837bd12a85a35e6f183ab Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:56 +0100
+Subject: [PATCH] libcontrol: text's select syntax check is ||
+
+args[1][0]<'0' && '9'<args[1][0] can never be true; || is meant.  Found
+by gcc's -Wlogical-op.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/libcontrol/text.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/libcontrol/text.c b/sys/src/libcontrol/text.c
+index 7c3d9f86a..206fe70a3 100644
+--- a/sys/src/libcontrol/text.c
++++ b/sys/src/libcontrol/text.c
+@@ -346,7 +346,7 @@ textctl(Control *c, CParse *cp)
+ 				memset(t->selected, 0, t->nline);
+ 				break;
+ 			}
+-			if(cp->args[1][0]<'0' && '9'<cp->args[1][0])
++			if(cp->args[1][0]<'0' || '9'<cp->args[1][0])
+ 				goto badselect;
+ 			texttogglei(t, cp->iargs[1]);
+ 			break;
+-- 
+2.56.1
+

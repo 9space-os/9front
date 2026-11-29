@@ -1,0 +1,31 @@
+From c08a763efc4bbcc6ada56c6f713d6b19a3f07d8a Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] spred: cmdline stops before the end of buf
+
+p < buf + nelem(buf) + 1 let runetochar and the NUL write up to UTFmax+1
+bytes past buf.  The bound leaves room for a rune.  Found by gcc's
+-Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/spred/cmdw.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/spred/cmdw.c b/sys/src/cmd/spred/cmdw.c
+index 63445be2d..39a3fdc96 100644
+--- a/sys/src/cmd/spred/cmdw.c
++++ b/sys/src/cmd/spred/cmdw.c
+@@ -163,7 +163,7 @@ cmdline(Win *w)
+ 
+ 	q = w->runes + w->opoint;
+ 	p = buf;
+-	while(q < w->runes + w->nrunes && p < buf + nelem(buf) + 1)
++	while(q < w->runes + w->nrunes && p < buf + sizeof buf - UTFmax)
+ 		p += runetochar(p, q++);
+ 	*p = 0;
+ 	w->opoint = w->nrunes;
+-- 
+2.56.1
+

@@ -1,0 +1,31 @@
+From a6b2552abddaaad7d887ca162c6ad9757b0b8749 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] imap4d: a failed delete answers NO
+
+!removembox(mbox) == -1 is never true (removembox returns 0 or 1): a
+mailbox that could not be removed was answered OK.  !removembox(mbox) is
+meant.  Found by gcc's -Wbool-compare.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/upas/imap4d/imap4d.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/upas/imap4d/imap4d.c b/sys/src/cmd/upas/imap4d/imap4d.c
+index b1bcb9148..4d074b13a 100644
+--- a/sys/src/cmd/upas/imap4d/imap4d.c
++++ b/sys/src/cmd/upas/imap4d/imap4d.c
+@@ -764,7 +764,7 @@ deletecmd(char *tg, char *cmd)
+ 		setname("[none]");
+ 	}
+ 
+-	if(!cistrcmp(mbox, "mbox") || !removembox(mbox) == -1)
++	if(!cistrcmp(mbox, "mbox") || !removembox(mbox))
+ 		Bprint(&bout, "%s NO %s cannot delete mailbox %#Y\r\n", tg, cmd, mbox);
+ 	else
+ 		Bprint(&bout, "%s OK %#Y %s completed\r\n", tg, mbox, cmd);
+-- 
+2.56.1
+

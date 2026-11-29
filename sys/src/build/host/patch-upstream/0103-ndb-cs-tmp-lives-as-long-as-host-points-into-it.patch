@@ -1,0 +1,40 @@
+From e94614e9298073fb018525fd283ab1e8ea1355a3 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] ndb/cs: tmp lives as long as host points into it
+
+iplookuphost's char tmp[Maxhost] was declared in the block for a
+'[address]' host, and host pointed into it after the block: the compiler
+may reuse the slot for later locals, so a bracketed address resolved
+garbage (gcc and clang do).  tmp is declared at the function's top.
+Found by gcc's -Wdangling-pointer.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/ndb/cs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/ndb/cs.c b/sys/src/cmd/ndb/cs.c
+index 6718b3769..b291c361f 100644
+--- a/sys/src/cmd/ndb/cs.c
++++ b/sys/src/cmd/ndb/cs.c
+@@ -1452,6 +1452,7 @@ static Ndbtuple*
+ iplookuphost(Network *np, char *host)
+ {
+ 	char *attr, *dnsname;
++	char tmp[Maxhost], *x;
+ 	Ndbtuple *t, *nt;
+ 	Ndbs s;
+ 
+@@ -1459,7 +1460,6 @@ iplookuphost(Network *np, char *host)
+ 	 *  turn '[ip address]' into just 'ip address'
+ 	 */
+ 	if(*host == '['){
+-		char tmp[Maxhost], *x;
+ 
+ 		nstrcpy(tmp, host, sizeof tmp);
+ 		host = tmp;
+-- 
+2.56.1
+

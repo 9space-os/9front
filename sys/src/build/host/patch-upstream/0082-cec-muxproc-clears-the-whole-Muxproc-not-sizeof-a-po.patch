@@ -1,0 +1,32 @@
+From 77502488cde2907603b38686580825f55d37386c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 10:47:29 +0100
+Subject: [PATCH 82/84] cec: muxproc clears the whole Muxproc, not sizeof a
+ pointer
+
+memset(p, 0, sizeof p) cleared 8 (386: 4) of Muxproc's 12 bytes.  Every
+field is set right after and the callers' Muxprocs are cleared already,
+so nothing changed at run time; sizeof *p is what is meant.
+Found by clang's -Wsizeof-pointer-memaccess; checked by a second (review) agent and compiled with gcc and clang (on the gcc branch), not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/cec/mux.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/cec/mux.c b/sys/src/cmd/cec/mux.c
+index 66f4fa6df..72f24d327 100644
+--- a/sys/src/cmd/cec/mux.c
++++ b/sys/src/cmd/cec/mux.c
+@@ -55,7 +55,7 @@ muxkbd(int kfd, int cfd)
+ int
+ muxproc(Mux *m, Muxproc *p, int fd, void (*f)(int, int), int type)
+ {
+-	memset(p, 0, sizeof p);
++	memset(p, 0, sizeof *p);
+ 	p->type = -1;
+ 	switch(p->pid = rfork(RFPROC|RFFDG)){
+ 	case -1:
+-- 
+2.56.1
+

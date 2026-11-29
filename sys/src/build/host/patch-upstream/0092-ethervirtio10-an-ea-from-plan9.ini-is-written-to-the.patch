@@ -1,0 +1,31 @@
+From 9dbfe4e1315b704d20c031fdbe405c6be2edac9c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:55 +0100
+Subject: [PATCH] ethervirtio10: an ea= from plan9.ini is written to the device
+
+for(i = 0; i < Eaddrlen; i++); had a stray semicolon: the loop did
+nothing, then one vout8 wrote ea[6] (past ea) to the byte past the MAC.
+Found by gcc's -Warray-bounds.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/port/ethervirtio10.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/9/port/ethervirtio10.c b/sys/src/9/port/ethervirtio10.c
+index 72cde1c30..8a8dad061 100644
+--- a/sys/src/9/port/ethervirtio10.c
++++ b/sys/src/9/port/ethervirtio10.c
+@@ -691,7 +691,7 @@ reset(Ether* edev)
+ 		for(i = 0; i < Eaddrlen; i++)
+ 			edev->ea[i] = vin8(&ctlr->dev, Vnet_mac0+i);
+ 	} else {
+-		for(i = 0; i < Eaddrlen; i++);
++		for(i = 0; i < Eaddrlen; i++)
+ 			vout8(&ctlr->dev, Vnet_mac0+i, edev->ea[i]);
+ 	}
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,53 @@
+From f76458b6e65a6966a235274e951762b08482d33a Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 10:50:24 +0100
+Subject: [PATCH] usbuhci: drop the port guess that never ran; two root ports,
+ as the BSDs
+
+init's loop over ports 2-5 counted a port when (sts & PSreserved1) == 1,
+but PSreserved1 is 0x0080: the test was never true, the loop always ended
+at the first try and every controller kept the default of two ports.
+Making the test what it meant (!= 0, as Linux counts) would probe and
+zero registers past the two that UHCI defines, with phantom ports on
+controllers whose next words read with bit 7 set; the BSDs use the two
+ports UHCI has.  The loop goes, behaviour stays as it has been.  Found
+by gcc's -Wtautological-compare (bitwise comparison always false);
+checked by a second (review) agent, compiled with gcc and clang for pc
+and pc64 (on the gcc branch), not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/pc/usbuhci.c | 10 ----------
+ 1 file changed, 10 deletions(-)
+
+diff --git a/sys/src/9/pc/usbuhci.c b/sys/src/9/pc/usbuhci.c
+index f5a77afd9..1d136fa2c 100644
+--- a/sys/src/9/pc/usbuhci.c
++++ b/sys/src/9/pc/usbuhci.c
+@@ -2191,7 +2191,6 @@ static void
+ init(Hci *hp)
+ {
+ 	Ctlr *ctlr;
+-	int sts;
+ 	int i;
+ 
+ 	ctlr = hp->aux;
+@@ -2204,15 +2203,6 @@ init(Hci *hp)
+ 		INS(Cmd), INS(Status), INS(SOFmod));
+ 	dprint(" flb %#ulx frno %#ux psc0 %#ux psc1 %#ux",
+ 		INL(Flbaseadd), INS(Frnum), INS(PORT(0)), INS(PORT(1)));
+-	/* guess other ports */
+-	for(i = 2; i < 6; i++){
+-		sts = INS(PORT(i));
+-		if(sts != 0xFFFF && (sts & PSreserved1) == 1){
+-			dprint(" psc%d %#ux", i, sts);
+-			hp->nports++;
+-		}else
+-			break;
+-	}
+ 	for(i = 0; i < hp->nports; i++)
+ 		OUTS(PORT(i), 0);
+ 	iunlock(ctlr);
+-- 
+2.56.1
+

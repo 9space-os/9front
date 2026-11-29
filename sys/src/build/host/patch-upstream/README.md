@@ -41,8 +41,9 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 0063 on them there (2026-11-20), 0064 and 0065 on them there (2026-11-21),
 0066 on them there (2026-11-23); the 58 not archived on `2f3a62877`
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
-there (2026-11-26); 0068 to 0073 on them there (2026-11-27, the series with
-`git am --3way`).
+there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
+`git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 on them there (2026-11-29).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -186,6 +187,51 @@ change is then front's.
 | 0071 | namec: the error handler frees e.off before nexterror too | bug fix |
 | 0072 | mountfix: buf and nbuf are volatile (a freed buffer used again and freed twice) | bug fix |
 | 0073 | syspipe: c is volatile (the clone leaked or a walked chan closed twice) | bug fix |
+| 0074 | kernel: more locals changed after waserror and read after the jump back are volatile (sdmmc retried for ever, dosyscall's traced time) | bug fix |
+| 0075 | mkrunetype: shift code points as uint (it read below mydecomp and never ended with clang); findlongchain follows an exception to its first code point | bug fix |
+| 0076 | tr2post: print pointers with %#p, not %x (cut to 32 bits on amd64 and arm64) | bug fix |
+| 0077 | text2post: print the magnification with %g, not %s (a double taken for a char *) | bug fix |
+| 0078 | p9bitpost: c85 is a uchar array, cast it for %s | cleanup |
+| 0079 | cpiofs: rdmagic's buf is uchar, cast it for %s | cleanup |
+| 0080 | ethervgbe: print the descriptor's PCI address with %#08p (a uintptr on pc64, cut to 32 bits by %ulx) | bug fix |
+| 0081 | *withdrawn*: ether8003's 8-byte clear (it would zero Laar, which the 16-bit path reads; see below) | withdrawn |
+| 0082 | cec: muxproc clears the whole Muxproc, not sizeof a pointer | cleanup |
+| 0083 | spf: spfinit clears the whole Squery, not sizeof a pointer (cidrtail and ptrmatch started as stack contents) | bug fix |
+| 0084 | venti/fixarenas: readdisk fills len bytes with 0xFB past the partition, not sizeof a pointer | bug fix |
+| 0085 | usbuhci: drop the port guess that never ran; two root ports, as the BSDs | cleanup |
+| 0086 | gview: get_click_or_kbd clears expbits, not copies its last word | bug fix |
+| 0087 | jpg/readv210: the size guess without a stat uses Pixels | bug fix |
+| 0088 | screenlock: the user line's point is set when the picture cannot be read | bug fix |
+| 0089 | mothra/libpanel: a chorded scrollbar release does not scroll | bug fix |
+| 0090 | tr2post: parsebuf starts at buf; glyphout's fallback starts at mount 0 | bug fix |
+| 0091 | etherdp83820: the receive refill allocates into bp; ifstat reads mibd by index | bug fix |
+| 0092 | ethervirtio10: an ea= from plan9.ini is written to the device | bug fix |
+| 0093 | etherm10g: myriforce takes 4096 or 2048, as meant | bug fix |
+| 0094 | ape: getgrent's member list stops at the end of holdvec | bug fix |
+| 0095 | 1c: the indirect-register test is || | bug fix |
+| 0096 | 2c: the indirect-register test is || | bug fix |
+| 0097 | abaco: compare the target name with "?" by its runes | bug fix |
+| 0098 | aux/olefs: runestrecpy's end is nelem(rbuf) | bug fix |
+| 0099 | aux/vga/att20c49x: take the mode's frequency when f[0] is unset | bug fix |
+| 0100 | cifs: T2fssizeinfo tests unused, not the function free | bug fix |
+| 0101 | htmlroff: getqarg's end is nelem(buf) | bug fix |
+| 0102 | cifsd: the client's buffer size is taken only between 1024 and BUFFERSIZE | bug fix |
+| 0103 | ndb/cs: tmp lives as long as host points into it | bug fix |
+| 0104 | ndb/dn: certequiv compares a with b | bug fix |
+| 0105 | scat: the expand syntax check is || | bug fix |
+| 0106 | spred: cmdline stops before the end of buf | bug fix |
+| 0107 | imap4d: a failed delete answers NO | bug fix |
+| 0108 | upas/ned: the digit test compares with '9' | bug fix |
+| 0109 | vnc: screenputc's wrap test is nelem(xbuf) | bug fix |
+| 0110 | libcontrol: text's select syntax check is || | bug fix |
+| 0111 | libscribble: a bad recognizer's error message is a string, not an uninitialized array | bug fix |
+| 0112 | ape/bsd: rcmd closes the listener, not an unset fd2, when the command cannot be sent | bug fix |
+| 0113 | ape/bsd: accept and listen refuse a socket type they have no network for | bug fix |
+| 0114 | wavdec: a data chunk before the format chunk is refused, not decoded from stack contents | bug fix |
+| 0115 | arm64/pciqemu: pcimaxdno is 31, the last device number (32 wrapped to device 0: every bus's device 0 scanned twice) | bug fix |
+| 0116 | usbxhci: power a port again after an over-current has passed (it stayed off for good) | bug fix |
+| 0117 | ape: access(R_OK|X_OK) opens OEXEC, not ORDWR (it needed write permission) | bug fix |
+| 0118 | gefs: ctl's admin messages sent after the mutlk, not while holding it (a ctl write could deadlock the file system on a slow disk) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1006,8 +1052,10 @@ after it (gcc relinked with the fixed libap) all compile.
 
 - TCP half close (ctl `shutdown`, the gcc branch's `tcpshutdown`): a new
   interface added for the Rust port (`shutdown(Write)`), not a fix.
-- Everything about gcc (types, `#pragma pack`, `volatile`, GAS ports,
-  member paths, the build tool).
+- Everything about gcc (types, `#pragma pack`, `volatile` for device
+  registers and loops, GAS ports, member paths, the build tool). The
+  `volatile` locals around `waserror()` are no gcc matter (C11 7.13.2.1):
+  0066, 0069, 0070, 0072 to 0074.
 
 ### 0068 devvmx: eventparse frees the copy it made, not where q moved to
 
@@ -1081,3 +1129,178 @@ the clone, a stale `c[0]` is a chan the walk already closed. Lower risk
 (the array's address goes to `walk` and `newfd2`), the same rule.
 `newfd2` takes a `Chan *volatile c[2]`. Found by the first review of
 0069; reviewed, compiled with gcc and clang, not run.
+
+### 0074 kernel: more locals changed after waserror and read after the jump back are volatile
+
+The rule of 0066 in four more places: `sdmmc`'s `retryproc` (a stale
+try count retries `cardinit` for ever while it fails), `dosyscall`'s
+`startns` (syscall tracing's time after an error) and `rproc` of
+ether82598 and etherx550 (`rdh`; only `sleep` can raise there, on a note,
+which these kprocs do not get today: a safeguard). kencc keeps such
+locals in memory, 9front is not affected. The same lines have been on
+`gcc` since 2026-11-15 and run in its kernels (gcc and clang). Reviewed
+twice; compiled with gcc and clang (sdmmc, the drivers).
+
+### 0075 mkrunetype: shift code points as uint; findlongchain follows an exception to its first code point
+
+`mydecomp` holds a code point << 16, an int overflow from 0x8000 on and
+for every exception (`DSTART+k`); `findlongchain` then indexed
+`mydecomp` below its start. With gcc zeros lie there, with clang
+`mytotitle`'s -1, a fixed point: `mkrunetype` never ended (9space's
+self-build with clang hung in libc's `ucd` step). The shifts are `uint`;
+that made `findlongchain`'s step for an exception run for the first
+time, which went on at `mydecomp[k]` instead of the exception's first
+code point (`mydespecial[k*3+1]`, as `runenorm.c` walks it): fixed too.
+Maxdecomp stays 6, the four tables are byte for byte the same (built for
+Linux with plan9port by gcc and clang; UBSan finds nothing). Found by the
+self-build and its review; reviewed twice.
+
+### 0076 tr2post: print pointers with %#p, not %x
+
+Five debug prints (`findtfn`, `conv`, the font lookups in `utils.c`) gave
+a `char *` or a `Biobufhdr *` to `0x%x`, which takes an int: on amd64 and
+arm64 the pointer printed was cut to its low 32 bits. `%#p` takes a
+pointer and keeps the `0x`. Found by clang's `-Wplan9-format` (kencc's
+format check in clang, toolchain/clang NOTES.md part 9); the postscript
+mkfiles build without `-F`, so kencc never checked these files. Compiled
+with gcc and clang, not run.
+
+### 0077 text2post: print the magnification with %g, not %s
+
+With `-m` text2post wrote `/magnification %s def` with the double
+`magnification`: print took it for a `char *` (a crash, or garbage in the
+PostScript). `%g` writes the number PostScript wants. Found by clang's
+`-Wplan9-format` (built without `-F`). Compiled with gcc and clang, not run.
+
+### 0078 p9bitpost: c85 is a uchar array, cast it for %s
+
+`cmap2ascii85`'s buffer `c85` is `uchar[6]`, and `%s` takes a `char *`.
+The lines beside them cast it already (`strlen`, `strcmp`, `strcpy`), and
+the two `Bprint`s do now too. What is printed does not change. Found by
+clang's `-Wplan9-format` (built without `-F`).
+
+### 0079 cpiofs: rdmagic's buf is uchar, cast it for %s
+
+The `sysfatal` for an unknown header prints `buf`, a `uchar[8]`, with
+`%s`. kencc warns about it too (`format mismatch s IND UCHAR`). What is
+printed does not change. Found again by clang's `-Wplan9-format`.
+
+### 0080 ethervgbe: print the descriptor's PCI address with %#08p
+
+The `DumpTx` debug print gave `PCIWADDR(block->rp)` to `%#08ulx`. On pc
+that is a ulong, but on pc64 it is a `uintptr` (uvlong), and `%ulx` takes
+it as a ulong: the address printed was cut to its low 32 bits. `%#08p`
+takes a `uintptr` on both. pc64's kernel does not configure ethervgbe, so
+kencc never checked it there. Found by clang's `-Wplan9-format`; compiled
+with gcc and clang for pc and pc64, not run. The file's BSD-4-Clause
+notice is untouched.
+
+### 0081 to 0084: memset with sizeof a pointer
+
+Four `memset`s took `sizeof` of a pointer (a parameter declared as an
+array, or a pointer to a struct) for the size of what it points to, found
+by clang's `-Wsizeof-pointer-memaccess` and `-Wsizeof-array-argument`.
+A second agent reviewed each one: what the code reads afterwards, the
+callers, and that nothing else in the function has the same mistake.
+They were compiled with gcc and clang on `gcc` (ether8003 for pc) and
+not run.
+
+- 0081, ether8003 (**withdrawn**, reverted on `upstream` and `gcc`): the
+  second review found that clearing all 8 bytes zeroes `ic[Laar]`, which the
+  8013EBT's 16-bit path then ors into the shared memory base: a new wrong
+  address. The 4-byte clear is what has always run, and nothing here can
+  test which value the card wants. Before the withdrawal the entry read:
+  on 386, the only kernel with the driver, `ic[Laar]`
+  kept the value read from the port. For an 8013EBT in a 16-bit slot that
+  value then went into the shared memory base and the Laar write.
+- 0082, cec: every field is set right after, so this changes nothing at
+  run time. It is listed as a cleanup.
+- 0083, spf: `q` is `main`'s automatic variable, so `cidrtail` and
+  `ptrmatch` started as stack contents and were read by the first
+  ip4/ip6/a/mx mechanism. The result could be garbage appended to an
+  address, a wrong verdict or a fault.
+- 0084, venti/fixarenas: for an arena past the partition's end the tail
+  of the buffer was not set to 0xFB, so the hash over it was not
+  deterministic. `pagein`'s lines of the same form stay unchanged: there
+  `buf` is the global 4 MB array.
+
+### 0085 usbuhci: drop the port guess that never ran; two root ports, as the BSDs
+
+`init` counted ports 2 to 5 when `(sts & PSreserved1) == 1`.
+`PSreserved1` is 0x0080, so the test was never true and every controller
+kept its two ports. Fixing the test to `!= 0` (as Linux counts ports)
+would probe and zero registers beyond the two that UHCI defines, and
+could add phantom ports. The BSDs use two ports, and the loop is removed
+here too. Behaviour is unchanged, apart from one read of a reserved
+register that no longer happens. Found by gcc's
+`-Wtautological-compare`, reviewed by a second agent, compiled with gcc
+and clang for pc and pc64, not run.
+
+### 0086 to 0114: found by gcc's and clang's warnings, second round
+
+The amd64 sweep of 2026-11-28 ran each of the tree's compiles through gcc
+(`-Wall -Wextra` and more) and clang. It found these: uninitialized
+variables (0086 to 0090), comparisons that are always true or false
+(`&&` for `||`, a function's address, a character against 9, a value
+against itself), variables gcc's `-Wmaybe-uninitialized` found unset on one path (0112 to 0114), `sizeof` where `nelem` is meant on Rune and pointer
+arrays, a stray semicolon after a `for`, a nil block used in a refill,
+register offsets used as array indices, and a local array that a pointer
+outlives. Each one comes from 9front's code. The kencc build has them too,
+or they are undefined behaviour for any compiler. 9space-3e reviewed each
+one, and each was compiled with gcc and clang (the kernel drivers for pc
+and pc64). None was run. The commit messages give the effect.
+
+### 0115 arm64/pciqemu: pcimaxdno is 31, the last device number
+
+`pciscan` loops `dno <= pcimaxdno` and `MKBUS` keeps 5 bits of the device
+number. With `pcimaxdno = 32`, device 32 became device 0, so every bus's
+device 0 was scanned twice and got two Pcidevs: on QEMU virt the host
+bridge, and behind a bridge its secondary bus as well. 31 is the last
+device number, as in pcipc.c. 9space-83 found it on the VisionFive 2's
+PCIe, in riscv64's pcivirt.c, which had taken the code from arm64.
+Compiled with gcc for arm64, not run.
+
+### 0116 usbxhci: power a port again after an over-current has passed
+
+An over-current clears the port's power (PP) and sets OCC, and nothing
+gave the power back. usbd powers each port once, devusb's root hub has no
+clear-feature for the change bits, and portpower leaves OCC set. On the
+VisionFive 2's VL805, two SuperSpeed ports latched one at usbd's power-on
+and stayed off: there, switching VBUS on trips the VL805's over-current
+input. When OCC is set, PP clear and OCA gone, `portstatus` now
+acknowledges OCC and sets PP. It does that at most three times per port,
+because a real short trips again, and prints a line each time. It does
+nothing where no over-current latches. The fuller fix would be for
+devusb's root hub to answer usbd's clear-feature and for usbd to power
+the port again. The driver-local form is the smaller change. 9space-83
+found it and tested it on the board; 9space-3e reviewed it. Compiled with
+gcc and clang for pc64.
+
+### 0117 ape: access(R_OK|X_OK) opens OEXEC, not ORDWR
+
+APE's `access` maps the mode through a table of open modes, and it had 2
+(ORDWR) for `R_OK|X_OK` where libc's `access` has OEXEC. Asking whether a
+file can be read and executed therefore opened it for writing, which
+failed on a read-only file system and for any user who may not write the
+file. LLVM tests its tools with `access(path, R_OK|X_OK)`: clang on an
+install CD found no `ld.lld` and linked nothing. The check -iso of the
+X1's CD found it, and apetest now tests it.
+
+### 0118 gefs: ctl's admin messages sent after the mutlk, not while holding it
+
+A write to gefs's ctl file (`sync`, `halt`, `delsnap`, `retain`, `snap`,
+`fork`) runs in the mutator with `fs->mutlk` held, and `writectl` sent its
+admin message on `fs->admchan` right there. The admin proc takes the mutlk
+while it syncs, and `runtasks` queues an `AOsync` every 5 seconds. On a
+disk where one sync takes longer than that, admchan's 32 entries fill, and
+the next ctl write blocks in `chsend` while holding the mutlk, for good.
+9space-83 saw it three times on a VisionFive 2 (riscv64, an SD card at about
+2 MB/s, copying 1.9 GB with `echo sync > ctl` each minute), read from the
+board's ps, `/proc/N/regs` and stack words resolved with an unstripped gefs:
+mutate in `Semacquire` under `chsend(admchan)`, holding the mutlk; adm in
+`qlock(&fs->mutlk)` in its sync; tasks in `chsend(admchan)`; syncio idle in
+`rsleep`. Nothing in it is riscv-specific. `writectl` now hands the message
+back, and `runmutate` sends it after `qunlock`, as it already does for
+wstat, remove and open ("can't block on a channel while holding the
+mutlk"). 9space-83 found it; 9space-3e and the gcc/clang check session
+reviewed it. Compiled with gcc and clang for amd64 and riscv64.

@@ -1,0 +1,36 @@
+From fb0b2644eda4227813570dab05630d7dd4ab7ab8 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 28 Nov 2026 12:25:56 +0100
+Subject: [PATCH] libscribble: a bad recognizer's error message is a string,
+ not an uninitialized array
+
+the_last_error pointed at msg, an uninitialized local array, after the
+function returned.  The message is "Bad recognizer object." as in the
+other entry points.  Found by gcc's -Wdangling-pointer.
+Reviewed by 9space-3e; compiled with gcc and clang (amd64; kernel files for pc and pc64) on the gcc branch, not run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/libscribble/hre_api.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/sys/src/libscribble/hre_api.c b/sys/src/libscribble/hre_api.c
+index 0809ddc91..0202d28dd 100644
+--- a/sys/src/libscribble/hre_api.c
++++ b/sys/src/libscribble/hre_api.c
+@@ -499,11 +499,10 @@ int recognizer_translate(recognizer rec,
+ 			 rec_alternative** ret)
+ {
+     int retval;
+-    char msg[80];
+     /*Make sure magic numbers right.*/
+ 
+     if( !RI_CHECK_MAGIC(rec) ) {
+-	the_last_error = dgettext(INTL_DOMAIN, msg);
++	the_last_error = dgettext(INTL_DOMAIN,"Bad recognizer object.");
+ 	return(-1);
+     }
+ 
+-- 
+2.56.1
+
