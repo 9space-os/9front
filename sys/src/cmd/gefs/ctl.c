@@ -143,18 +143,26 @@ readstatus(Fmsg *m, Fid *f, Fcall *r)
 	memcpy(r->data, (char*)f->aux+m->offset, r->count);
 }
 
-static void
-asend(int op, Fmsg *m)
+/*
+ * the ctl file is written in the mutator, which holds
+ * the mutlk: the admin messages go back to it, to be
+ * sent once it has let go of the lock (runmutate).
+ * the admin proc takes the mutlk while syncing, so a
+ * send here blocks forever once the admin channel is
+ * full, as with a slow disk and a sync every 5 s.
+ */
+static Amsg*
+amsg(int op, Fmsg *m)
 {
 	Amsg *a;
 
 	a = emalloc(sizeof(Amsg), 1);
 	a->op = op;
 	a->m = m;
-	chsend(fs->admchan, a);
+	return a;
 }
 
-static void
+static Amsg*
 setretain(char *snap, char **spec, int nspec, Fmsg *m)
 {
 	char *p, *e;
@@ -177,10 +185,10 @@ setretain(char *snap, char **spec, int nspec, Fmsg *m)
 			for(i = 0; i < nspec; i++)
 				p = seprint(p, e, "%s ", spec[i]);
 	}
-	chsend(fs->admchan, a);
+	return a;
 }
 
-static void
+static Amsg*
 clrsnap(char *tag, Fmsg *m)
 {
 	Amsg *a;
@@ -190,10 +198,10 @@ clrsnap(char *tag, Fmsg *m)
 	a->delete = 1;
 	a->m = m;
 	strecpy(a->old, a->old+sizeof(a->old), tag);
-	chsend(fs->admchan, a);
+	return a;
 }
 
-static void
+static Amsg*
 takesnap(char *old, char *new, int flag, Fmsg *m)
 {
 	Amsg *a;
@@ -205,7 +213,7 @@ takesnap(char *old, char *new, int flag, Fmsg *m)
 	a->m = m;
 	strecpy(a->old, a->old+sizeof(a->old), old);
 	strecpy(a->new, a->new+sizeof(a->new), new);
-	chsend(fs->admchan, a);
+	return a;
 }
 
 static void
@@ -224,7 +232,7 @@ refreshusers(void)
 }
 
 void
-writectl(Fmsg *m, Fid *f)
+writectl(Fmsg *m, Fid *f, Amsg **ap)
 {
 	char buf[256], *sp[8];
 	Fcall r;
@@ -244,10 +252,10 @@ writectl(Fmsg *m, Fid *f)
 	switch(nsp){
 	case 1:
 		if(strcmp(sp[0], "sync") == 0)
-			asend(AOsync, m);
+			*ap = amsg(AOsync, m);
 		else if(strcmp(sp[0], "halt") == 0){
 			respond(m, &r);
-			asend(AOhalt, nil);
+			*ap = amsg(AOhalt, nil);
 		}else if(strcmp(sp[0], "check") == 0){
 			if(!checkfs(2)){
 				r.type = Rerror;
@@ -262,7 +270,7 @@ writectl(Fmsg *m, Fid *f)
 		break;
 	case 2:
 		if(strcmp(sp[0], "delsnap") == 0)
-			clrsnap(sp[1], m);
+			*ap = clrsnap(sp[1], m);
 		else if(strcmp(sp[0], "usereserve") == 0){
 			usereserve = atoi(sp[1]);
 			respond(m, &r);
@@ -274,17 +282,17 @@ writectl(Fmsg *m, Fid *f)
 		break;
 	case 3:
 		if(strcmp(sp[0], "retain") == 0)
-			setretain(sp[1], &sp[2], nsp-2, m);
+			*ap = setretain(sp[1], &sp[2], nsp-2, m);
 		else if(strcmp(sp[0], "snap") == 0)
-			takesnap(sp[1], sp[2], 0, m);
+			*ap = takesnap(sp[1], sp[2], 0, m);
 		else if(strcmp(sp[0], "fork") == 0)
-			takesnap(sp[1], sp[2], Lmut, m);
+			*ap = takesnap(sp[1], sp[2], Lmut, m);
 		else
 			error(Ebadctl);
 		break;
 	default:
 		if(strcmp(sp[0], "retain") == 0)
-			setretain(sp[1], &sp[2], nsp-2, m);
+			*ap = setretain(sp[1], &sp[2], nsp-2, m);
 		else
 			error(Ebadctl);
 		break;
