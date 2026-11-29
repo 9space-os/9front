@@ -26,6 +26,9 @@
 #                 gcc in the guest takes about four times as long as 6c)
 #        SMP      CPUs of the guest (4; mk builds in parallel, NPROC)
 #        MEM      its memory in MB (2048)
+#        DIRS     only these directories of /sys/src (e.g. "cmd/audio cmd/aux/gpu/intel"),
+#                 not all of sys/src/mkfile's; the kernel (kencc's modes) then fails
+#                 unless the libraries are among them
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# CLI_DIR, CACHE (dist/paths.env: 9space/cache/cli)
@@ -70,18 +73,18 @@ fi
 LOG=$CLI_DIR/mkkencc${1:+-$1}.log
 objtype=amd64 MEM=${MEM:-2048} QEMU_EXTRA="-smp ${SMP:-4} $QEMU_EXTRA" SRC9=$S UFS_EXTRA=$T/extra WAITFOR='mkkencc: (done|failed:)' \
 	WAITMAX=${WAITMAX:-$([ "$1" = gcc ] && echo 28800 || echo 10800)} CMDWAIT=5 \
-	bash "$ROOT/sys/src/build/host/guest/boot-cli.sh" "mkkencc $1" > "$LOG" 2>&1 || true
+	bash "$ROOT/sys/src/build/host/guest/boot-cli.sh" "${DIRS:+DIRS=($DIRS) }mkkencc $1" > "$LOG" 2>&1 || true
 tr -d '\r' < "$LOG" > "$LOG.txt"
 grep -qE '^mkkencc: (done|failed:)' "$LOG.txt" || { tail -30 "$LOG.txt"; die "did not finish (log: $LOG.txt)"; }
 
 # failures: "exit status" lines, and missing targets ("don't know how to
 # make"), which in a directory loop of mk -k print no "exit status"
-fails="mk: .*exit status|mk: don't know how to make"
+fails="mk: .*exit status|mk: don't know how to make|^mkkencc: no directory"
 n=$(grep -cE "$fails" "$LOG.txt" || true)
 # the kernel's mk may fail without such a line
 K=pc64; [ "$1" = arm64 ] && K=arm64
 [ "$1" = gcc ] || grep -qE "^mkkencc: status kernel $K *\$" "$LOG.txt" || n=$((n+1))
-grep '^mkkencc: status' "$LOG.txt"
+grep '^mkkencc: status' "$LOG.txt" || true	# none when nothing failed (set -e)
 echo "built: $(grep -c '^cp 6\.' "$LOG.txt" || true) programs installed, kernel: $(grep -cE "^mkkencc: status kernel $K *\$" "$LOG.txt" || true) ok"
 ls -l "$S"/sys/src/9/pc64/9pc64 "$S"/sys/src/9/arm64/9qemu.u 2>/dev/null | awk '{print $5, $9}' || true
 if [ "$n" != 0 ]; then
