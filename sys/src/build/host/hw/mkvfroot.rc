@@ -64,6 +64,35 @@ mkdir -p /n/newfs.other/usr/$user/tmp
 chmod 700 /n/newfs.other/usr/$user^('' /tmp)
 chgrp $user /n/newfs.other/usr/$user^('' /tmp)
 chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
+
+echo '###' configure the machine
+# as the installer's configether and bootsetup: a name, the ports with a
+# cable in ndb (termrc and cpurc configure the ports ndb lists for
+# $sysname), #l1 bound (lib/namespace binds #l0 only; the cable may be in
+# either port), and a plan9.ini on the FAT partition that boots the card
+sysname=vf2
+mkdir -p /n/newfs/cfg/$sysname
+for(f in cpurc termrc)
+	echo 'bind -qa ''#l1'' /net	# the second port' > /n/newfs/cfg/$sysname/$f
+ethers=()
+for(e in '#l0' '#l1')
+	if(test -e $e && grep -s '^link: 1' $e/ether*/stats >[2]/dev/null)
+		ethers=($ethers `{cat $e/ether*/addr})
+~ $#ethers 0 && fail no ethernet port with a link
+{echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
+test -f /srv/dos || dossrv
+mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
+{
+	echo 'console=0'
+	echo 'service=cpu'
+	echo 'nobootprompt=local!/dev/sdM0/fs -A'
+	echo 'nvram=#S/sdM0/nvram'
+	echo 'sysname='$sysname
+	echo '*watchdog=60'
+} > /n/9fat/plan9.ini || fail plan9.ini
+cat /n/9fat/plan9.ini
+unmount /n/9fat
+
 du -s /n/newfs
 kill $syncer >[2]/dev/null; echo kill > /proc/$syncer/note >[2]/dev/null
 echo sync > /n/newfs.adm/ctl
