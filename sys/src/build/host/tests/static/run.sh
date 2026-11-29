@@ -207,7 +207,9 @@ for c in find-dropped-volatile.py find-narrow-mmio.py; do
 	mmio $c >"$TMPD/$c.out" 2>&1; r=$?
 	case $c in
 	find-dropped-volatile.py) what="kernels: no device register pointer loses volatile (vmap, sys/src/build/host/check/$c)" ;;
-	*) what="kernels: no volatile register load narrowed by gcc (sys/src/build/host/check/$c)" ;;
+	*)	# the configurations it checked, by arch (a configured one not checked fails)
+		on=$(sed -n 's/^checked[^:]*: //p' "$TMPD/$c.out" | sed 's/ ([^)]*)//g')
+		what="kernels${on:+ ($on)}: no volatile register load narrowed by gcc (sys/src/build/host/check/$c)" ;;
 	esac
 	if [ $r = 77 ]; then
 		skip "$what" "no build yet"
