@@ -184,11 +184,15 @@ for _ in $(seq 50); do port_open && break; sleep 0.2; done
 port_open || die "ufs did not come up (log: $CLI_DIR/ufs.log)"
 fwd=guestfwd=tcp:$FSADDR:564-tcp:127.0.0.1:$UFS_PORT
 if [ -n "$SRC9" ]; then
+	command -v socat > /dev/null || die "SRC9 needs socat (the forward per connection)"
 	"$UFS" -root="$SRC9" -addr=":$SRC9_PORT" > "$CLI_DIR/ufs-src9.log" 2>&1 &
 	pids+=($!)
 	# the guest always dials tcp!10.0.2.101!5641 (not 564 too: QEMU
-	# names the forwards by guest port); SRC9_PORT is the host's side
-	fwd=$fwd,guestfwd=tcp:$SRC9ADDR:5641-tcp:127.0.0.1:$SRC9_PORT
+	# names the forwards by guest port); SRC9_PORT is the host's side.
+	# cmd: forks one socat per guest connection; a tcp: forward is one
+	# chardev connection made at QEMU's start, which every connection the
+	# guest makes shares and none can make again once it is lost
+	fwd="$fwd,guestfwd=tcp:$SRC9ADDR:5641-cmd:socat - TCP:127.0.0.1:$SRC9_PORT"
 fi
 disk=()
 # the kernel CD boots first: the BIOS would try a disk with a boot
@@ -202,11 +206,11 @@ if [ $objtype = arm64 ]; then
 		-bios "$CLI_DIR/uboot/u-boot.bin"
 		-drive "file=$FAT,format=raw,if=none,id=fat" -device virtio-blk-pci,drive=fat,disable-legacy=on
 		-display none -no-reboot -monitor none
-		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+		-netdev "user,id=net0,$fwd" -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
 else
 qemu=($QEMU "${fw[@]}" -cdrom "$CLI_DIR/$KNAME.iso" -m "$MEM" ${SMP:+-smp "$SMP"}
 	-display none -no-reboot -monitor none
-	-netdev user,id=net0,$fwd -device "$NIC",netdev=net0 "${disk[@]}"
+	-netdev "user,id=net0,$fwd" -device "$NIC",netdev=net0 "${disk[@]}"
 	-cpu $CPU "${accel[@]}")	# RDRAND: kernel entropy fast path, dial() needs it
 fi
 fi
