@@ -2375,7 +2375,7 @@ fsread(Fmsg *m)
 }
 
 static void
-fswrite(Fmsg *m)
+fswrite(Fmsg *m, Amsg **ao)
 {
 	char sbuf[Wstatmax], kbuf[Max9p/Blksz+2][Offksz], vbuf[Max9p/Blksz+2][Ptrsz];
 	Bptr bp[Max9p/Blksz + 2];
@@ -2407,7 +2407,7 @@ fswrite(Fmsg *m)
 		if(f->dent->qid.type & QTAUTH)
 			authwrite(f, m);
 		else if(f->dent->qid.path == Qctl)
-			writectl(m, f);
+			writectl(m, f, ao);
 		else
 			error(Eperm);
 		putfid(f);
@@ -2723,7 +2723,7 @@ runmutate(int, void *)
 			 */
 			switch(m->type){
 			case Tcreate:	fscreate(m);		break;
-			case Twrite:	fswrite(m);		break;
+			case Twrite:	fswrite(m, &a);	break;
 			case Twstat:	fswstat(m, &a);	break;
 			case Tremove:	fsremove(m, &a);	break;
 			case Topen:	fsopen(m, &a);	break;
