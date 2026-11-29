@@ -63,6 +63,8 @@ openep(Dev *d, Ep *ep)
 		fprint(2, "%s: %s: openep: ntds: %r\n", argv0, epd->dir);
 	else
 		dprint(2, "%s: %s: ntds %d\n", argv0, epd->dir, ep->ntds);
+	if(ep->maxburst > 0 && devctl(epd, "maxburst %d", ep->maxburst) < 0)
+		fprint(2, "%s: %s: openep: maxburst: %r\n", argv0, epd->dir);
 	if((ep->type == Eintr || ep->type == Eiso) && ep->pollival != 0)
 		if(devctl(epd, "pollival %d", ep->pollival) < 0)
 			fprint(2, "%s: %s: openep: pollival: %r\n", argv0, epd->dir);
