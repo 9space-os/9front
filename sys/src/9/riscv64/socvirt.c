@@ -20,3 +20,9 @@ void
 socreset(int)
 {
 }
+
+/* nothing of the board's to set up late (main.c) */
+void
+socinit(void)
+{
+}

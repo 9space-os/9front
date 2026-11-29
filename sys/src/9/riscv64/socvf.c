@@ -213,23 +213,14 @@ enum {
 	 Wdtunlock	= 0x1ACCE551,
 };
 
-void
-socreset(int ms)
-{
-	static Lock lk;
-	static uvlong until;	/* the reset armed: its time, 0 none */
-	volatile u32int *wdt;	/* volatile: device registers */
-	uvlong now, hz, t;
+static Lock wdtlk;
+static uvlong wdtuntil;	/* the reset exit armed: its time, 0 none */
+static volatile u32int *wdt;	/* volatile: device registers */
 
-	/* the harts exit together: one at a time, and never later than armed */
-	now = fastticks(&hz);
-	t = now + (uvlong)ms*hz/1000;
-	lock(&lk);
-	if(until != 0 && t >= until){
-		unlock(&lk);
-		return;
-	}
-	until = t;
+/* the watchdog's clocks on, its resets released, armed for ms; wdtlk held */
+static void
+wdtarm(int ms)
+{
 	clkon(Syscrg, 122);
 	clkon(Syscrg, 123);
 	rstoff(Syscrg, Sysrst, 109);
@@ -242,5 +233,57 @@ socreset(int ms)
 	wdt[Wdtctl] = Wdtresen | Wdtinten;
 	wdt[Wdtlock] = 1;
 	coherence();
-	unlock(&lk);
+}
+
+void
+socreset(int ms)
+{
+	uvlong now, hz, t;
+
+	/* the harts exit together: one at a time, and never later than armed */
+	now = fastticks(&hz);
+	t = now + (uvlong)ms*hz/1000;
+	lock(&wdtlk);
+	if(wdtuntil == 0 || t < wdtuntil){
+		wdtuntil = t;
+		wdtarm(ms);
+	}
+	unlock(&wdtlk);
+}
+
+/*
+ * *watchdog=seconds in plan9.ini: the watchdog runs from the boot on and
+ * the clock kicks it each second (its interrupt clear starts the count
+ * again): a kernel stuck at splhi or without its clock resets the board.
+ * Not kicked once the machine exits: exit's socreset then decides.
+ */
+static void
+wdtkick(void)
+{
+	if(active.exiting || !canlock(&wdtlk))
+		return;
+	if(wdtuntil == 0){
+		wdt[Wdtlock] = Wdtunlock;
+		wdt[Wdtintclr] = 1;
+		wdt[Wdtlock] = 1;
+		coherence();
+	}
+	unlock(&wdtlk);
+}
+
+void
+socinit(void)
+{
+	char *p;
+	int s;
+
+	if((p = getconf("*watchdog")) == nil || (s = strtol(p, 0, 0)) <= 0)
+		return;
+	if(s > 300)
+		s = 300;	/* its count: 32 bits of 12MHz */
+	lock(&wdtlk);
+	wdtarm(s*1000);
+	unlock(&wdtlk);
+	addclock0link(wdtkick, 1000);
+	print("watchdog: resets after %d s without the clock\n", s);
 }
