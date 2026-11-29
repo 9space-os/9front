@@ -37,7 +37,7 @@ bootproto=/n/src9/sys/lib/sysconfig/proto/9bootproto
 gccproto=/n/src9/gccproto	# /$objtype/lib.gcc, /$objtype/gnu (sys/src/build/host/guest/boot/gccproto, gnuproto)
 
 if(! test -d /n/src9/$objtype)
-	srv tcp!10.0.2.101!5641 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
 
 @{rfork n
 {grep -v '^bootfile=' /n/src9/cfg/plan9.ini

@@ -17,7 +17,7 @@ fn fail{
 }
 
 if(! test -d /n/src9/sys)
-	srv tcp!10.0.2.101!5641 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
 bind -c /n/src9/sys/include /sys/include || fail bind include
 bind -c /n/src9/sys/src /sys/src || fail bind src
 # every arch's include (libmach includes each ureg.h)

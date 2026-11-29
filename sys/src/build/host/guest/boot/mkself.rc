@@ -17,7 +17,7 @@ if(! test -d /n/src9/sys){
 		mount -c /srv/src9 /n/src9 /dev/sdF0/data || fail mount sdF0
 	}
 	if not
-		srv tcp!10.0.2.101!5641 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
+		srv $src9 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
 }
 objtype=$cputype
 G=/$objtype/gnu/bin
