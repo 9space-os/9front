@@ -263,11 +263,15 @@ for _ in $(seq 50); do port_open && break; sleep 0.2; done
 port_open || die "ufs did not come up (log: $CLI_DIR/ufs.log)"
 fwd=guestfwd=tcp:$FSADDR:564-tcp:127.0.0.1:$UFS_PORT
 if [ -n "$SRC9" ]; then
+	command -v socat > /dev/null || die "SRC9 needs socat (the forward per connection)"
 	"$UFS" -root="$SRC9" -addr=":$SRC9_PORT" > "$CLI_DIR/ufs-src9.log" 2>&1 &
 	pids+=($!)
 	# the guest always dials tcp!10.0.2.101!5641 (not 564 too: QEMU
-	# names the forwards by guest port); SRC9_PORT is the host's side
-	fwd=$fwd,guestfwd=tcp:$SRC9ADDR:5641-tcp:127.0.0.1:$SRC9_PORT
+	# names the forwards by guest port); SRC9_PORT is the host's side.
+	# cmd: forks one socat per guest connection; a tcp: forward is one
+	# chardev connection made at QEMU's start, which every connection the
+	# guest makes shares and none can make again once it is lost
+	fwd="$fwd,guestfwd=tcp:$SRC9ADDR:5641-cmd:socat - TCP:127.0.0.1:$SRC9_PORT"
 fi
 disk=()
 # the kernel CD boots first: the BIOS would try a disk with a boot
@@ -281,7 +285,7 @@ if [ $objtype = arm64 ]; then
 		-bios "$UBOOTBIN"
 		-drive "file=$FAT,format=raw,if=none,id=fat" -device virtio-blk-pci,drive=fat,disable-legacy=on
 		-display none -no-reboot -monitor none
-		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+		-netdev "user,id=net0,$fwd" -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
 elif [ $objtype = riscv64 ]; then
 	[ -z "$DISK" ] || disk=(-drive "file=$DISK,format=raw,if=none,id=d0" -device virtio-blk-pci,drive=d0,disable-legacy=on)
 	if [ "$BOOT" = uboot ]; then
@@ -297,7 +301,7 @@ elif [ $objtype = riscv64 ]; then
 		# the E51, which makes its device tree and takes -append
 		qemu=($QEMU -M sifive_u -smp 5 -m 2G -bios default -kernel "$KERNEL"
 			-append "console=0 service=$SERVICE nobootprompt=tcp fs=$FSADDR auth=$FSADDR $KARGS"
-			-display none -no-reboot -monitor none -nic user,$fwd)
+			-display none -no-reboot -monitor none -nic "user,$fwd")
 	elif [ "$MACHINE" = pf ]; then
 		# harts 1-4 (U54) and the E51; 1GB low memory and 1GB high;
 		# the console is mmuart1, the second serial line; the nic gem0
@@ -305,16 +309,16 @@ elif [ $objtype = riscv64 ]; then
 			-bios default -kernel "$KERNEL" -dtb "$CLI_DIR/dtb/icicle.dtb"
 			-device loader,file="$CLI_DIR/plan9.ini",addr=0x80100000,force-raw=on
 			-display none -no-reboot -monitor none
-			-nic user,$fwd -serial null)
+			-nic "user,$fwd" -serial null)
 	else
 	qemu=($QEMU -M virt -cpu $CPU -m "$MEM" "${boot[@]}"
 		-display none -no-reboot -monitor none
-		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+		-netdev "user,id=net0,$fwd" -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
 	fi
 else
 qemu=($QEMU "${fw[@]}" -cdrom "$CLI_DIR/$KNAME.iso" -m "$MEM" ${SMP:+-smp "$SMP"}
 	-display none -no-reboot -monitor none
-	-netdev user,id=net0,$fwd -device "$NIC",netdev=net0 "${disk[@]}"
+	-netdev "user,id=net0,$fwd" -device "$NIC",netdev=net0 "${disk[@]}"
 	-cpu $CPU "${accel[@]}")	# RDRAND: kernel entropy fast path, dial() needs it
 fi
 fi
