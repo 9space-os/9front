@@ -37,19 +37,22 @@ Soc soc = {
  * NetBSD's jh7110_clkc.c: a clock's register at 4*id, its gate bit 31
  * (the dividers and muxes stay as u-boot set them); resets as bits of
  * assert words (released at 0), syscrg's from 0x2f8, aoncrg's from
- * 0x38. The ids are the device tree's (dt-bindings starfive,jh7110-crg.h).
+ * 0x38, and of status words (1 once released), syscrg's from 0x308,
+ * aoncrg's at 0x3c. The ids are the device tree's (dt-bindings starfive,jh7110-crg.h).
  * Both blocks are below 1 GB: vmap maps them directly (no lock, no
  * allocation), so this is safe on exit's path too.
  */
 enum {
 	Syscrg		= 0x13020000,
 	Sysrst		= 0x2f8,
+	Sysrststat	= 0x308,
 	Aoncrg		= 0x17000000,
 	Aonrst		= 0x38,
+	Aonrststat	= 0x3c,
 	Clken		= 1u<<31,
 };
 
-static void
+void
 clkon(uintptr crg, int id)
 {
 	volatile u32int *r;	/* volatile: device registers */
@@ -59,8 +62,9 @@ clkon(uintptr crg, int id)
 	coherence();
 }
 
-static void
-rstoff(uintptr crg, int assert, int id)
+/* release reset id; -1 if its status word does not say so within 1ms */
+int
+rstoff(uintptr crg, int assert, int status, int id)
 {
 	volatile u32int *r;	/* volatile: device registers */
 	int i;
@@ -68,11 +72,14 @@ rstoff(uintptr crg, int assert, int id)
 	r = vmap(crg, 0x400);
 	r[assert/4 + id/32] &= ~(1u<<(id%32));
 	coherence();
-	/* the status word after the assert words: 1 once released */
-	for(i = 0; i < 1000 && (r[assert/4 + (crg == Syscrg ? 4 : 1) + id/32] & 1u<<(id%32)) == 0; i++)
+	for(i = 0; i < 1000 && (r[status/4 + id/32] & 1u<<(id%32)) == 0; i++)
 		microdelay(1);
-	if(i == 1000 && !active.exiting)	/* not on exit's path (socreset) */
-		print("jh7110: reset %d of %#p not released (its clock off?)\n", id, crg);
+	if(i == 1000){
+		if(!active.exiting)	/* not on exit's path (socreset) */
+			print("jh7110: reset %d of %#p not released (its clock off?)\n", id, crg);
+		return -1;
+	}
+	return 0;
 }
 
 /*
@@ -92,8 +99,8 @@ socetheron(int ctlrno)
 		clkon(Syscrg, 109);	/* gmac0_ptp */
 		clkon(Syscrg, 110);	/* gmac_phy */
 		clkon(Syscrg, 111);	/* gmac0_gtxc */
-		rstoff(Aoncrg, Aonrst, 0);	/* gmac0 axi */
-		rstoff(Aoncrg, Aonrst, 1);	/* gmac0 ahb */
+		rstoff(Aoncrg, Aonrst, Aonrststat, 0);	/* gmac0 axi */
+		rstoff(Aoncrg, Aonrst, Aonrststat, 1);	/* gmac0 ahb */
 		break;
 	case 1:
 		clkon(Syscrg, 97);	/* gmac1_ahb */
@@ -101,8 +108,8 @@ socetheron(int ctlrno)
 		clkon(Syscrg, 102);	/* gmac1_ptp */
 		clkon(Syscrg, 105);	/* gmac1_tx */
 		clkon(Syscrg, 107);	/* gmac1_gtxc */
-		rstoff(Syscrg, Sysrst, 66);	/* gmac1 axi */
-		rstoff(Syscrg, Sysrst, 67);	/* gmac1 ahb */
+		rstoff(Syscrg, Sysrst, Sysrststat, 66);	/* gmac1 axi */
+		rstoff(Syscrg, Sysrst, Sysrststat, 67);	/* gmac1 ahb */
 		break;
 	}
 }
@@ -118,12 +125,12 @@ socmmcon(int n)
 	case 0:
 		clkon(Syscrg, 92);	/* sdio1_ahb */
 		clkon(Syscrg, 94);	/* sdio1_sdcard */
-		rstoff(Syscrg, Sysrst, 65);	/* sdio1 ahb */
+		rstoff(Syscrg, Sysrst, Sysrststat, 65);	/* sdio1 ahb */
 		break;
 	case 1:
 		clkon(Syscrg, 91);	/* sdio0_ahb */
 		clkon(Syscrg, 93);	/* sdio0_sdcard */
-		rstoff(Syscrg, Sysrst, 64);	/* sdio0 ahb */
+		rstoff(Syscrg, Sysrst, Sysrststat, 64);	/* sdio0 ahb */
 		break;
 	}
 }
@@ -131,8 +138,7 @@ socmmcon(int n)
 /*
  * PCI Express (pcivf.c): its clocks, resets, the phy's tuning and PERST#.
  * The ids from dt-bindings starfive,jh7110-crg.h, stgcrg's reset words
- * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word: rstoff's
- * case for crgs other than syscrg), the phy's two tuning words from
+ * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word), the phy's two tuning words from
  * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, the gpio's layout
  * from NetBSD's jh7110_pinctrl.c (a byte a pin, four a word: output
  * enable from 0x00, 0 = driven; output value from 0x40), PERST#'s pins
@@ -141,6 +147,7 @@ socmmcon(int n)
 enum {
 	Stgcrg		= 0x10230000,
 	Stgrst		= 0x74,
+	Stgrststat	= 0x78,
 	Sysgpio		= 0x13040000,
 		Doen		= 0x00,
 		Dout		= 0x40,
@@ -185,7 +192,7 @@ socpcieon(int n)
 	clkon(Stgcrg, 8 + 3*n);		/* pcieN_axi_mst0 */
 	clkon(Stgcrg, 9 + 3*n);		/* pcieN_apb */
 	for(i = 0; i < 6; i++)		/* mst0, slv0, slv, brg, core, apb */
-		rstoff(Stgcrg, Stgrst, 11 + 6*n + i);
+		rstoff(Stgcrg, Stgrst, Stgrststat, 11 + 6*n + i);
 
 	phy = vmap(pciephy[n], 0x1000);
 	phy[0x28/4] = 0x91;		/* kvco level: fine tune */
@@ -223,8 +230,8 @@ wdtarm(int ms)
 {
 	clkon(Syscrg, 122);
 	clkon(Syscrg, 123);
-	rstoff(Syscrg, Sysrst, 109);
-	rstoff(Syscrg, Sysrst, 110);
+	rstoff(Syscrg, Sysrst, Sysrststat, 109);
+	rstoff(Syscrg, Sysrst, Sysrststat, 110);
 	wdt = vmap(Wdt, 0x1000);
 	wdt[Wdtlock] = Wdtunlock;
 	wdt[Wdtctl] = Wdtresen;
@@ -277,13 +284,14 @@ socinit(void)
 	char *p;
 	int s;
 
-	if((p = getconf("*watchdog")) == nil || (s = strtol(p, 0, 0)) <= 0)
-		return;
-	if(s > 300)
-		s = 300;	/* its count: 32 bits of 12MHz */
-	lock(&wdtlk);
-	wdtarm(s*1000);
-	unlock(&wdtlk);
-	addclock0link(wdtkick, 1000);
-	print("watchdog: resets after %d s without the clock\n", s);
+	if((p = getconf("*watchdog")) != nil && (s = strtol(p, 0, 0)) > 0){
+		if(s > 300)
+			s = 300;	/* its count: 32 bits of 12MHz */
+		lock(&wdtlk);
+		wdtarm(s*1000);
+		unlock(&wdtlk);
+		addclock0link(wdtkick, 1000);
+		print("watchdog: resets after %d s without the clock\n", s);
+	}
+	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }

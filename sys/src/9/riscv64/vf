@@ -45,6 +45,7 @@ ip
 	ipmux
 misc
 	socvf
+	vout
 	plic
 	uarti8250
 	sdmmc		sddwmmc

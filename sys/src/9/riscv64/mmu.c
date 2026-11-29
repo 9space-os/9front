@@ -14,6 +14,7 @@
  */
 
 uintptr rebootpa;		/* a page for the reboot code */
+uintptr fbmempa, fbmemsize;	/* *fbmem=: ram kept for a framebuffer (fbmeminit) */
 
 #define PTEKRW	(PTEVALID|PTEREAD|PTEWRITE|PTEKERNEL)
 #define PTEKRWX	(PTEKRW|PTEEXEC)
@@ -97,6 +98,43 @@ kmapram(uintptr base, uintptr limit)
 	flushtlb();
 }
 
+/*
+ * *fbmem=size in plan9.ini: size bytes of ram (in 2 MB steps) below
+ * 4 GB kept from the kernel and the users, for a display controller
+ * that scans a framebuffer out of memory (vf's vout.c). Nothing writes
+ * it through KZERO's cached mapping, so the caches hold no dirty lines
+ * of it that a write-back could put over what the display reads. The
+ * top of ram below 4 GB: bank 0 below it, bank 1 above. Not over the
+ * firmware's device tree (main.c's reboot passes it on); printing does
+ * not work yet: fbmemsize stays 0 for the driver to say so.
+ */
+static void
+fbmeminit(uintptr limit)
+{
+	char *p;
+	uintptr size, top, base;
+
+	if((p = getconf("*fbmem")) == nil)
+		return;
+	size = strtoull(p, 0, 0);
+	size = (size + 2*MiB-1) & ~(uintptr)(2*MiB-1);
+	top = limit < 1ULL<<32 ? limit : 1ULL<<32;
+	if(size == 0 || top < conf.mem[0].base + size + 256*MiB)
+		return;
+	base = top - size;
+	if(dtbpa != 0 && dtbpa < top && dtbpa + 64*KiB > base)
+		return;
+	conf.mem[0].limit = base;
+	conf.mem[0].npage = (conf.mem[0].limit - conf.mem[0].base)/BY2PG;
+	if(limit > top){
+		conf.mem[1].base = top;
+		conf.mem[1].limit = limit;
+		conf.mem[1].npage = (conf.mem[1].limit - conf.mem[1].base)/BY2PG;
+	}
+	fbmempa = base;
+	fbmemsize = size;
+}
+
 void
 meminit(void)
 {
@@ -117,6 +155,7 @@ meminit(void)
 	conf.mem[0].base = PADDR(KMEMBASE);
 	conf.mem[0].limit = limit;
 	conf.mem[0].npage = (conf.mem[0].limit - conf.mem[0].base)/BY2PG;
+	fbmeminit(limit);
 }
 
 /*
