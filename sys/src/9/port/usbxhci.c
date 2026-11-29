@@ -1581,6 +1581,27 @@ unstall(Ep *ep, Ring *r)
 	return nil;
 }
 
+/*
+ * xHCI 6.4.1: the data buffer of a Normal TRB may not cross a 64 KB
+ * boundary, and its length field holds at most 64 KB. A bulk or
+ * interrupt transfer here is one TRB: a buffer that crosses a boundary
+ * goes through one that does not (mallocalign's span), and one longer
+ * than 64 KB goes in pieces of 64 KB (OpenBSD's xhci.c splits into
+ * chained TRBs instead).
+ */
+enum {
+	Tdmax	= 64*1024,
+};
+
+static int
+crosstd(Ctlr *ctlr, void *p, long n)
+{
+	u64int a;
+
+	a = (*ctlr->dmaaddr)(p);
+	return (a & (Tdmax-1)) + n > Tdmax;
+}
+
 static long
 epread(Ep *ep, void *va, long n)
 {
@@ -1626,6 +1647,38 @@ epread(Ep *ep, void *va, long n)
 	}
 
 	ctlr = (Ctlr*)ep->hp->aux;
+	if(n > Tdmax){
+		long m, r, tot;
+
+		/* in pieces of 64 KB; a short one ends the transfer */
+		for(tot = 0; tot < n; tot += r){
+			m = n - tot;
+			if(m > Tdmax)
+				m = Tdmax;
+			r = epread(ep, p + tot, m);
+			if(r < m){
+				tot += r;
+				break;
+			}
+		}
+		return tot;
+	}
+	if(crosstd(ctlr, p, n)){
+		uchar *b;
+
+		b = mallocalign(n, 64, 0, Tdmax);
+		if(b == nil)
+			error(Enomem);
+		if(waserror()){
+			free(b);
+			nexterror();
+		}
+		n = epread(ep, b, n);
+		memmove(p, b, n);
+		poperror();
+		free(b);
+		return n;
+	}
 	io = (Epio*)ep->aux + OREAD;
 	qlock(io);
 	if(waserror()){
@@ -1755,6 +1808,34 @@ epwrite(Ep *ep, void *va, long n)
 	}
 
 	ctlr = (Ctlr*)ep->hp->aux;
+	if(n > Tdmax){
+		long m, tot;
+
+		/* in pieces of 64 KB, a multiple of every bulk packet size: no short packet before the end */
+		for(tot = 0; tot < n; tot += m){
+			m = n - tot;
+			if(m > Tdmax)
+				m = Tdmax;
+			epwrite(ep, p + tot, m);
+		}
+		return n;
+	}
+	if(crosstd(ctlr, p, n)){
+		uchar *b;
+
+		b = mallocalign(n, 64, 0, Tdmax);
+		if(b == nil)
+			error(Enomem);
+		if(waserror()){
+			free(b);
+			nexterror();
+		}
+		memmove(b, p, n);
+		n = epwrite(ep, b, n);
+		poperror();
+		free(b);
+		return n;
+	}
 	io = (Epio*)ep->aux + OWRITE;
 	qlock(io);
 	if(waserror()){
