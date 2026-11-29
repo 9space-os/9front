@@ -13,6 +13,8 @@
  *			brought up, dumped again
  *	*vout=hdmi	and the picture, the transmitter in HDMI mode
  *	*vout=dvi	the same in DVI mode (no infoframes)
+ *	*voutmode=WxH	with dvi or hdmi: a mode of the table (1920x1080,
+ *			1280x720, 1280x1024 at 60 Hz) instead of the first
  * (the picture needs *fbmem=8388608).
  * u-boot's bootm leaves the domain powered off (its resets held), so
  * the kernel brings it up from power-off and the second dump shows the
@@ -666,8 +668,21 @@ voutpicture(int dvi)
 	Mode *m;
 	volatile u32int *fb;
 	uvlong size;
+	char *p;
+	int i;
 
+	/* *voutmode=name: a mode of the table, else the first */
 	m = &modes[0];
+	if((p = getconf("*voutmode")) != nil){
+		for(i = 0; i < nelem(modes); i++)
+			if(strncmp(modes[i].name, p, strlen(p)) == 0)
+				break;
+		if(i == nelem(modes)){
+			print("vout: *voutmode=%s: no such mode\n", p);
+			return;
+		}
+		m = &modes[i];
+	}
 	size = (uvlong)m->ha*m->va*4;
 	if(fbmemsize < size){
 		print("vout: *fbmem: %llud bytes kept, %s needs %llud\n",
