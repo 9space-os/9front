@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 on them there (2026-11-29).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -231,6 +231,7 @@ change is then front's.
 | 0115 | arm64/pciqemu: pcimaxdno is 31, the last device number (32 wrapped to device 0: every bus's device 0 scanned twice) | bug fix |
 | 0116 | usbxhci: power a port again after an over-current has passed (it stayed off for good) | bug fix |
 | 0117 | ape: access(R_OK|X_OK) opens OEXEC, not ORDWR (it needed write permission) | bug fix |
+| 0118 | gefs: ctl's admin messages sent after the mutlk, not while holding it (a ctl write could deadlock the file system on a slow disk) | bug fix |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1284,3 +1285,22 @@ failed on a read-only file system and for any user who may not write the
 file. LLVM tests its tools with `access(path, R_OK|X_OK)`: clang on an
 install CD found no `ld.lld` and linked nothing. The check -iso of the
 X1's CD found it, and apetest now tests it.
+
+### 0118 gefs: ctl's admin messages sent after the mutlk, not while holding it
+
+A write to gefs's ctl file (`sync`, `halt`, `delsnap`, `retain`, `snap`,
+`fork`) runs in the mutator with `fs->mutlk` held, and `writectl` sent its
+admin message on `fs->admchan` right there. The admin proc takes the mutlk
+while it syncs, and `runtasks` queues an `AOsync` every 5 seconds. On a
+disk where one sync takes longer than that, admchan's 32 entries fill, and
+the next ctl write blocks in `chsend` while holding the mutlk, for good.
+9space-83 saw it three times on a VisionFive 2 (riscv64, an SD card at about
+2 MB/s, copying 1.9 GB with `echo sync > ctl` each minute), read from the
+board's ps, `/proc/N/regs` and stack words resolved with an unstripped gefs:
+mutate in `Semacquire` under `chsend(admchan)`, holding the mutlk; adm in
+`qlock(&fs->mutlk)` in its sync; tasks in `chsend(admchan)`; syncio idle in
+`rsleep`. Nothing in it is riscv-specific. `writectl` now hands the message
+back, and `runmutate` sends it after `qunlock`, as it already does for
+wstat, remove and open ("can't block on a channel while holding the
+mutlk"). 9space-83 found it; 9space-3e and the gcc/clang check session
+reviewed it. Compiled with gcc and clang for amd64 and riscv64.

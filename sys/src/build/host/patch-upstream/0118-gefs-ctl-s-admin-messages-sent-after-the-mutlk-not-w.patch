@@ -1,0 +1,203 @@
+From b192afea9f8feec02ca27f87edbdd8194b3dabbd Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 29 Nov 2026 12:44:53 +0100
+Subject: [PATCH] gefs: ctl's admin messages sent after the mutlk, not while
+ holding it
+
+A write to the ctl file (sync, halt, delsnap, retain, snap, fork) runs
+in runmutate with fs->mutlk held, and writectl sent its admin message
+on fs->admchan there. The admin proc takes the mutlk while it syncs
+(freeing the old log heads), and runtasks queues an AOsync every 5 s:
+on a disk where one sync takes longer than that, admchan's 32 entries
+fill, and the next ctl write blocks in chsend with the mutlk held, for
+good.
+
+Seen three times on a VisionFive 2 (riscv64, an SD card at about
+2 MB/s), copying 1.9 GB with "echo sync > ctl" each minute:
+  mutate: Semacquire in chsend(admchan), holding mutlk;
+  adm: qlock(&fs->mutlk) in sync;
+  tasks: chsend(admchan);
+  syncio: idle in rsleep.
+
+writectl now hands the message back (writectl(Fmsg*, Fid*, Amsg**)),
+fswrite passes it up, and runmutate sends it after qunlock, as it
+already does for wstat, remove and open ("can't block on a channel
+while holding the mutlk").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/gefs/ctl.c | 42 +++++++++++++++++++++++++-----------------
+ sys/src/cmd/gefs/fns.h |  2 +-
+ sys/src/cmd/gefs/fs.c  |  6 +++---
+ 3 files changed, 29 insertions(+), 21 deletions(-)
+
+diff --git a/sys/src/cmd/gefs/ctl.c b/sys/src/cmd/gefs/ctl.c
+index 6a30d3651..5624072c5 100644
+--- a/sys/src/cmd/gefs/ctl.c
++++ b/sys/src/cmd/gefs/ctl.c
+@@ -143,18 +143,26 @@ readstatus(Fmsg *m, Fid *f, Fcall *r)
+ 	memcpy(r->data, (char*)f->aux+m->offset, r->count);
+ }
+ 
+-static void
+-asend(int op, Fmsg *m)
++/*
++ * the ctl file is written in the mutator, which holds
++ * the mutlk: the admin messages go back to it, to be
++ * sent once it has let go of the lock (runmutate).
++ * the admin proc takes the mutlk while syncing, so a
++ * send here blocks forever once the admin channel is
++ * full, as with a slow disk and a sync every 5 s.
++ */
++static Amsg*
++amsg(int op, Fmsg *m)
+ {
+ 	Amsg *a;
+ 
+ 	a = emalloc(sizeof(Amsg), 1);
+ 	a->op = op;
+ 	a->m = m;
+-	chsend(fs->admchan, a);
++	return a;
+ }
+ 
+-static void
++static Amsg*
+ setretain(char *snap, char **spec, int nspec, Fmsg *m)
+ {
+ 	char *p, *e;
+@@ -177,10 +185,10 @@ setretain(char *snap, char **spec, int nspec, Fmsg *m)
+ 			for(i = 0; i < nspec; i++)
+ 				p = seprint(p, e, "%s ", spec[i]);
+ 	}
+-	chsend(fs->admchan, a);
++	return a;
+ }
+ 
+-static void
++static Amsg*
+ clrsnap(char *tag, Fmsg *m)
+ {
+ 	Amsg *a;
+@@ -190,10 +198,10 @@ clrsnap(char *tag, Fmsg *m)
+ 	a->delete = 1;
+ 	a->m = m;
+ 	strecpy(a->old, a->old+sizeof(a->old), tag);
+-	chsend(fs->admchan, a);
++	return a;
+ }
+ 
+-static void
++static Amsg*
+ takesnap(char *old, char *new, int flag, Fmsg *m)
+ {
+ 	Amsg *a;
+@@ -205,7 +213,7 @@ takesnap(char *old, char *new, int flag, Fmsg *m)
+ 	a->m = m;
+ 	strecpy(a->old, a->old+sizeof(a->old), old);
+ 	strecpy(a->new, a->new+sizeof(a->new), new);
+-	chsend(fs->admchan, a);
++	return a;
+ }
+ 
+ static void
+@@ -224,7 +232,7 @@ refreshusers(void)
+ }
+ 
+ void
+-writectl(Fmsg *m, Fid *f)
++writectl(Fmsg *m, Fid *f, Amsg **ap)
+ {
+ 	char buf[256], *sp[8];
+ 	Fcall r;
+@@ -244,10 +252,10 @@ writectl(Fmsg *m, Fid *f)
+ 	switch(nsp){
+ 	case 1:
+ 		if(strcmp(sp[0], "sync") == 0)
+-			asend(AOsync, m);
++			*ap = amsg(AOsync, m);
+ 		else if(strcmp(sp[0], "halt") == 0){
+ 			respond(m, &r);
+-			asend(AOhalt, nil);
++			*ap = amsg(AOhalt, nil);
+ 		}else if(strcmp(sp[0], "check") == 0){
+ 			if(!checkfs(2)){
+ 				r.type = Rerror;
+@@ -262,7 +270,7 @@ writectl(Fmsg *m, Fid *f)
+ 		break;
+ 	case 2:
+ 		if(strcmp(sp[0], "delsnap") == 0)
+-			clrsnap(sp[1], m);
++			*ap = clrsnap(sp[1], m);
+ 		else if(strcmp(sp[0], "usereserve") == 0){
+ 			usereserve = atoi(sp[1]);
+ 			respond(m, &r);
+@@ -274,17 +282,17 @@ writectl(Fmsg *m, Fid *f)
+ 		break;
+ 	case 3:
+ 		if(strcmp(sp[0], "retain") == 0)
+-			setretain(sp[1], &sp[2], nsp-2, m);
++			*ap = setretain(sp[1], &sp[2], nsp-2, m);
+ 		else if(strcmp(sp[0], "snap") == 0)
+-			takesnap(sp[1], sp[2], 0, m);
++			*ap = takesnap(sp[1], sp[2], 0, m);
+ 		else if(strcmp(sp[0], "fork") == 0)
+-			takesnap(sp[1], sp[2], Lmut, m);
++			*ap = takesnap(sp[1], sp[2], Lmut, m);
+ 		else
+ 			error(Ebadctl);
+ 		break;
+ 	default:
+ 		if(strcmp(sp[0], "retain") == 0)
+-			setretain(sp[1], &sp[2], nsp-2, m);
++			*ap = setretain(sp[1], &sp[2], nsp-2, m);
+ 		else
+ 			error(Ebadctl);
+ 		break;
+diff --git a/sys/src/cmd/gefs/fns.h b/sys/src/cmd/gefs/fns.h
+index 45a11ea00..b4c930f37 100644
+--- a/sys/src/cmd/gefs/fns.h
++++ b/sys/src/cmd/gefs/fns.h
+@@ -103,7 +103,7 @@ User*	uid2user(int);
+ User*	name2user(char*);
+ 
+ void	respond(Fmsg*, Fcall*);
+-void	writectl(Fmsg*, Fid*);
++void	writectl(Fmsg*, Fid*, Amsg**);
+ void	readstatus(Fmsg*, Fid*, Fcall*);
+ 
+ void	btupsert(Tree*, Msg*, int);
+diff --git a/sys/src/cmd/gefs/fs.c b/sys/src/cmd/gefs/fs.c
+index 21bad0145..319815911 100644
+--- a/sys/src/cmd/gefs/fs.c
++++ b/sys/src/cmd/gefs/fs.c
+@@ -2375,7 +2375,7 @@ fsread(Fmsg *m)
+ }
+ 
+ static void
+-fswrite(Fmsg *m)
++fswrite(Fmsg *m, Amsg **ao)
+ {
+ 	char sbuf[Wstatmax], kbuf[Max9p/Blksz+2][Offksz], vbuf[Max9p/Blksz+2][Ptrsz];
+ 	Bptr bp[Max9p/Blksz + 2];
+@@ -2407,7 +2407,7 @@ fswrite(Fmsg *m)
+ 		if(f->dent->qid.type & QTAUTH)
+ 			authwrite(f, m);
+ 		else if(f->dent->qid.path == Qctl)
+-			writectl(m, f);
++			writectl(m, f, ao);
+ 		else
+ 			error(Eperm);
+ 		putfid(f);
+@@ -2723,7 +2723,7 @@ runmutate(int, void *)
+ 			 */
+ 			switch(m->type){
+ 			case Tcreate:	fscreate(m);		break;
+-			case Twrite:	fswrite(m);		break;
++			case Twrite:	fswrite(m, &a);	break;
+ 			case Twstat:	fswstat(m, &a);	break;
+ 			case Tremove:	fsremove(m, &a);	break;
+ 			case Topen:	fsopen(m, &a);	break;
+-- 
+2.56.1
+
