@@ -222,6 +222,7 @@ main(void)
 	mmu1init();
 	links();
 	chandevreset();
+	socinit();	/* the board's: vf's watchdog (*watchdog=) */
 	userinit();
 	mpinit();
 	schedinit();

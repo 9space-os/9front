@@ -1,0 +1,99 @@
+#!/bin/rc
+# 9space onto the VisionFive 2's sd card, from the board itself, as the
+# installer does (rc/bin/inst: partdisk, prepdisk, mountgefs, copydist)
+# and sys/src/build/host/guest/boot/mkdisk.rc's disk/mkfs: the
+# distribution (stage-dist.sh's tree, served by the host's ufs as src9)
+# into a gefs on partition 4, the rest of the card. Partitions 1 to 3
+# (StarFive's slots, the FAT boot partition) stay. Run on the board booted
+# over the network root: rc /rc/bin/mkvfroot host!port
+rfork en
+fn fail { echo mkvfroot: failed: $*; exit failed }
+d='#S/sdM0'
+user=glenda
+src=/n/src9
+if(~ $#* 0)
+	fail usage: mkvfroot tcp!host!port
+srv $1 src9 && mount -nc /srv/src9 $src || fail mount src9
+test -f $src/sys/lib/sysconfig/proto/distproto || fail no distproto in src9
+
+echo '###' partition
+disk/fdisk -p $d/data
+disk/fdisk -aw $d/data || fail fdisk	# a Plan 9 partition in the free space (none if it is there)
+disk/fdisk -p $d/data > $d/ctl
+disk/prep -bw -a nvram -a fs $d/plan9 || fail prep
+disk/prep -p $d/plan9 > $d/ctl
+ls -l $d
+
+echo '###' ream gefs
+sname=gefs.newfs
+gefs -n $sname -r $user -SAf $d/fs || fail ream
+# a small cache, synced each minute: with the default (a quarter of the
+# ram, 2 GB here) the whole copy waits in memory and the last sync must
+# write it all at the card's ~2 MB/s (the first install's never returned)
+gefs -n $sname -m 256M -SAf $d/fs || fail gefs
+mount -c /srv/$sname /n/newfs %main || fail mount
+mount -c /srv/$sname /n/newfs.adm %adm || fail mount adm
+echo fork empty other > /n/newfs.adm/ctl
+echo retain other none > /n/newfs.adm/ctl
+mount -c /srv/$sname /n/newfs.other %other
+userfile='-1:adm:adm:'^$user^'
+0:none::
+1:tor:tor:
+2:'^$user^':'^$user:^'
+10000:sys::'^$user^'
+10001:map:map:
+10002:doc::
+10003:upas:upas:'^$user^'
+10004:font::
+10005:bootes:bootes:'
+echo $"userfile > /n/newfs.adm/users
+echo sync > /n/newfs.adm/ctl
+echo users > /n/newfs.adm/ctl
+
+echo '###' copy the distribution
+@{ while(test -e /srv/$sname){ sleep 60; echo sync > /n/newfs.adm/ctl; echo -n . } } &
+syncer=$apid
+# mkfs warns about a file it cannot read, create or write: every warning a failure here
+protos=($src/sys/lib/sysconfig/proto/distproto)
+test -f $src/gccproto && protos=($protos $src/gccproto)
+disk/mkfs -z 4096 -U -s $src -d /n/newfs <{cat $protos} >[2]/tmp/mkfs.err
+st=$status
+sed 20q /tmp/mkfs.err
+if(! ~ $st '' || grep -s '^mkfs: ' /tmp/mkfs.err) fail mkfs $st
+mkdir -p /n/newfs.other/usr/$user/tmp
+chmod 700 /n/newfs.other/usr/$user^('' /tmp)
+chgrp $user /n/newfs.other/usr/$user^('' /tmp)
+chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
+
+echo '###' configure the machine
+# as the installer's configether and bootsetup: a name, the ports with a
+# cable in ndb (termrc and cpurc configure the ports ndb lists for
+# $sysname), #l1 bound (lib/namespace binds #l0 only; the cable may be in
+# either port), and a plan9.ini on the FAT partition that boots the card
+sysname=vf2
+mkdir -p /n/newfs/cfg/$sysname
+for(f in cpurc termrc)
+	echo 'bind -qa ''#l1'' /net	# the second port' > /n/newfs/cfg/$sysname/$f
+ethers=()
+for(e in '#l0' '#l1')
+	if(test -e $e && grep -s '^link: 1' $e/ether*/stats >[2]/dev/null)
+		ethers=($ethers `{cat $e/ether*/addr})
+~ $#ethers 0 && fail no ethernet port with a link
+{echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
+test -f /srv/dos || dossrv
+mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
+{
+	echo 'console=0'
+	echo 'service=cpu'
+	echo 'nobootprompt=local!/dev/sdM0/fs -A'
+	echo 'nvram=#S/sdM0/nvram'
+	echo 'sysname='$sysname
+	echo '*watchdog=60'
+} > /n/9fat/plan9.ini || fail plan9.ini
+cat /n/9fat/plan9.ini
+unmount /n/9fat
+
+du -s /n/newfs
+kill $syncer >[2]/dev/null; echo kill > /proc/$syncer/note >[2]/dev/null
+echo sync > /n/newfs.adm/ctl
+echo '###' mkvfroot: done
