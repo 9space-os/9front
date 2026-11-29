@@ -32,7 +32,7 @@ gccproto=/n/src9/gccproto	# stage-dist.sh's extra protos in one (sys/src/build/h
 
 test -f $d/data || fail no disk $d
 if(! test -d /n/src9/$A)
-	srv tcp!10.0.2.101!5641 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
 
 switch($A){
 case amd64

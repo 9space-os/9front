@@ -37,7 +37,7 @@ bootproto=/n/src9/sys/lib/sysconfig/proto/9bootproto
 gccproto=/n/src9/gccproto	# stage-dist.sh's extra protos in one (sys/src/build/host/guest/boot/*proto: lib.gcc, gnu, rust, go, ...)
 
 if(! test -d /n/src9/$objtype)
-	srv tcp!10.0.2.101!5641 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
 
 @{rfork n
 # /mkiso.ini (mkiso.sh's PLAN9INI): lines name=value in place of the CD's

@@ -30,7 +30,9 @@
 #                     has no surface; SHOTPOINTS "x,y ..." writes their
 #                     colours to the PNG's name with .txt
 #         SRC9        a directory the guest can mount: a second ufs serves
-#                     it as tcp!10.0.2.101!5641 (srv tcp!10.0.2.101!5641 src9)
+#                     it on the host's SRC9_PORT; the guest dials it through
+#                     slirp's NAT (10.0.2.2, the host), its address in the
+#                     guest's $src9 (a kernel parameter): srv $src9 src9
 #         DISK        raw disk image attached as the first IDE disk (sdC0)
 #         WAITFOR     after the commands, wait until the console shows this
 #                     (grep -E), at most WAITMAX seconds (3600)
@@ -103,14 +105,21 @@ MEM=${MEM:-256}
 NIC=${NIC:-e1000}
 # bootrc's tcp root: fs!564, which QEMU forwards to the host's ufs
 FSADDR=10.0.2.100
-SRC9ADDR=10.0.2.101
 # KVM always for x86 guests (KVM=0: emulation); same CPU model either way
 accel=()
 if [ "${KVM:-1}" != 0 ] && [ $objtype != arm64 ]; then
 	[ -w /dev/kvm ] || { echo "boot-cli: /dev/kvm not writable (KVM=0 to emulate)" >&2; exit 1; }
 	accel=(-accel kvm)
 fi
-SRC9_PORT=${SRC9_PORT:-5641}	# host port of the src9 ufs; the guest's is always 5641
+SRC9_PORT=${SRC9_PORT:-5641}	# host port of the src9 ufs
+# the guest dials SRC9 itself: slirp's gateway 10.0.2.2 is the host, a
+# connection of its own per dial. Not a guestfwd: a tcp: forward is one
+# chardev connection made at QEMU's start, shared by every connection
+# the guest makes and never made again once lost (kencc's stall of
+# 2026-11-28); a cmd: forward (socat) stopped passing on an 8 KB 9P
+# reply its command had written (mkiso's stall of 2026-11-29: socat's
+# send queue 8203 bytes, the guest waiting; libslirp 4.9.7)
+[ -z "$SRC9" ] || KARGS="$KARGS src9=tcp!10.0.2.2!$SRC9_PORT"
 
 die(){ echo "boot-cli: $*" >&2; exit 1; }
 port_open(){ timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$UFS_PORT" 2>/dev/null; }
@@ -263,15 +272,8 @@ for _ in $(seq 50); do port_open && break; sleep 0.2; done
 port_open || die "ufs did not come up (log: $CLI_DIR/ufs.log)"
 fwd=guestfwd=tcp:$FSADDR:564-tcp:127.0.0.1:$UFS_PORT
 if [ -n "$SRC9" ]; then
-	command -v socat > /dev/null || die "SRC9 needs socat (the forward per connection)"
 	"$UFS" -root="$SRC9" -addr=":$SRC9_PORT" > "$CLI_DIR/ufs-src9.log" 2>&1 &
 	pids+=($!)
-	# the guest always dials tcp!10.0.2.101!5641 (not 564 too: QEMU
-	# names the forwards by guest port); SRC9_PORT is the host's side.
-	# cmd: forks one socat per guest connection; a tcp: forward is one
-	# chardev connection made at QEMU's start, which every connection the
-	# guest makes shares and none can make again once it is lost
-	fwd="$fwd,guestfwd=tcp:$SRC9ADDR:5641-cmd:socat - TCP:127.0.0.1:$SRC9_PORT"
 fi
 disk=()
 # the kernel CD boots first: the BIOS would try a disk with a boot
