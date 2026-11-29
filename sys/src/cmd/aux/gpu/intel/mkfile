@@ -8,7 +8,10 @@ TARG=\
 	intelprobe\
 
 # aux/intelgpu: files named after Linux 6.6's i915 (UPSTREAM), the
-# Plan 9 parts in plan9/
+# Plan 9 parts in plan9/. The objects of gt/, gem/, display/ and plan9/
+# are made here, by their own names (no two alike): a gt/x.$O would
+# match mkmany's %.$O: %.c too (stem gt/x), and mk refuses the
+# ambiguous recipes
 I915=\
 	i915_driver.$O\
 	i915_irq.$O\
@@ -16,34 +19,34 @@ I915=\
 	intel_clock_gating.$O\
 	intel_uncore.$O\
 	drm_edid.$O\
-	gt/gen8_ppgtt.$O\
-	gt/gen8_renderstate.$O\
-	gt/intel_engine_cs.$O\
-	gt/intel_execlists_submission.$O\
-	gt/intel_ggtt.$O\
-	gt/intel_gtt.$O\
-	gt/intel_lrc.$O\
-	gt/intel_rc6.$O\
-	gt/intel_renderstate.$O\
-	gt/intel_reset.$O\
-	gt/intel_rps.$O\
-	gt/intel_sseu.$O\
-	gt/intel_workarounds.$O\
-	gem/i915_gem_context.$O\
-	gem/i915_gem_execbuffer.$O\
-	gem/i915_gem_object.$O\
-	display/drm_dp_helper.$O\
-	display/i9xx_plane.$O\
-	display/intel_cdclk.$O\
-	display/intel_ddi_buf_trans.$O\
-	display/intel_display.$O\
-	display/intel_dp.$O\
-	display/intel_dp_aux.$O\
-	display/intel_dpll_mgr.$O\
-	display/intel_gmbus.$O\
-	plan9/fs.$O\
-	plan9/outputs.$O\
-	plan9/sys.$O\
+	gen8_ppgtt.$O\
+	gen8_renderstate.$O\
+	intel_engine_cs.$O\
+	intel_execlists_submission.$O\
+	intel_ggtt.$O\
+	intel_gtt.$O\
+	intel_lrc.$O\
+	intel_rc6.$O\
+	intel_renderstate.$O\
+	intel_reset.$O\
+	intel_rps.$O\
+	intel_sseu.$O\
+	intel_workarounds.$O\
+	i915_gem_context.$O\
+	i915_gem_execbuffer.$O\
+	i915_gem_object.$O\
+	drm_dp_helper.$O\
+	i9xx_plane.$O\
+	intel_cdclk.$O\
+	intel_ddi_buf_trans.$O\
+	intel_display.$O\
+	intel_dp.$O\
+	intel_dp_aux.$O\
+	intel_dpll_mgr.$O\
+	intel_gmbus.$O\
+	fs.$O\
+	outputs.$O\
+	sys.$O\
 
 </sys/src/cmd/mkmany
 
@@ -73,14 +76,14 @@ INTELH=\
 
 $I915 intelgpu.$O: $INTELH
 
-gt/%.$O: gt/%.c
+%.$O: gt/%.c
 	$CC $CFLAGS -o $target gt/$stem.c
 
-gem/%.$O: gem/%.c
+%.$O: gem/%.c
 	$CC $CFLAGS -o $target gem/$stem.c
 
-display/%.$O: display/%.c
+%.$O: display/%.c
 	$CC $CFLAGS -o $target display/$stem.c
 
-plan9/%.$O: plan9/%.c
+%.$O: plan9/%.c
 	$CC $CFLAGS -o $target plan9/$stem.c

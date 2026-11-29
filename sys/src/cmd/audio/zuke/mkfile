@@ -11,7 +11,9 @@ HFILES=\
 
 default:V: all
 
-$O.mkplist: icy.$O plist.$O mkplist.$O
+# 9space: libtags by name, not only by tags.h's #pragma lib
+# (gcc and gccmk do not take it)
+$O.mkplist: icy.$O plist.$O mkplist.$O ../libtags/libtags.a$O
 
 $O.zuke: icy.$O plist.$O zuke.$O
 

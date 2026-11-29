@@ -4,6 +4,10 @@
 TARG=readtags
 CFLAGS=$CFLAGS -I../libtags
 
+# 9space: libtags by name, not only by tags.h's #pragma lib
+# (gcc and gccmk do not take it)
+LIB=../libtags/libtags.a$O
+
 OFILES=\
 	readtags.$O\
 	
