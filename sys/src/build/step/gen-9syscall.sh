@@ -53,39 +53,11 @@ if [ -n "$APE" ]; then
 else
 	SYS=$(sed '/^#define._X[123]/d; s/#define.\([A-Z0-9_]*\).*/\1/' $SYSH)
 fi
-# riscv64: the sizes of a call's arguments, 4 (int, long, ulong) or
-# 8 (pointers, vlong, usize), from its prototype in libc.h (APE: the same
-# calls); 9space's segattach, segfree and segflush take a usize length,
-# which the kernel reads as 8 bytes (port/sysproc.c)
+# riscv64: the sizes of a call's arguments, from syscallargs (shared
+# with rc/gen-9syscall.rc)
 sizes(){
-	case ${1#_} in
-	SYSR1|NSEC)	;;
-	ERRSTR)		[ $1 = _ERRSTR ] && echo 8 || echo 8 4 ;;
-	BIND)		echo 8 8 4 ;;
-	CHDIR|EXEC|EXITS|BRK_|REMOVE|NOTIFY|SEGDETACH|WAIT|PIPE)
-			[ ${1#_} = EXEC ] && echo 8 8 || echo 8 ;;
-	CLOSE|ALARM|SLEEP|RFORK|NOTED)	echo 4 ;;
-	DUP)		echo 4 4 ;;
-	FSESSION)	echo 4 8 4 ;;
-	FAUTH)		echo 4 8 ;;
-	FSTAT)		[ $1 = _FSTAT ] && echo 4 8 || echo 4 8 4 ;;
-	SEGBRK|RENDEZVOUS|UNMOUNT)	echo 8 8 ;;
-	MOUNT)		[ $1 = _MOUNT ] && echo 4 8 4 8 || echo 4 4 8 4 8 ;;
-	OPEN|AWAIT)	echo 8 4 ;;
-	READ|WRITE)	echo 4 8 4 ;;
-	OSEEK)		echo 4 4 4 ;;
-	STAT|WSTAT)	[ $1 = _STAT -o $1 = _WSTAT ] && echo 8 8 || echo 8 8 4 ;;
-	CREATE)		echo 8 4 4 ;;
-	FD2PATH)	echo 4 8 4 ;;
-	FWSTAT)		[ $1 = _FWSTAT ] && echo 4 8 || echo 4 8 4 ;;
-	SEGATTACH)	echo 4 8 8 8 ;;
-	SEGFREE|SEGFLUSH)	echo 8 8 ;;
-	SEMACQUIRE|SEMRELEASE|TSEMACQUIRE)	echo 8 4 ;;
-	SEEK)		echo 8 4 8 4 ;;
-	FVERSION)	echo 4 4 8 4 ;;
-	PREAD|PWRITE)	echo 4 8 4 8 ;;
-	*)		echo "gen-9syscall.sh: no argument sizes for $1" >&2; exit 1 ;;
-	esac
+	awk -v n="$1" '$1 == n { $1 = ""; print; f = 1 } END { exit !f }' "$ROOT/sys/src/build/step/syscallargs" ||
+		{ echo "gen-9syscall.sh: no argument sizes for $1 in syscallargs" >&2; exit 1; }
 }
 for I in $SYS; do
 	n=$(sed -n "/[ 	]$I[ 	]/s/.*	//p" $SYSH)
