@@ -81,6 +81,7 @@ enum
 	CMhub,			/* hub (set the device as a hub) */
 	CMmaxpkt,		/* maxpkt size */
 	CMntds,			/* ntds nb (max nb. of tds per µframe) */
+	CMmaxburst,		/* maxburst n (SuperSpeed: bMaxBurst) */
 	CMpollival,		/* pollival interval (interrupt/iso) */
 	CMtmout,		/* timeout n (activate timeouts for ep) */
 	CMhz,			/* hz n (samples/sec; iso) */
@@ -132,6 +133,7 @@ static Cmdtab epctls[] =
 	{CMhub,		"hub",		0},
 	{CMmaxpkt,	"maxpkt",	2},
 	{CMntds,	"ntds",		2},
+	{CMmaxburst,	"maxburst",	2},
 	{CMpollival,	"pollival",	2},
 	{CMtmout,	"timeout",	2},
 	{CMhz,		"hz",		2},
@@ -324,6 +326,7 @@ seprintep(char *s, char *se, Ep *ep, int all)
 	s = seprint(s, se, " speed %s", spname[d->speed]);
 	s = seprint(s, se, " maxpkt %ld", ep->maxpkt);
 	s = seprint(s, se, " ntds %d", ep->ntds);
+	s = seprint(s, se, " maxburst %d", ep->maxburst);
 	s = seprint(s, se, " pollival %ld", ep->pollival);
 	s = seprint(s, se, " samplesz %ld", ep->samplesz);
 	s = seprint(s, se, " hz %ld", ep->hz);
@@ -384,6 +387,7 @@ epalloc(Hci *hp)
 	ep->hp = hp;
 	ep->maxpkt = 8;
 	ep->ntds = 1;
+	ep->maxburst = 0;
 	ep->uframes = ep->samplesz = ep->pollival = ep->hz = 0; /* make them void */
 	ep->toggle[0] = ep->toggle[1] = 0;
 	return ep;
@@ -1448,6 +1452,14 @@ epctl(Ep *ep, Chan *c, void *a, long n)
 			error("ntds not in [1:3]");
 		ep->ntds = l;
 		ep->hz = 0; /* recalculate */
+		break;
+	case CMmaxburst:
+		if(ep->inuse)
+			error(Einuse);
+		l = strtoul(cb->f[1], nil, 0);
+		if(l < 0 || l > 15)
+			error("maxburst not in [0:15]");
+		ep->maxburst = l;
 		break;
 	case CMpollival:
 		if(ep->ttype != Tintr && ep->ttype != Tiso)
