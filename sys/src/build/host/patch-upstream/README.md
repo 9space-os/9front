@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 on them there (2026-11-29).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -232,6 +232,8 @@ change is then front's.
 | 0116 | usbxhci: power a port again after an over-current has passed (it stayed off for good) | bug fix |
 | 0117 | ape: access(R_OK|X_OK) opens OEXEC, not ORDWR (it needed write permission) | bug fix |
 | 0118 | gefs: ctl's admin messages sent after the mutlk, not while holding it (a ctl write could deadlock the file system on a slow disk) | bug fix |
+| 0119 | usbxhci: a bulk or interrupt transfer's TRB does not cross 64 KB (xHCI 6.4.1: in 64 KB pieces, a bounce buffer for one that crosses) | spec conformance |
+| 0120 | usb: SuperSpeed bulk endpoints get their companion's bMaxBurst (nusb/lib, devusb's "maxburst n", usbxhci's endpoint context; usb(3)) | spec conformance |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1304,3 +1306,36 @@ back, and `runmutate` sends it after `qunlock`, as it already does for
 wstat, remove and open ("can't block on a channel while holding the
 mutlk"). 9space-83 found it; 9space-3e and the gcc/clang check session
 reviewed it. Compiled with gcc and clang for amd64 and riscv64.
+
+### 0119 usbxhci: a bulk or interrupt transfer's TRB does not cross 64 KB
+
+xHCI 6.4.1: a Normal TRB's data buffer may not cross a 64 KB boundary, and
+its length holds at most 64 KB. `epread` and `epwrite` queue a bulk or
+interrupt transfer as one TRB; a transfer above 64 KB now goes in 64 KB
+pieces (a multiple of every bulk packet size, so a write sends no short
+packet before its end; a short read ends the transfer), and a buffer that
+crosses a boundary goes through a bounce buffer that does not
+(`mallocalign` with a 64 KB span). OpenBSD's xhci.c chains TRBs instead.
+Conformance, not a seen failure: a VisionFive 2's VL805 moved 1 MB
+transfers correctly without it too. Tried in QEMU (qemu-xhci, usb-storage
+at SuperSpeed: reads of 4 KB to 1 MB and at an odd sector offset, writes of
+64 KB to 1 MB, compared with cmp) and on the VL805 (9space-83: 4096 to
+1048576 bytes at offsets of 3 blocks, 201 sectors at sector 2051, equal;
+dd speed as before). 9space-3e wrote the draft; with 0120 it was measured
+as one (sha256 8c74a3b0...).
+
+### 0120 usb: SuperSpeed bulk endpoints get their companion's bMaxBurst
+
+The endpoint context's Max Burst Size was ntds-1, 0 for bulk: a SuperSpeed
+device then sends one packet per burst. As FreeBSD (usb_transfer.c's
+max_packet_count, xhci.c's XHCI_EPCTX_1_MAXB_SET), nusb/lib takes the
+SuperSpeed endpoint companion's bMaxBurst (descriptor 0x30, still kept with
+the device-specific ones; of a merged in/out endpoint the smaller), openep
+writes `maxburst n` to the endpoint's ctl, devusb takes it (0 to 15, not
+while in use; usb(3)) and shows it in the status, and usbxhci puts it into
+the context of SuperSpeed bulk endpoints. On the VL805 both bulk endpoints
+showed maxburst 3 and dd ran as before (MiB/s before -> after, bs 32k:
+write 13.1 -> 14.4, read 38.6 -> 38.6; bs 64k: write 18.9 -> 18.6, read
+39.0 -> 37.6); QEMU: maxburst 15. Conformance, not a measured gain. The
+board measured the draft; the descriptor kept in the list and the masked
+comparison came after, not measured there.

@@ -1,0 +1,214 @@
+From 8cdf1690d2c51fdfc0a37f949b11c9ac3580b6fe Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 29 Nov 2026 15:32:11 +0100
+Subject: [PATCH] usb: SuperSpeed bulk endpoints get their companion's
+ bMaxBurst
+
+The endpoint context's Max Burst Size was ntds-1, 0 for a bulk
+endpoint: a SuperSpeed device then sends one packet per burst. FreeBSD
+gives bulk endpoints the SuperSpeed endpoint companion's bMaxBurst
+(usb_transfer.c's max_packet_count, xhci.c's XHCI_EPCTX_1_MAXB_SET):
+- nusb/lib parses the companion descriptor (0x30) after its endpoint (of
+  an in and an out endpoint merged into one, the smaller burst) and still
+  keeps it with the device-specific descriptors; openep writes
+  "maxburst n" to the endpoint's ctl;
+- devusb takes "maxburst n" (0 to 15, not while the endpoint is in use)
+  and prints it in the endpoint's status (usb(3));
+- usbxhci's initepctx puts it into the context of SuperSpeed bulk
+  endpoints; high-speed interrupt and iso endpoints keep ntds-1, and
+  SuperSpeed interrupt and iso ones are left as they were (their burst
+  scales Max ESIT Payload too).
+
+Conformance to the specification, not a measured gain: on a VisionFive
+2's VL805 (a USB 3.0 stick, 13fe:6300) both bulk endpoints showed
+maxburst 3, and 256 MiB with dd ran as before (MiB/s before -> after:
+bs 32k write 13.1 -> 14.4, read 38.6 -> 38.6; bs 64k write 18.9 -> 18.6,
+read 39.0 -> 37.6), its transfers compared equal. QEMU's usb-storage at
+SuperSpeed: maxburst 15 on both, reads and writes of 4 KB to 1 MB
+compared with cmp. Measured with the draft of this change and the
+previous one together (sha256 8c74a3b0...); since then the companion
+descriptor stays in the list of device-specific ones (as before) and
+both bursts compared are masked to 4 bits, not measured on the board.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/man/3/usb                |  6 ++++++
+ sys/src/9/port/devusb.c      | 12 ++++++++++++
+ sys/src/9/port/usb.h         |  1 +
+ sys/src/9/port/usbxhci.c     | 14 ++++++++++++--
+ sys/src/cmd/nusb/lib/dev.c   |  2 ++
+ sys/src/cmd/nusb/lib/parse.c | 10 ++++++++++
+ sys/src/cmd/nusb/lib/usb.h   |  2 ++
+ 7 files changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/sys/man/3/usb b/sys/man/3/usb
+index ee5668ae0..f7c3c4357 100644
+--- a/sys/man/3/usb
++++ b/sys/man/3/usb
+@@ -420,6 +420,12 @@ Use
+ as the number of transactions per frame (or µframe), as reported
+ by the descriptor.
+ .TP
++.BI maxburst " n"
++For a SuperSpeed bulk endpoint, let the device send
++.IR n +1
++packets per burst, as its endpoint companion descriptor
++(bMaxBurst, 0 to 15) reports.
++.TP
+ .BI uframes " n"
+ If
+ .I n
+diff --git a/sys/src/9/port/devusb.c b/sys/src/9/port/devusb.c
+index c928950db..94998aa8c 100644
+--- a/sys/src/9/port/devusb.c
++++ b/sys/src/9/port/devusb.c
+@@ -81,6 +81,7 @@ enum
+ 	CMhub,			/* hub (set the device as a hub) */
+ 	CMmaxpkt,		/* maxpkt size */
+ 	CMntds,			/* ntds nb (max nb. of tds per µframe) */
++	CMmaxburst,		/* maxburst n (SuperSpeed: bMaxBurst) */
+ 	CMpollival,		/* pollival interval (interrupt/iso) */
+ 	CMtmout,		/* timeout n (activate timeouts for ep) */
+ 	CMhz,			/* hz n (samples/sec; iso) */
+@@ -132,6 +133,7 @@ static Cmdtab epctls[] =
+ 	{CMhub,		"hub",		0},
+ 	{CMmaxpkt,	"maxpkt",	2},
+ 	{CMntds,	"ntds",		2},
++	{CMmaxburst,	"maxburst",	2},
+ 	{CMpollival,	"pollival",	2},
+ 	{CMtmout,	"timeout",	2},
+ 	{CMhz,		"hz",		2},
+@@ -324,6 +326,7 @@ seprintep(char *s, char *se, Ep *ep, int all)
+ 	s = seprint(s, se, " speed %s", spname[d->speed]);
+ 	s = seprint(s, se, " maxpkt %ld", ep->maxpkt);
+ 	s = seprint(s, se, " ntds %d", ep->ntds);
++	s = seprint(s, se, " maxburst %d", ep->maxburst);
+ 	s = seprint(s, se, " pollival %ld", ep->pollival);
+ 	s = seprint(s, se, " samplesz %ld", ep->samplesz);
+ 	s = seprint(s, se, " hz %ld", ep->hz);
+@@ -384,6 +387,7 @@ epalloc(Hci *hp)
+ 	ep->hp = hp;
+ 	ep->maxpkt = 8;
+ 	ep->ntds = 1;
++	ep->maxburst = 0;
+ 	ep->uframes = ep->samplesz = ep->pollival = ep->hz = 0; /* make them void */
+ 	ep->toggle[0] = ep->toggle[1] = 0;
+ 	return ep;
+@@ -1449,6 +1453,14 @@ epctl(Ep *ep, Chan *c, void *a, long n)
+ 		ep->ntds = l;
+ 		ep->hz = 0; /* recalculate */
+ 		break;
++	case CMmaxburst:
++		if(ep->inuse)
++			error(Einuse);
++		l = strtoul(cb->f[1], nil, 0);
++		if(l < 0 || l > 15)
++			error("maxburst not in [0:15]");
++		ep->maxburst = l;
++		break;
+ 	case CMpollival:
+ 		if(ep->ttype != Tintr && ep->ttype != Tiso)
+ 			error(Ebadtype);
+diff --git a/sys/src/9/port/usb.h b/sys/src/9/port/usb.h
+index c6ec13102..3231d381f 100644
+--- a/sys/src/9/port/usb.h
++++ b/sys/src/9/port/usb.h
+@@ -174,6 +174,7 @@ struct Ep
+ 	long	hz;		/* poll frequency (iso) */
+ 	long	samplesz;	/* sample size (iso) */
+ 	int	ntds;		/* nb. of Tds per µframe */
++	int	maxburst;	/* SuperSpeed: packets per burst - 1 (endpoint companion's bMaxBurst) */
+ 	int	tmout;		/* 0 or timeout for transfers (ms) */
+ 	int	sampledelay;	/* maximum delay introduced by buffering (iso) */
+ 	int	uframes;	/* uframes mode (iso); 0 = normal behaviour, 1 = return only one uframe per read */
+diff --git a/sys/src/9/port/usbxhci.c b/sys/src/9/port/usbxhci.c
+index d57ee23b2..13b315c95 100644
+--- a/sys/src/9/port/usbxhci.c
++++ b/sys/src/9/port/usbxhci.c
+@@ -1185,7 +1185,7 @@ epclose(Ep *ep)
+ static void
+ initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
+ {
+-	int ival;
++	int ival, burst;
+ 
+ 	if(ep->dev->speed == Lowspeed || ep->dev->speed == Fullspeed){
+ 		for(ival=3; ival < 11 && (1<<ival) < ep->pollival; ival++)
+@@ -1194,9 +1194,19 @@ initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
+ 		for(ival=0; ival < 15 && (1<<ival) < ep->pollival; ival++)
+ 			;
+ 	}
++	/*
++	 * Max Burst Size: at high speed the additional transactions per
++	 * µframe (ntds-1, intr and iso); at SuperSpeed the endpoint
++	 * companion's bMaxBurst, as FreeBSD's xhci (usb_transfer.c's
++	 * max_packet_count) gives it for bulk endpoints too: without it
++	 * the device sends one packet per burst
++	 */
++	burst = ep->ntds-1;
++	if(ep->dev->speed == Superspeed && ep->ttype == Tbulk)
++		burst = ep->maxburst;
+ 	memset(w, 0, 32<<ctlr->csz);
+ 	w[0] = ival<<16;
+-	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | (ep->ntds-1)<<8 | ep->maxpkt<<16;
++	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | burst<<8 | ep->maxpkt<<16;
+ 	if(ep->ttype != Tiso)
+ 		w[1] |= 3<<1;
+ 	*((u64int*)&w[2]) = (*ctlr->dmaaddr)(r->base) | 1;
+diff --git a/sys/src/cmd/nusb/lib/dev.c b/sys/src/cmd/nusb/lib/dev.c
+index 984197c40..ffb303270 100644
+--- a/sys/src/cmd/nusb/lib/dev.c
++++ b/sys/src/cmd/nusb/lib/dev.c
+@@ -63,6 +63,8 @@ openep(Dev *d, Ep *ep)
+ 		fprint(2, "%s: %s: openep: ntds: %r\n", argv0, epd->dir);
+ 	else
+ 		dprint(2, "%s: %s: ntds %d\n", argv0, epd->dir, ep->ntds);
++	if(ep->maxburst > 0 && devctl(epd, "maxburst %d", ep->maxburst) < 0)
++		fprint(2, "%s: %s: openep: maxburst: %r\n", argv0, epd->dir);
+ 	if((ep->type == Eintr || ep->type == Eiso) && ep->pollival != 0)
+ 		if(devctl(epd, "pollival %d", ep->pollival) < 0)
+ 			fprint(2, "%s: %s: openep: pollival: %r\n", argv0, epd->dir);
+diff --git a/sys/src/cmd/nusb/lib/parse.c b/sys/src/cmd/nusb/lib/parse.c
+index be1b7f74f..bbe738b61 100644
+--- a/sys/src/cmd/nusb/lib/parse.c
++++ b/sys/src/cmd/nusb/lib/parse.c
+@@ -229,6 +229,16 @@ parsedesc(Usbdev *d, Conf *c, uchar *b, int n)
+ 				return -1;
+ 			}
+ 			break;
++		case Dsscomp:
++			/*
++			 * follows its endpoint descriptor; of an in and an
++			 * out endpoint merged into one, the smaller burst.
++			 * Kept with the device-specific ones, as before.
++			 */
++			if(ep != nil && len >= 3)
++			if(ep->dir != Eboth || (b[2] & 0xF) < ep->maxburst)
++				ep->maxburst = b[2] & 0xF;
++			/* fall through */
+ 		default:
+ 			if(nd >= nelem(d->ddesc)){
+ 				fprint(2, "%s: parsedesc: too many "
+diff --git a/sys/src/cmd/nusb/lib/usb.h b/sys/src/cmd/nusb/lib/usb.h
+index d3b948898..ee9df1d91 100644
+--- a/sys/src/cmd/nusb/lib/usb.h
++++ b/sys/src/cmd/nusb/lib/usb.h
+@@ -74,6 +74,7 @@ enum {
+ 	Dstr		= 3,
+ 	Diface		= 4,
+ 	Dep		= 5,
++	Dsscomp		= 0x30,	/* SuperSpeed endpoint companion */
+ 	Dreport		= 0x22,
+ 	Dfunction	= 0x24,
+ 	Dphysical	= 0x23,
+@@ -207,6 +208,7 @@ struct Ep
+ 	int	pollival;
+ 	int	maxpkt;		/* max. packet size */
+ 	int	ntds;		/* nb. of Tds per µframe */
++	int	maxburst;	/* SuperSpeed: bMaxBurst of the endpoint companion */
+ 
+ 	/* chain of endpoints with same address (used in different interfaces/altsettings) */
+ 	Ep*	next;
+-- 
+2.56.1
+
