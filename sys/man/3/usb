@@ -420,6 +420,12 @@ Use
 as the number of transactions per frame (or µframe), as reported
 by the descriptor.
 .TP
+.BI maxburst " n"
+For a SuperSpeed bulk endpoint, let the device send
+.IR n +1
+packets per burst, as its endpoint companion descriptor
+(bMaxBurst, 0 to 15) reports.
+.TP
 .BI uframes " n"
 If
 .I n
