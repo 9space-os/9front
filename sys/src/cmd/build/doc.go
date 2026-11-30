@@ -164,7 +164,9 @@ members with its tag that no "Append" part of its manifest file (to the
 same "Library", with the same tag) builds any more: a source dropped
 from the manifest would otherwise stay in the archive with -D, as the
 base part archives anew only when its own objects change. So one tag of
-an archive belongs to one manifest file.
+an archive belongs to one manifest file. It is done only when the whole
+manifest file is built: with some of its parts chosen by name, the
+others' members would look dropped.
 
 "Shared" marks the manifest that starts such an archive (libap's gen):
 other manifests "Append" to its "Library", so -D does not expect the

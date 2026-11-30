@@ -1427,7 +1427,13 @@ func project(bf string, which []*regexp.Regexp) {
 	debug("CD to %v and build using %v", dir, root)
 	dirPush(dir)
 	builds := process(root, which)
-	tagged := tagMembers(builds)
+	// the members a manifest file builds are known only when all its parts
+	// are here: with some of them chosen by name (build.exe x.json part),
+	// the others' members would look dropped and go (droppedMembers)
+	var tagged map[string]map[string]bool
+	if len(builds) == len(unmarshalBuild(root)) {
+		tagged = tagMembers(builds)
+	}
 	debug("Processing %v: %d target", root, len(builds))
 	defer flushArchive()
 	for _, b := range builds {
