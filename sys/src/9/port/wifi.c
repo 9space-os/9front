@@ -612,8 +612,8 @@ goodbss(Wifi *wifi, Wnode *wn)
 		return 0;	/* both bssid and essid unspecified */
 	if(wifi->essid[0] != 0 && strcmp(wifi->essid, wn->ssid) != 0)
 		return 0;	/* essid doesnt match */
-	if(wn->badtime != 0 && memcmp(wifi->bssid, wifi->ether->bcast, Eaddrlen) == 0
-	&& TK2SEC(MACHP(0)->PMach.ticks - wn->badtime) < 10)	/* GCC port: PMach.ticks */
+	if(wn->badtime != 0 && memcmp(wifi->bssid, wifi->ether->Netif.bcast, Eaddrlen) == 0
+	&& TK2SEC(MACHP(0)->PMach.ticks - wn->badtime) < 10)	/* GCC port: Netif.bcast, PMach.ticks */
 		return 0;	/* transmits failed, give other aps a chance */
 	return 1;
 }
