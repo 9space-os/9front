@@ -1325,6 +1325,9 @@ goodbss(Wifi *wifi, Wnode *wn)
 		return 0;	/* both bssid and essid unspecified */
 	if(wifi->essid[0] != 0 && strcmp(wifi->essid, wn->ssid) != 0)
 		return 0;	/* essid doesnt match */
+	if(wn->badtime != 0 && memcmp(wifi->bssid, wifi->ether->Netif.bcast, Eaddrlen) == 0
+	&& TK2SEC(MACHP(0)->PMach.ticks - wn->badtime) < 10)	/* GCC port: Netif.bcast, PMach.ticks */
+		return 0;	/* transmits failed, give other aps a chance */
 	return 1;
 }
 
@@ -1519,6 +1522,40 @@ inorder(Wifi *wifi, Block *b)
 		return;
 	}
 	wifirecv(wifi, b);
+}
+
+/*
+ * txcount and txerror count the transmits to wn and those
+ * the driver reported as failed (see wifitxfail).  txcount0
+ * and txerror0 hold their values at the start of the current
+ * window.  once the window holds 16 transmits or more, close
+ * it, start the next, and return 1 if at least 7 in 8 of its
+ * transmits failed; otherwise return 0.
+ */
+static int
+txfailing(Wnode *wn)
+{
+	ulong n, e;
+
+	n = wn->txcount - wn->txcount0;
+	if(n < 16)
+		return 0;	/* don't bother below 16 transmits */
+	e = wn->txerror - wn->txerror0;
+	wn->txcount0 = wn->txcount;
+	wn->txerror0 = wn->txerror;
+	return e*8 >= n*7;	/* at least 7 in 8 transmits failed */
+}
+
+/* another ap that goodbss accepts, to switch to */
+static int
+otherbss(Wifi *wifi, Wnode *bss)
+{
+	Wnode *wn;
+
+	for(wn = wifi->node; wn != &wifi->node[nelem(wifi->node)]; wn++)
+		if(wn != bss && wn->lastseen != 0 && goodbss(wifi, wn))
+			return 1;
+	return 0;
 }
 
 static void
@@ -1798,6 +1835,13 @@ Scan:
 			ethersetlink(ether, 1);
 		}
 		now = MACHP(0)->PMach.ticks;
+		if(txfailing(wn)){
+			if(wifi->debug)
+				print("#l%d: transmits to %E failing\n",
+					ether->ctlrno, wn->bssid);
+			if(otherbss(wifi, wn))
+				wn->badtime = now;
+		}
 		if(wn->status != Sneedauth && TK2SEC(now - wn->lastseen) > 20
 		|| goodbss(wifi, wn) == 0){
 			wifideauth(wifi, wn);
