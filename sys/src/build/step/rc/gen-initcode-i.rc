@@ -2,6 +2,7 @@
 # gen-initcode-i.sh: the kernel's initcode (sys/src/9/port/initcode.i),
 # preceded by room for the a.out header proc0() skips
 . $PLAN9/sys/src/build/step/rc/lib.rc
+ENTRY=_main
 switch($objtype){
 case amd64
 	TEXT=0x200028	# UTZERO 0x200000 + 6l's 0x28 byte header
@@ -14,6 +15,21 @@ case 386
 	HDR=32
 	CC=($CC -m32 '-march=pentium' -mno-sse)
 	INIT9=pc/init9.c
+case arm64
+	# 7l: header of 0x28 bytes, touser enters at UTZERO+0x28
+	TEXT=0x10028	# UTZERO 0x10000 + 0x28
+	HDR=40
+	CC=($CC -fsigned-char -mno-outline-atomics)	# as arm64/cflags.json
+	INIT9=arm64/init9.S
+	ENTRY=main
+case riscv64
+	# jl: header of 32 bytes, touser enters at UTZERO+32
+	TEXT=0x1020	# UTZERO 0x1000 + 0x20
+	HDR=32
+	CC=($CC '-march=rv64gc' '-mabi=lp64d' '-mcmodel=medany' -mno-relax -fsigned-char)	# as riscv64/cflags.json
+	LD=($LD --no-relax)
+	INIT9=riscv64/init9.S
+	ENTRY=main
 case *
 	die 'objtype='$objtype not done
 }
@@ -32,9 +48,9 @@ $CC $CFLAGS -c -o $TMP/initcode.o $PLAN9/sys/src/9/port/initcode.c || die initco
 	echo '	.text : { *(.text .text.*) }'
 	echo '}'
 } >$TMP/initcode.ld
-$LD $LDBASE -N -static -T $TMP/initcode.ld --entry'='_main -o $TMP/initcode.elf \
+$LD $LDBASE -N -static -T $TMP/initcode.ld --entry'='$ENTRY -o $TMP/initcode.elf \
 	$TMP/init9.o $TMP/initcode.o $PLAN9/$objtype/lib.gcc/libc.a $RT || die ld
-$OBJCOPY -O binary -R .bss -R .comment -R .note.gnu.property $TMP/initcode.elf $TMP/initcode.bin || die objcopy
+$OBJCOPY -O binary -R .bss -R .sbss -R .comment -R .note.gnu.property -R .riscv.attributes $TMP/initcode.elf $TMP/initcode.bin || die objcopy
 n=`{ls -l $TMP/initcode.bin | awk '{print $6}'}
 n=`{echo $n + $HDR | hoc}
 if(test $n -gt 4096)

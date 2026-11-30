@@ -60,12 +60,18 @@ echo mkself: build
 	CPUS=$NPROC
 	user=$user
 	home=/tmp
+	# -D: only what is out of date (build-self.sh's KEEP=1)
+	D=()
+	if(~ $1 -D){
+		D=-D
+		shift
+	}
 	# no arguments: build.json, the whole build; else the given manifests
 	if(~ $#* 0)
-		sys/src/cmd/build/build.exe >[2=1]
+		sys/src/cmd/build/build.exe $D >[2=1]
 	if not
 		for(f)
-			sys/src/cmd/build/build.exe $f >[2=1]
+			sys/src/cmd/build/build.exe $D $f >[2=1]
 }
 echo mkself: status $status
 echo mkself: done
