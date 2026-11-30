@@ -6,7 +6,7 @@ over APE, and a native Plan 9 program (/sys/src/cmd/echo.c with libc.a
 from /$objtype/lib.gcc); both run; gccmk builds hoc from its mkfile.
 
 usage: sys/src/build/host/tests/gcc/gcc.py iso workdir objtype
-   prints one line per check: ok|fail <name>
+   prints one line per check: ok|fail|skip <name>
 """
 import os, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -36,6 +36,11 @@ def run(line, marker, secs):
 
 try:
 	if not result(vm.boot(), 'boot to rio, serial rc'):
+		sys.exit(0)
+	# a profile's CD without the gcc group (minimal, ui: mkcd -dev none)
+	out = run('test -x /%s/gnu/bin/gcc && echo has-gcc' % objtype, 'has-done', 10)
+	if 'has-gcc\n' not in out:
+		print('skip no /%s/gnu on the CD (dist/bin/mkcd -dev gcc)' % objtype, flush=True)
 		sys.exit(0)
 	vm.serial('bind -b /%s/gnu/bin /bin' % objtype, 2)
 	W = vm.workdir('gcc')

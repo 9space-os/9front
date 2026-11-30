@@ -34,7 +34,11 @@ cdfirmware(){
 	grep -v '^#' "$ROOT/sys/src/build/host/guest/firmware.list" | cut -f2 | sed 's!^!/lib/firmware/!' | sort -u > "$TMPD/fw.want"
 	if [ -n "$omitx" ]; then
 		while read -r o; do
-			[ -n "$o" ] && grep -v "^$o/" "$TMPD/fw.want" > "$TMPD/fw.w2" && mv "$TMPD/fw.w2" "$TMPD/fw.want"
+			[ -n "$o" ] || continue
+			# a directory of the group, or one of its files (LICENSE.amdgpu);
+			# grep's 1 when nothing is left is no error
+			grep -v -e "^$o/" -e "^$o\$" "$TMPD/fw.want" > "$TMPD/fw.w2" || true
+			mv "$TMPD/fw.w2" "$TMPD/fw.want"
 		done < "$TMPD/omitted"
 	fi
 	xorriso -indev "$IMG" -find /lib/firmware -type f 2>/dev/null | tr -d "'" | sort > "$TMPD/fw.have"
