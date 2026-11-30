@@ -4,7 +4,7 @@
 rfork e
 tests=($*)
 if(~ $#tests 0)
-	tests=(libctest threadtest authtest wpatest mptest paktest apetest apegnutest)
+	tests=(libctest threadtest authtest wpatest mptest paktest apetest apegnutest ldbltest)
 failed=()
 for(t in $tests){
 	echo '==' $t

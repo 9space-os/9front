@@ -7,13 +7,35 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ -x "$BUILDEXE" ] || { skip "guest tests" "no build tool $BUILDEXE"; done_tests; exit; }
 
+# ldbltest's reference: MPFR on the host, correctly rounded to binary128
+# (ldblgen.c); where long double is not binary128, or the host has no
+# MPFR, a table that makes ldbltest say why it is skipped
+ldbltable(){
+	local skip=
+	case $objtype in
+	arm64|riscv64)
+		gcc -O2 -o "$TMPD/ldblgen" "$HERE/ldblgen.c" -lmpfr -lgmp -lquadmath 2>"$TMPD/ldblgen.err" &&
+			"$TMPD/ldblgen" > "$HERE/ldbltable.h.new" ||
+			skip="no reference: the host's gcc with MPFR, GMP, libquadmath failed ($(head -1 "$TMPD/ldblgen.err"))" ;;
+	*)	skip="long double is not binary128 on $objtype" ;;
+	esac
+	if [ -n "$skip" ]; then
+		printf '#define LDBL_SKIP "%s"\nstatic const Func funcs[] = {{"none", 1, 0, 0}};\n' "${skip//\"/}" > "$HERE/ldbltable.h.new"
+	fi
+	# the same table keeps its time: build.exe -D then does not rebuild ldbltest
+	cmp -s "$HERE/ldbltable.h.new" "$HERE/ldbltable.h" && rm "$HERE/ldbltable.h.new" ||
+		mv "$HERE/ldbltable.h.new" "$HERE/ldbltable.h"
+}
+
 buildtests(){
+	ldbltable &&
 	(cd "$HERE" && env PLAN9="$ROOT" ARCH=$objtype CC="${CC:-gcc}" "$BUILDEXE" build.json) &&
 	install -m 755 "$HERE/run.rc" "$HERE/root/tests/run"
 }
 check "build sys/src/build/host/tests/guest with the port toolchain" buildtests || { done_tests; exit; }
 
-boot(){ "$ROOT/sys/src/build/host/guest/boot-cli.sh" /tests/run > "$TMPD/console" 2>&1; }
+# on failure the console's end (check shows boot's output; the console goes with TMPD)
+boot(){ "$ROOT/sys/src/build/host/guest/boot-cli.sh" /tests/run > "$TMPD/console" 2>&1 || { tr -d '\r' < "$TMPD/console" | tail -15; return 1; }; }
 check "boot and run /tests/run" boot || { done_tests; exit; }
 tr -d '\r' < "$TMPD/console" | sed -n '/^== /,/^tests: /p' > "$TMPD/log"
 
@@ -24,5 +46,6 @@ while read -r st name; do
 	FAIL)	fail "guest: $name" ;;
 	esac
 done < <(grep -E '^(ok|FAIL) ' "$TMPD/log")
-grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|apetest|apegnutest):' "$TMPD/log" | sed 's/^/       /'; }
+sed -n 's/^ldbltest: skipped: //p' "$TMPD/log" | while read -r why; do skip "guest: ldbltest" "$why"; done
+grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|apetest|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
 done_tests

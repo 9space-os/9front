@@ -34,7 +34,7 @@ file system of the guest: in `PATH` or `~/go/bin/ufs`).
 | `asm` | the GAS ports of 9front's assembly (libc amd64, libmp and libsec amd64/386, lib387) as host unit tests, against glibc or the portable C | gcc | seconds |
 | `syscall` | the generated amd64 system call stubs (`sys/src/build/step/gen-9syscall.sh`), whatever objtype | gcc | seconds |
 | `build` | the build's results: libraries, programs, kernel; kernel without endless busy-waits (`sys/src/build/host/check/find-spinloops.sh`) | a build | seconds |
-| `guest` | unit tests built with the port and run inside 9front: libc, libthread, libmp, auth, pak, APE (`sys/src/build/host/tests/guest/*.c`) | a build, QEMU | ~1 min |
+| `guest` | unit tests built with the port and run inside 9front: libc, libthread, libmp, auth, pak, APE, and on arm64 and riscv64 the long double functions against MPFR (`ldbltest.c`; its table made on the host by `ldblgen.c`) (`sys/src/build/host/tests/guest/*.c`) | a build, QEMU | ~1 min |
 | `boot` | boot to the console rc (cpu service), run commands | a build, QEMU | ~1 min |
 | `pmc` | performance counters (`#ε`, pmc(3), pmc(2)): `sys/src/build/host/tests/pmc/pmctest.c` wired to cpu1 on 4 CPUs (counts over a loop, user/os filters, RDPMC or `PMEVCNTR0_EL0` in user mode, another core's counter, two readers at once, `#ε/core`); x86 boots with `PMU=1` (KVM's virtual counters), then without (no counters); arm64 (TCG) has PMUv3 (`cycles` only) | a build, QEMU | ~2 min |
 | `hw` | the hardware test stick (`sys/src/build/host/tests/hw/README.md`) in QEMU: boots from a USB stick on xHCI, runs its configurations with resets, logs `HANG` after a power-off, logs read back from its 9fat | a build, boot loaders, QEMU | minutes |

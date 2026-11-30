@@ -84,9 +84,38 @@ for n in ('fprintf', 'fscanf', 'fwrite', 'fwrite_unlocked', 'snprintf', 'strtod'
 		'vfwprintf', 'vfwscanf', 'fputwc', 'fwide', 'getwc', 'ungetwc'):
 	ENGINE_RENAMES[n] = '__musl_' + n
 
+# The machines whose long double is binary128: musl 1.2.5 has no binary128
+# versions of these files (they return the double function); ld128/ (FreeBSD's
+# msun, Arm's tgamma128; ld128/README) has them.  Each musl file and what is
+# built in its place (several of musl's files are one there).
+LD128_ARCHES = ('arm64', 'riscv64')
+LD128 = {
+	'src/math/expl.c': ['ld128/s_expl.c'], 'src/math/expm1l.c': [],
+	'src/math/logl.c': ['ld128/s_logl.c'], 'src/math/log1pl.c': [],
+	'src/math/log2l.c': [], 'src/math/log10l.c': [],
+	'src/math/powl.c': ['ld128/e_powl.c'],
+	'src/math/erfl.c': ['ld128/s_erfl.c'],
+	'src/math/lgammal.c': ['ld128/e_lgammal_r.c', 'ld128/lgammal.c'],
+	'src/math/tgammal.c': ['ld128/tgammal.c'],
+	'src/math/sinhl.c': ['ld128/e_sinhl.c'], 'src/math/coshl.c': ['ld128/e_coshl.c'],
+	'src/math/tanhl.c': ['ld128/s_tanhl.c'],
+	'src/math/asinhl.c': ['ld128/s_asinhl.c'], 'src/math/acoshl.c': ['ld128/e_acoshl.c'],
+}
+
+def ld128(objtype, srcs):
+	if objtype not in LD128_ARCHES:
+		return srcs
+	missing = sorted(set(LD128) - set(srcs))
+	if missing:
+		sys.exit('genmusl: %s.list lacks %s (LD128)' % (objtype, ' '.join(missing)))
+	out = []
+	for s in srcs:
+		out += LD128.get(s, [s])
+	return out
+
 def manifests(objtype):
 	march, sfx = ARCHES[objtype]
-	srcs = open(os.path.join(ROOT, 'sys/src/build/gen/musl/%s.list' % objtype)).read().split()
+	srcs = ld128(objtype, open(os.path.join(ROOT, 'sys/src/build/gen/musl/%s.list' % objtype)).read().split())
 	inc = ['arch/' + march, 'arch/generic', 'src/include', 'src/internal',
 		'obj/%s/include' % march, 'include']
 	flags = TREEFLAGS + ARCHFLAGS[objtype] + CFLAGS

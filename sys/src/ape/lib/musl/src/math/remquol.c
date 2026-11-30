@@ -70,7 +70,7 @@ long double remquol(long double x, long double y, int *quo)
 		xhi = (ux.i2.hi & -1ULL>>16) | 1ULL<<48;
 		yhi = (uy.i2.hi & -1ULL>>16) | 1ULL<<48;
 		xlo = ux.i2.lo;
-		ylo = ux.i2.lo;
+		ylo = uy.i2.lo;	/* 9space: y's low word, not x's (musl 1.2.5 had ux: remquol wrong past 64 bits; fmodl.c has it right) */
 		for (; ex > ey; ex--) {
 			hi = xhi - yhi;
 			lo = xlo - ylo;

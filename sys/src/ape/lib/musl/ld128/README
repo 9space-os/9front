@@ -1,0 +1,48 @@
+ld128: long double functions for a binary128 long double (arm64, riscv64)
+
+musl 1.2.5 has no binary128 versions of these functions: for
+LDBL_MANT_DIG == 113 its files return the double function ("TODO: broken
+implementation to make things compile"), up to 10^37 ulp off and out of
+range past double's.  On the machines whose long double is binary128,
+sys/src/build/gen/genmusl.py (LD128) builds the files here in place of
+musl's:
+
+	musl's file			here
+	expl.c, expm1l.c		s_expl.c (+ k_expl.h)
+	logl.c, log1pl.c, log2l.c,	s_logl.c
+	  log10l.c
+	powl.c				e_powl.c
+	erfl.c (erfl, erfcl)		s_erfl.c
+	lgammal.c			e_lgammal_r.c, lgammal.c
+	tgammal.c			tgammal.c (+ tgamma128.c, tgamma128.h)
+	sinhl.c, coshl.c, tanhl.c	e_sinhl.c, e_coshl.c, s_tanhl.c
+	asinhl.c, acoshl.c		s_asinhl.c, e_acoshl.c
+
+Where they come from:
+
+- FreeBSD's msun (lib/msun, freebsd-src 6871285f194d, 2026-11-15):
+  ld128/s_expl.c, k_expl.h, s_logl.c, e_powl.c, s_erfl.c,
+  e_lgammal_r.c; src/e_sinhl.c, e_coshl.c, s_tanhl.c, s_asinhl.c,
+  e_acoshl.c.  BSD-2-Clause or Sun's permissive notice, as each file
+  says.  Unchanged, but for two fixes marked "9space:":
+  s_erfl.c: erfl's short cut x + efx*x only for |x| < 2^-57 (FreeBSD:
+  2^-40, ld80's bound; up to ~10^9 ulp off between them);
+  s_logl.c: log1pl by its series for 2^-113 <= |x| < 2^-40 (FreeBSD
+  rounds a low part to double there; up to ~2^31 ulp off).
+- Arm's optimized-routines (FreeBSD's contrib/arm-optimized-routines,
+  math/tgamma128.c, tgamma128.h): MIT OR Apache-2.0 WITH LLVM-exception,
+  used under MIT (LICENSE.arm-optimized-routines).  Unchanged.
+- Ours (9space, MIT): fpmath.h and math_private.h (the parts of FreeBSD's
+  headers these files use, over musl's), lgammal.c (lgammal over
+  lgammal_r with musl's signgam), tgammal.c (tgamma128 as tgammal, as
+  FreeBSD's ld128/b_tgammal.c does).
+
+They need musl's __sinl and __cosl (FreeBSD's ld128 k_sinl.c and
+k_cosl.c, which musl took) and its remquol (fixed in src/math/remquol.c:
+its binary128 branch read x's low word for y's).
+
+Tested against MPFR, correctly rounded to binary128, by
+sys/src/build/host/tests/guest/ldbltest.c (the guest suite on arm64 and
+riscv64): every function within 4 ulp (most 0-1), lgammal within 16 next
+to its zeros on the negative axis, where the result is a small difference
+of terms near 1.
