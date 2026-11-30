@@ -15,8 +15,8 @@ Environment:
                 times; serverip set after dhcp); else YMODEM (loady, slow)
   WDT=seconds   arm the JH7110's watchdog first (at most 357): the board
                 resets itself after them, a hung kernel needs no power cycle
-  BEFORE='a;b'  u-boot commands run before the boot (e.g. setenv bootargs;
-                fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size})
+  BEFORE='a;b'  u-boot commands run before the boot (after the card's
+                boot2 settings: bootargs cleared, fdt memory; e.g. fatwrite)
   TYPE='a;b'    lines typed at bootfs's "bootargs is" prompt, TYPEGAP
                 seconds apart (default 3); split at newlines instead if
                 TYPE has any (for lines that hold a ;)
@@ -231,6 +231,11 @@ if wdt:
 		'md.l 0x13070000 4'):
 		cmd(c, 5)
 	print('watchdog armed:', wdt, 's', flush=True)
+# as the card's boot2 (mksd-vf.sh): u-boot's Linux bootargs cleared (with
+# them the kernel's uart0 takes no input: the console prints, but reads
+# nothing) and the device tree's memory set from u-boot's (else 4 GB of 8)
+for c in ('setenv bootargs', 'fdt addr ${fdtcontroladdr}', 'fdt memory ${memory_addr} ${memory_size}'):
+	cmd(c, 10)
 for c in [x for x in os.environ.get('BEFORE', '').split(';') if x.strip()]:	# BEFORE='cmd;cmd': u-boot commands first
 	cmd(c.strip(), 10)
 # INI=name: plan9.ini by TFTP (one setting a line, spaces allowed), else the card's
