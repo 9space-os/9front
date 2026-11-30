@@ -64,6 +64,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 |---|---|
 | `mkstick.sh` | build the stick image (9fat with logs, hjfs root with the test runner and test programs) in a QEMU guest; `PACK=1`: a hand-off dir (packed image, collect.py, HOWTO.txt with the dd line). `sys/src/build/host/hw/mkstick.sh [image]` |
 | `collect.py` | copy `hwtest/` from the stick's 9fat (or the image) and print the summaries. `sys/src/build/host/hw/collect.py /dev/sdX [dir]` |
+| `ufs/` | the 9P file server for the QEMU guests' root and src9: Harvey's ufs (`github.com/Harvey-OS/ninep`, BSD-3-Clause, vendored) with a main of our own that turns TCP keepalive off, and its server reading a message's header whole; `build.sh OUT` builds it (no network) when OUT is missing or older than a source and prints OUT, the default `UFS` of `sys/src/build/host/guest/boot-cli.sh`. `sys/src/build/host/hw/ufs/build.sh $CLI_DIR/ufs` |
 
 ## host/guest/ — QEMU guest, install media, boot loaders
 
