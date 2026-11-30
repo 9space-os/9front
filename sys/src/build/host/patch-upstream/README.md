@@ -5,7 +5,7 @@ gcc: they apply to 9front as it is, built with its own compilers.  Two
 more (0026, 0027) come from the `main` branch's (then `ui`) HiDPI work and are useful
 on 9front by themselves; some later ones come from `main`'s own work too
 (the drivers, APE, the pager). Each one
-is a patch for [9front](https://github.com/9front/9front) branch `front`,
+is a patch for 9front (git://git.9front.org/plan9front/9front) branch `front`,
 in `git format-patch` form, one change per patch, without the port's
 `/* GCC port: ... */` markers.
 
