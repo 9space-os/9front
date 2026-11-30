@@ -1,5 +1,11 @@
 # Patches for upstream 9front
 
+> **This copy on branch `gcc` is old (up to 0035).** The series is kept on
+> branch `main`, in this same directory (0001-0120 and on, with `archive/`):
+> https://github.com/9space-os/9front/tree/main/sys/src/build/host/patch-upstream
+> and as one commit per fix on branch `upstream`, on 9front's `front`:
+> https://github.com/9space-os/9front/commits/upstream
+
 Fixes made on the `gcc` branch (the gcc port of 9front) that are not about
 gcc: they apply to 9front as it is, built with its own compilers. Each one
 is a patch for [9front](https://github.com/9front/9front) branch `front`,
