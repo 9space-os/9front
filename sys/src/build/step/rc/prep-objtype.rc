@@ -6,7 +6,7 @@
 cd $PLAN9
 mkdir -p $objtype/bin/aux $objtype/lib.gcc
 switch($objtype){
-case 386 arm64 amd64
+case 386 arm64 amd64 riscv64
 	# only when it differs: every program links it (build.exe -D)
 	f=`{$CC -print-libgcc-file-name}
 	test -f $f || die no $CCRT for $objtype: $f

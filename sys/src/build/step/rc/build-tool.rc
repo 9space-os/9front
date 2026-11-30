@@ -5,7 +5,7 @@
 # rename (mv), only when it differs, after the whole tree is built.
 . $PLAN9/sys/src/build/step/rc/lib.rc
 switch($objtype){
-case amd64 386 arm64
+case amd64 386 arm64 riscv64
 	;
 case *
 	echo $prog: Go has no plan9/$objtype: no /$objtype/bin/build >[1=2]
