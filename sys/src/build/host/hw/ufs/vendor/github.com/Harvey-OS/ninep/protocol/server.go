@@ -212,7 +212,10 @@ func (c *conn) serve() {
 
 	for !c.dead {
 		l := make([]byte, 7)
-		if n, err := c.rwc.Read(l); err != nil || n < 7 {
+		// 9space: the whole header, however TCP splits it (one Read may
+		// return fewer bytes: the connection was closed then, mid-session;
+		// slirp's NAT split it in a busy build)
+		if n, err := io.ReadFull(c.rwc, l); err != nil || n < 7 {
 			c.logf("readNetPackets: short read: %v", err)
 			c.dead = true
 			return

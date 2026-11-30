@@ -8,6 +8,8 @@
 // apart), so the host dropped the connection of a laptop asleep for more
 // than ~150 s, and its root with it (suspend to RAM). A client
 // that is gone for good is noticed at its next request instead.
+// And one fix in the vendored protocol/server.go: a message's header is read
+// whole (io.ReadFull), not by one Read that TCP may cut short.
 //
 // Flags as Harvey's: -addr, -ntype, and the filesystem package's -root,
 // -user, -debug. The module is vendored (go build -mod=vendor): no network
