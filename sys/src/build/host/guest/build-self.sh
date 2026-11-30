@@ -91,8 +91,10 @@ trap 'rm -rf "$T"' EXIT
 # what the guest's root lacks: the native toolchain, the installed
 # libraries and the mkfile of /$objtype (helper programs, mk)
 mkdir -p "$T/extra/rc/bin" "$T/extra/$A"
-cp -r "$TC_OUT/$A/$TC" "$T/extra/$A/"
-cp -r "$ROOT/$A/lib.gcc" "$ROOT/$A/mkfile" "$ROOT/$A/plan9.ld" "$T/extra/$A/"
+# with their times: build.exe -D takes the compiler and the linker for
+# dependencies of every object and program (KEEP=1 would build all again)
+cp -rp "$TC_OUT/$A/$TC" "$T/extra/$A/"
+cp -rp "$ROOT/$A/lib.gcc" "$ROOT/$A/mkfile" "$ROOT/$A/plan9.ld" "$T/extra/$A/"
 cp "$ROOT/sys/src/build/host/guest/boot/mkself.rc" "$T/extra/rc/bin/mkself"
 
 # the copy as an ext4 file system with room for the build (virtio disk:
