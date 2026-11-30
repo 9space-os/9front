@@ -103,6 +103,10 @@ type build struct {
 	// -D: the commands of SourceFilesCmd to compile (the others are
 	// linked again only)
 	cmdstale map[string]bool
+	// tagged: the objects the Append parts with this one's Library and
+	// Objtag build in its manifest file (project); members of the
+	// archive with that tag besides them are stale (droppedMembers)
+	tagged map[string]bool
 	Name  string
 	// Projects name a whole subproject which is built independently of
 	// this one. We'll need to be able to use environment variables at some point.
@@ -507,7 +511,8 @@ func outofdate(b *build) (link, archive bool) {
 	b.SourceFiles = srcs
 	if b.Library != "" {
 		lib := path.Join(b.Install, b.Library)
-		archive = len(srcs) > 0 || stale(lib, b.ObjectFiles) || !members(lib, b.ObjectFiles, !b.Append && !b.Shared)
+		archive = len(srcs) > 0 || stale(lib, b.ObjectFiles) || !members(lib, b.ObjectFiles, !b.Append && !b.Shared) ||
+			len(droppedMembers(lib, b)) > 0
 	}
 	if b.Program != "" {
 		link = len(srcs) > 0 || stale(target(b), append(append(append(append([]string{}, b.ObjectFiles...), libs...), linkerfiles()...), linkscripts(b)...)) ||
@@ -548,6 +553,49 @@ func members(a string, os []string, exact bool) bool {
 		delete(have, o)
 	}
 	return !exact || len(have) == 0
+}
+
+// droppedMembers: the members of archive a an Append part with an
+// Objtag left there and its manifest file builds no more (a source
+// dropped from the manifest: musl's expl.c for ld128's s_expl.c). The
+// base part archives anew only when its own objects change, and ar -r
+// only adds and replaces: without this, -D kept the old member, which
+// defines the same functions as the new one. The tag names the
+// library's parts of one manifest file (Objtag in doc.go).
+func droppedMembers(a string, b *build) []string {
+	if !b.Append || b.Objtag == "" || b.tagged == nil {
+		return nil
+	}
+	out, err := exec.Command(tools["ar"], "t", a).Output()
+	if err != nil {
+		return nil
+	}
+	var d []string
+	for _, m := range strings.Fields(string(out)) {
+		if strings.HasSuffix(m, "."+b.Objtag+".o") && !b.tagged[m] {
+			d = append(d, m)
+		}
+	}
+	return d
+}
+
+// tagMembers: per library and Objtag, the objects of a manifest file's
+// Append parts (droppedMembers)
+func tagMembers(builds []build) map[string]map[string]bool {
+	t := map[string]map[string]bool{}
+	for _, b := range builds {
+		if !b.Append || b.Objtag == "" || b.Library == "" {
+			continue
+		}
+		k := path.Join(b.Install, b.Library) + " " + b.Objtag
+		if t[k] == nil {
+			t[k] = map[string]bool{}
+		}
+		for _, o := range b.ObjectFiles {
+			t[k][path.Base(o)] = true
+		}
+	}
+	return t
 }
 
 // thisarch: object o is for $ARCH -- the objects of every architecture
@@ -1133,6 +1181,11 @@ func install(b *build, dolink, doarchive bool) {
 		if !b.Append || pending.lib != libpath {
 			flushArchive()
 		}
+		// what this part's manifest file builds no more goes first
+		if d := droppedMembers(libpath, b); len(d) > 0 {
+			log.Printf("ar ds %s %v\n", libpath, d)
+			run(b, *shellhack, exec.Command(tools["ar"], append([]string{"ds", libpath}, d...)...))
+		}
 		// start from an empty archive: ar -r only adds/replaces members,
 		// so objects of sources dropped from a manifest would linger
 		// (-D: the Append parts see their members missing, members)
@@ -1374,10 +1427,12 @@ func project(bf string, which []*regexp.Regexp) {
 	debug("CD to %v and build using %v", dir, root)
 	dirPush(dir)
 	builds := process(root, which)
+	tagged := tagMembers(builds)
 	debug("Processing %v: %d target", root, len(builds))
 	defer flushArchive()
 	for _, b := range builds {
 		debug("Processing %v: %v", b.Name, b)
+		b.tagged = tagged[path.Join(b.Install, b.Library)+" "+b.Objtag]
 		// the library pending is complete unless this is its next part
 		if a, err := filepath.Abs(path.Join(b.Install, b.Library)); !(b.Library != "" && b.Append && err == nil && a == pending.lib) {
 			flushArchive()

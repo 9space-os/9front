@@ -159,7 +159,12 @@ standard ones.
 "Append" adds the objects to an existing "Library" archive, replacing
 members of the same name, instead of creating the archive anew. It
 builds one archive from several directories the way mk's ar does
-(APE's libap).
+(APE's libap). An "Append" part with an "Objtag" first removes the
+members with its tag that no "Append" part of its manifest file (to the
+same "Library", with the same tag) builds any more: a source dropped
+from the manifest would otherwise stay in the archive with -D, as the
+base part archives anew only when its own objects change. So one tag of
+an archive belongs to one manifest file.
 
 "Shared" marks the manifest that starts such an archive (libap's gen):
 other manifests "Append" to its "Library", so -D does not expect the
