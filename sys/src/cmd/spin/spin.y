@@ -1073,7 +1073,7 @@ recursive(FILE *fd, Lextok *n)
 	}
 }
 
-#ifdef __MINGW32__
+#if defined(__MINGW32__) || defined(_PLAN9)	/* GCC port: main.c defines it for _PLAN9 too */
 extern ssize_t getline(char **, size_t *, FILE *); /* see main.c */
 #endif
 
