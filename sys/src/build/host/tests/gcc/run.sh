@@ -13,6 +13,7 @@ while read -r r name; do
 	case $r in
 	ok)	pass "$name" ;;
 	fail)	fail "$name" ;;
+	skip)	skip "gcc" "$name" ;;
 	*)	fail "gcc.py: $r $name" ;;
 	esac
 done < "$TMPD/results"

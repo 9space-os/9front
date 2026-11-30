@@ -5,11 +5,15 @@
 # the build host as /n/src9 (sys/src/build/host/guest/stage-dist.sh, after mk binds),
 # the boot loaders from sys/src/build/host/guest/build-boot.sh in /n/src9/386.
 #
-# The recipe writes the image into a ramfs: written over 9P to the host
-# it takes most of an hour. Then it goes onto the disk sdC0, from where
+# The recipe writes the image into a file system on the scratch disk sdC0
+# (hjfs on its partition iso, past the first RAW megabytes): not into a
+# ramfs, which needed twice the image in memory (a 2.9 GB tree: 7.9 GB, more
+# than an 8 GB machine has), nor over 9P to the host, which took most of an
+# hour. Then it goes onto the disk's first RAW megabytes, from where
 # sys/src/build/host/guest/mkiso.sh takes its first SIZE bytes ("mkiso: done SIZE").
 #
-# usage: mkiso [objtype]	(amd64: %.amd64.iso, 386: %.386.iso)
+# usage: mkiso [objtype [raw]]	(amd64: %.amd64.iso, 386: %.386.iso;
+#	raw: the megabytes before the partition iso, mkiso.sh's, 4096 by default)
 rfork en
 fn fail{
 	echo mkiso: failed: $*
@@ -18,12 +22,21 @@ fn fail{
 
 d=/dev/sdC0
 test -f $d/data || fail no disk $d
-# -u: no 800 MB limit, the image is larger
-ramfs -u -m /n/ram || fail ramfs
-target=/n/ram/9front.iso
 objtype=amd64
 if(! ~ $#* 0)
 	objtype=$1
+raw=4096
+if(! ~ $#* 0 1)
+	raw=$2
+# the partition iso: from RAW megabytes (512-byte sectors) to the disk's end
+start=`{echo $raw | awk '{ printf "%d\n", $1 * 2048 }'}
+end=`{awk '$1 == "part" && $2 == "data" { print $4 }' $d/ctl}
+test $end -gt $start || fail the disk ends before $raw MB
+echo part iso $start $end >$d/ctl || fail part iso
+# -S: no permission checks (a fresh file system, its owner none of ours)
+hjfs -S -r -m 64 -n mkiso -f $d/iso </dev/null || fail hjfs
+mount -c /srv/mkiso /n/iso || fail mount iso
+target=/n/iso/9front.iso
 switch($objtype){
 case amd64
 	kernel=/n/src9/$objtype/9pc64
@@ -82,5 +95,6 @@ if(test -r /n/src9/386/9boothyb){
 	rm -f /srv/$s
 }} || exit failed
 size=`{ls -l $target | awk '{print $6}'}
+test `{echo $size | awk '{ printf "%d\n", $1 / 1048576 }'} -lt $raw || fail the image, $size bytes, is past $raw MB
 dd -if $target -of $d/data -bs 65536 || fail dd
 echo mkiso: done $size
