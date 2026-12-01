@@ -8,7 +8,23 @@ if(! ~ $#a 0){
 	if(! ~ $a /* '#'*)
 		a=/dev/eia^$a
 	if(test -e /dev/kbd){
-		@{rfork ns; aux/kbdfs; exec $* </dev/cons >/dev/cons >[2=1]} | tee $a
+		@{
+			rfork ns
+			aux/kbdfs
+			# this kbdfs only edits the lines of the runes rio sends: the
+			# keyboard's map is the system kbdfs's (bootrc's /srv/cons);
+			# without it the window goes on, its kbmap mapping nothing
+			e=()
+			if(! test -e /srv/cons)
+				e=(no /srv/cons)
+			if(~ $#e 0)
+				e=`{mount /srv/cons /n/kbdfs >[2=1]}
+			if(~ $#e 0)
+				e=`{bind /n/kbdfs/kbmap /dev/kbmap >[2=1]}
+			if(! ~ $#e 0)
+				echo console: no system kbmap: $e >[1=2]
+			exec $* </dev/cons >/dev/cons >[2=1]
+		} | tee $a
 		exit
 	}
 }
