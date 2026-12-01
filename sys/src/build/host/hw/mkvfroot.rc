@@ -110,6 +110,7 @@ mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
 	echo 'nvram=#S/sdM0/nvram'
 	echo 'sysname='$sysname
 	echo '*watchdog=60'
+	echo '*dwmmcdma=rw'	# the card by dma at 50MHz (plan9.ini(8)); without the line, programmed i/o at 25MHz
 	if(~ $service terminal){
 		echo 'user='$user
 		echo '*vout=dvi'
