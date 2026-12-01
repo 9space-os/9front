@@ -13,6 +13,9 @@ the bus when the board powers up; the line is reopened after a stall).
 Environment:
   TFTP=host     IMAGE is a name in that host's tftp root (dhcp, tried 3
                 times; serverip set after dhcp); else YMODEM (loady, slow)
+  CARD=1        IMAGE is a name on the card's FAT partition (put there by
+                the running system, e.g. hget over its network: a test
+                kernel beside 9vf.u, which stays)
   WDT=seconds   arm the JH7110's watchdog first (at most 357): the board
                 resets itself after them, a hung kernel needs no power cycle
   BEFORE='a;b'  u-boot commands run before the boot (after the card's
@@ -195,7 +198,12 @@ if not wait(b'StarFive #', 2):
 if not wait(b'StarFive #', 10):
 	sys.exit('no prompt')
 server = os.environ.get('TFTP')	# TFTP=host: IMAGE is a name in its tftp root
-if server:
+if os.environ.get('CARD'):
+	cmd('mmc dev 1', 10)
+	if not cmd('fatload mmc 1:3 0x60000000 ' + image, 30) or b'bytes read' not in buf:
+		sys.exit('fatload of ' + image + ' failed')
+	print('card', image, 'ok', flush=True)
+elif server:
 	cmd('setenv autoload no', 5)
 	for i in range(3):	# the phy's autonegotiation outlasts u-boot's wait after a power-up
 		if cmd('dhcp', 60) and b'DHCP client bound' in buf:
