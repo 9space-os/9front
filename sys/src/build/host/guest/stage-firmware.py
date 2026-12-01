@@ -89,11 +89,21 @@ def update():
 			if p is None:
 				die('no %s in %s or %s' % (src, FWDIR, ' '.join(LICDIRS)))
 			out.append((src, dst, hashlib.sha256(contents(p)).hexdigest()))
+	# Arch splits linux-firmware (amdgpu, intel, ... are packages of
+	# their own): a partial upgrade left linux-firmware-amdgpu behind
+	# (2026-12-01) and the list named a version its files were not
 	try:
-		ver = subprocess.run(['pacman', '-Q', 'linux-firmware'], check=True,
-			stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split()[1]
+		q = subprocess.run(['pacman', '-Q'], check=True,
+			stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+		pkgs = dict(l.split()[:2] for l in q.splitlines()
+			if l.split()[0] == 'linux-firmware' or l.split()[0].startswith('linux-firmware-'))
 	except Exception:
-		ver = 'unknown'
+		pkgs = {}
+	vers = sorted(set(pkgs.values()))
+	if len(vers) > 1:
+		die('linux-firmware packages at different versions (%s): update them together (pacman -Syu)'
+			% ', '.join('%s %s' % kv for kv in sorted(pkgs.items())))
+	ver = vers[0] if vers else 'unknown'
 	with open(LIST, 'w') as f:
 		f.write('# made by stage-firmware.py -u from firmware.spec: linux-firmware %s\n' % ver)
 		f.write('# source in linux-firmware, name under /lib/firmware, sha256 of the contents\n')
