@@ -74,8 +74,8 @@ chgrp $user /n/newfs.other/usr/$user^('' /tmp)
 chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
 
 echo '###' configure the machine
-# as the installer's configether and bootsetup: a name, the ports with a
-# cable in ndb (termrc and cpurc configure the ports ndb lists for
+# as the installer's configether and bootsetup: a name, both ports in ndb
+# (termrc and cpurc configure the ports ndb lists for
 # $sysname), #l1 bound (lib/namespace binds #l0 only; the cable may be in
 # either port), and a plan9.ini on the FAT partition that boots the card.
 # Both rc files run mcprc: the MCP server (tools/mcp) once its token is in
@@ -94,11 +94,12 @@ if(test -x /$cputype/bin/9front-mcp && test -r /cfg/$sysname/mcptoken){
 	/$cputype/bin/9front-mcp -http 'tcp!*!8090' -tokenfile /cfg/$sysname/mcptoken -dir /tmp/mcp -deny /sys/lib/mcp/deny >[2]/tmp/mcp.log </dev/null &
 }
 EOF
+# both ports, with a cable or not: it may move from one to the other
 ethers=()
 for(e in '#l0' '#l1')
-	if(test -e $e && grep -s '^link: 1' $e/ether*/stats >[2]/dev/null)
+	if(test -e $e)
 		ethers=($ethers `{cat $e/ether*/addr})
-~ $#ethers 0 && fail no ethernet port with a link
+~ $#ethers 0 && fail no ethernet port
 {echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
 test -f /srv/dos || dossrv
 mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
