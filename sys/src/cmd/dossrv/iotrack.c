@@ -222,6 +222,22 @@ purgetrack(Iotrack *t)
 	t->flags = 0;
 }
 
+/*
+ * the sectors of track t that are in the volume: a volume whose size
+ * is not a multiple of the sectors per track ends inside its last
+ * track, whose rest is not there to be read or written
+ */
+static int
+trksects(Iotrack *t)
+{
+	Xfs *xf = t->xf;
+	Dosbpb *bp = xf->ptr;
+
+	if(bp != nil && bp->volsize > t->addr && bp->volsize - t->addr < xf->sect2trk)
+		return bp->volsize - t->addr;
+	return xf->sect2trk;
+}
+
 int
 twrite(Iotrack *t)
 {
@@ -241,7 +257,7 @@ twrite(Iotrack *t)
 		}else
 			t->flags &= ~BSTALE;
 	}
-	if(devwrite(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], xf->sect2trk*xf->sectsize) < 0){
+	if(devwrite(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], trksects(t)*xf->sectsize) < 0){
 		chat("error]");
 		return -1;
 	}
@@ -260,12 +276,12 @@ tread(Iotrack *t)
 		if(t->tp[i] != nil)
 			++ref;
 	if(ref == 0){
-		if(devread(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], xf->sect2trk*xf->sectsize) < 0){
+		if(devread(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], trksects(t)*xf->sectsize) < 0){
 			chat("error]");
 			return -1;
 		}
 	} else {
-		for(i=0; i<xf->sect2trk; i++){
+		for(i=0; i<trksects(t); i++){
 			if(t->tp[i] != nil)
 				continue;
 			if(devread(xf, t->addr + i, ((uchar*)&t->tp[xf->sect2trk]) + i*xf->sectsize, xf->sectsize) < 0){
