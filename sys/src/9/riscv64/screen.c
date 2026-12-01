@@ -175,10 +175,11 @@ flushmemscreen(Rectangle r)
 	coherence();
 }
 
-/* the output stays on: vout.c has no blanking yet */
+/* the monitor without a signal while devmouse says so (vout.c) */
 void
-blankscreen(int)
+blankscreen(int blank)
 {
+	voutblank(blank);
 }
 
 Memdata*
