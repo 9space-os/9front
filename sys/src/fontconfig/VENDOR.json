@@ -1,11 +1,11 @@
 {
 	"name": "fontconfig",
-	"version": "2.18.3",
-	"url": "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.3/fontconfig-2.18.3.tar.xz",
-	"sha256": "4f7b554a38cdf78c033f666c8871f3749e14a094f65a07f630c91ed0b43d35e3",
-	"key": "none: the release's sha256sum file on freedesktop.org (checked 2026-11-09)",
-	"tar": "$DISTFILES/fontconfig-2.18.3.tar.xz",
-	"top": "fontconfig-2.18.3",
+	"version": "2.18.4",
+	"url": "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz",
+	"sha256": "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3",
+	"key": "none: the release's sha256sum file on freedesktop.org (checked 2026-12-01)",
+	"tar": "$DISTFILES/fontconfig-2.18.4.tar.xz",
+	"top": "fontconfig-2.18.4",
 	"keep": ["COPYING", "README.md", "AUTHORS"],
 	"gen": [
 		["fontconfig", "sh", "-c", "sed 's/@CACHE_VERSION@/12/; s/@CACHE_SNAP_VERSION@/0/; s/@NEXT_CACHE_VERSION@/0/; s/@CACHE_MIN_COMPAT_VERSION@/9/' fontconfig.h.in >fontconfig.h"],

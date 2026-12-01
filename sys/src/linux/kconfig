@@ -51,6 +51,7 @@ CONFIG_BACKLIGHT_CLASS_DEVICE=y
 # scheduler, drm_exec, the suballocator and the GEM TTM helpers it builds on
 CONFIG_DRM_AMDGPU=y
 CONFIG_DRM_AMD_DC=y
+CONFIG_DRM_AMD_DC_DCE=y
 CONFIG_DRM_AMD_DC_FP=y
 CONFIG_DRM_SCHED=y
 CONFIG_DRM_EXEC=y

@@ -11,7 +11,7 @@ Subject: [PATCH] meson, vulkan: 9front's libdrm (gpu(4)) by pkg-config,
  3 files changed, 10 insertions(+), 5 deletions(-)
 
 diff --git a/meson.build b/meson.build
-index b8e1b86..b8d43e6 100644
+index f4505ca..88a551a 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -1249,7 +1249,7 @@ if cc.has_function('fmemopen')
@@ -23,7 +23,7 @@ index b8e1b86..b8d43e6 100644
    pre_args += '-D_GNU_SOURCE'
  elif host_machine.system() == 'sunos'
    pre_args += '-D__EXTENSIONS__'
-@@ -1932,6 +1932,11 @@ else
+@@ -1936,6 +1936,11 @@ else
    # We should prevent libdrm from being available when the target doesn't have it to avoid transitive
    # dependencies (such as vk-runtime) linking to it
    dep_libdrm = null_dep

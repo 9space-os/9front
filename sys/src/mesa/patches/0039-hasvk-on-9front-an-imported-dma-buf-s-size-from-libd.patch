@@ -1,4 +1,4 @@
-From d077066c8672b6ef5b8ab65fd2a9ed48834be2e2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sun, 8 Nov 2026 11:22:36 +0100
 Subject: [PATCH] hasvk: on 9front an imported dma-buf's size from libdrm9 (the
@@ -10,10 +10,10 @@ Subject: [PATCH] hasvk: on 9front an imported dma-buf's size from libdrm9 (the
  1 file changed, 11 insertions(+)
 
 diff --git a/src/intel/vulkan_hasvk/anv_allocator.c b/src/intel/vulkan_hasvk/anv_allocator.c
-index 2ea024c..d0b1753 100644
+index e033ece..d3f34db 100644
 --- a/src/intel/vulkan_hasvk/anv_allocator.c
 +++ b/src/intel/vulkan_hasvk/anv_allocator.c
-@@ -1894,7 +1894,18 @@ anv_device_import_bo(struct anv_device *device,
+@@ -1893,7 +1893,18 @@ anv_device_import_bo(struct anv_device *device,
  
        __sync_fetch_and_add(&bo->refcount, 1);
     } else {
@@ -32,6 +32,3 @@ index 2ea024c..d0b1753 100644
        if (size == (off_t)-1) {
           anv_gem_close(device, gem_handle);
           pthread_mutex_unlock(&cache->mutex);
--- 
-2.56.0
-

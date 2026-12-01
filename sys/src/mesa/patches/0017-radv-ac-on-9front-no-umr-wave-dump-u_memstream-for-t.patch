@@ -25,7 +25,7 @@ index 835cc9c..3a84676 100644
     size_t size;
     FILE *f = open_memstream(&data, &size);
 diff --git a/src/amd/vulkan/tools/radv_debug_hang.c b/src/amd/vulkan/tools/radv_debug_hang.c
-index 307a996..4aab4da 100644
+index 92a1605..31fe462 100644
 --- a/src/amd/vulkan/tools/radv_debug_hang.c
 +++ b/src/amd/vulkan/tools/radv_debug_hang.c
 @@ -18,6 +18,7 @@
@@ -36,7 +36,7 @@ index 307a996..4aab4da 100644
  #include "ac_debug.h"
  #include "ac_descriptors.h"
  #include "git_sha1.h"
-@@ -1041,13 +1042,15 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
+@@ -1045,13 +1046,15 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
        wave_dump = ac_get_umr_waves(&pdev->info, radv_queue_ring(queue));
  
     for (uint32_t i = 0; i < RADV_DEVICE_FAULT_CHUNK_COUNT; i++) {
@@ -53,7 +53,7 @@ index 307a996..4aab4da 100644
        }
  
        if (!f)
-@@ -1098,7 +1101,10 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
+@@ -1102,7 +1105,10 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
           break;
        }
  
@@ -66,7 +66,7 @@ index 307a996..4aab4da 100644
  
     free(dump_dir);
 diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
-index 3abb1ee..4c83b8d 100644
+index ed1bb1a..02b33de 100644
 --- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
 +++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
 @@ -6,7 +6,7 @@

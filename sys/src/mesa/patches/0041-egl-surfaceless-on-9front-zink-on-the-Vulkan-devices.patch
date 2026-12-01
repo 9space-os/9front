@@ -10,7 +10,7 @@ Subject: [PATCH] egl/surfaceless: on 9front zink on the Vulkan devices, no DRM
  1 file changed, 8 insertions(+)
 
 diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
-index 8fbb9a6..d73044c 100644
+index e85cae5..fd8de50 100644
 --- a/src/egl/drivers/dri2/platform_surfaceless.c
 +++ b/src/egl/drivers/dri2/platform_surfaceless.c
 @@ -384,6 +384,13 @@ dri2_initialize_surfaceless(_EGLDisplay *disp)
@@ -35,6 +35,3 @@ index 8fbb9a6..d73044c 100644
  
     if (!driver_loaded) {
        err = "DRI2: failed to load driver";
--- 
-2.56.0
-

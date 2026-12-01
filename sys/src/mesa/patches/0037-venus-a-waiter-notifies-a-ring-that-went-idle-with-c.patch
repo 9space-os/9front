@@ -116,6 +116,3 @@ index 7a783b0..bb966cb 100644
           vn_relax(&relax_state);
           if (vn_ring_has_space(ring, size, &head)) {
              vn_relax_fini(&relax_state);
--- 
-2.56.0
-

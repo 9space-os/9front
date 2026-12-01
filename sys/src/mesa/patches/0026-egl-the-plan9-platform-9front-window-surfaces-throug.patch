@@ -32,7 +32,7 @@ index 7e30277..4303257 100644
  
  #define __DRI_KOPPER_LOADER "DRI_KopperLoader"
 diff --git a/meson.build b/meson.build
-index 1d096d0..95b17f7 100644
+index e4c8c17..2f14c6a 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -488,6 +488,7 @@ with_platform_wayland = _platforms.contains('wayland')
@@ -66,10 +66,10 @@ index 93a60e3..d989ffe 100644
    description : 'window systems to support. If this is set to `auto`, all ' +
                  'platforms applicable will be enabled.'
 diff --git a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
-index edee4ff..8935a60 100644
+index cd45fb7..0803819 100644
 --- a/src/egl/drivers/dri2/egl_dri2.c
 +++ b/src/egl/drivers/dri2/egl_dri2.c
-@@ -897,6 +897,9 @@ dri2_initialize(_EGLDisplay *disp)
+@@ -899,6 +899,9 @@ dri2_initialize(_EGLDisplay *disp)
     case _EGL_PLATFORM_SURFACELESS:
        ret = dri2_initialize_surfaceless(disp);
        break;

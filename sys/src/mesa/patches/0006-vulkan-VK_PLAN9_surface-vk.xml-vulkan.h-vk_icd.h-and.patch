@@ -85,7 +85,7 @@ index 43b5dd3..120038c 100644
    vn_c_args += '-DVN_USE_WSI_PLATFORM'
  endif
 diff --git a/src/virtio/vulkan/vn_instance.c b/src/virtio/vulkan/vn_instance.c
-index b05edbf..ee8e112 100644
+index 948c59b..ffdb8b4 100644
 --- a/src/virtio/vulkan/vn_instance.c
 +++ b/src/virtio/vulkan/vn_instance.c
 @@ -59,6 +59,9 @@ static const struct vk_instance_extension_table
@@ -200,7 +200,7 @@ index 80925d1..087eb8f 100644
    files_vulkan_wsi += files('wsi_common_display.c')
  endif
 diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
-index 411ee3e..08ce6ab 100644
+index 2133300..4718d16 100644
 --- a/src/vulkan/wsi/wsi_common.c
 +++ b/src/vulkan/wsi/wsi_common.c
 @@ -269,6 +269,12 @@ wsi_device_init(struct wsi_device *wsi,

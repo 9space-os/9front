@@ -1,17 +1,17 @@
 {
 	"name": "expat",
-	"version": "2.10.0",
-	"url": "https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.gz",
-	"sha256": "5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c",
-	"key": "CB8DE70A90CFBF6C3BF5CC5696262ACFFBD3AEC6 Sebastian Pipping <sping@gentoo.org> (the .asc checked 2026-11-09)",
-	"tar": "$DISTFILES/expat-2.10.0.tar.gz",
-	"top": "expat-2.10.0",
+	"version": "2.11.0",
+	"url": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz",
+	"sha256": "b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f",
+	"key": "CB8DE70A90CFBF6C3BF5CC5696262ACFFBD3AEC6 Sebastian Pipping <sping@gentoo.org> (the .asc checked 2026-12-01)",
+	"tar": "$DISTFILES/expat-2.11.0.tar.gz",
+	"top": "expat-2.11.0",
 	"keep": ["COPYING", "README.md", "AUTHORS"],
 	"libraries": [{
 		"name": "expat",
 		"library": "libexpat.a",
 		"objtag": "x",
-		"cflags": ["-O2", "-DXML_ENABLE_VISIBILITY=0", "-Ivendor/lib"],
+		"cflags": ["-O2", "-fno-strict-aliasing", "-DXML_ENABLE_VISIBILITY=0", "-Ivendor/lib"],
 		"sources": ["lib/xmlparse.c", "lib/xmlrole.c", "lib/xmltok.c", "lib/xcs.c", "lib/random_getentropy.c"]
 	}],
 	"headers": [

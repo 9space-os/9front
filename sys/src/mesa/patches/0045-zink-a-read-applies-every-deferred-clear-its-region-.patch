@@ -1,4 +1,4 @@
-From 9e2c9e856154ae9180e5f61760783fe0298efd22 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: port <port@localhost>
 Date: Thu, 19 Nov 2026 23:10:55 +0100
 Subject: [PATCH] zink: a read applies every deferred clear its region meets,
@@ -41,6 +41,3 @@ index aa29cab..714c3da 100644
              /* this is a clear that isn't fully covered by our pending write */
              if (!discard_only)
                 fb_clears_apply_internal(ctx, pres, i);
--- 
-2.56.0
-

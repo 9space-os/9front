@@ -36,6 +36,11 @@
 
 int printk(const char *fmt, ...);
 
+/* 9front: amdgpu_acpi.c (Linux 7.3.7); as FreeBSD's LinuxKPI printk.h */
+#define	FW_BUG		"[Firmware Bug]: "
+#define	FW_WARN		"[Firmware Warn]: "
+#define	FW_INFO		"[Firmware Info]: "
+
 #define pr_warn(fmt, arg...)	printk(KERN_WARNING pr_fmt(fmt), ## arg)
 #define pr_warn_ratelimited(fmt, arg...)	printk(KERN_WARNING pr_fmt(fmt), ## arg)
 #define pr_warn_once(fmt, arg...)	printk_once(KERN_WARNING pr_fmt(fmt), ## arg)

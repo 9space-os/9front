@@ -9,7 +9,7 @@ Subject: [PATCH] meson: zink on 9front: DRI for gallium on a pseudo-drm
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/meson.build b/meson.build
-index b8d43e6..1d096d0 100644
+index 88a551a..e4c8c17 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -361,7 +361,8 @@ with_vdrm = [

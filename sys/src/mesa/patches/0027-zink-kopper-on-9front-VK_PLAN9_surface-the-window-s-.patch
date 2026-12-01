@@ -12,10 +12,10 @@ Subject: [PATCH] zink: kopper on 9front: VK_PLAN9_surface (the window's
  3 files changed, 29 insertions(+), 2 deletions(-)
 
 diff --git a/src/gallium/drivers/zink/zink_instance.py b/src/gallium/drivers/zink/zink_instance.py
-index 234d0ec..e661c5a 100755
+index e9c8f33..5c0842e 100755
 --- a/src/gallium/drivers/zink/zink_instance.py
 +++ b/src/gallium/drivers/zink/zink_instance.py
-@@ -48,6 +48,7 @@ EXTENSIONS = [
+@@ -49,6 +49,7 @@ EXTENSIONS = [
      Extension("VK_KHR_wayland_surface"),
      Extension("VK_KHR_xcb_surface"),
      Extension("VK_KHR_win32_surface"),
@@ -24,7 +24,7 @@ index 234d0ec..e661c5a 100755
  ]
  
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 60eb9ef..cadabf6 100644
+index 386fb57..2d33e22 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -79,6 +79,11 @@ init_dt_type(struct kopper_displaytarget *cdt)
@@ -53,7 +53,7 @@ index 60eb9ef..cadabf6 100644
  #endif
     default:
        UNREACHABLE("unsupported!");
-@@ -242,6 +254,11 @@ find_dt_entry(struct zink_screen *screen, const struct kopper_displaytarget *cdt
+@@ -247,6 +259,11 @@ find_dt_entry(struct zink_screen *screen, const struct kopper_displaytarget *cdt
        he = _mesa_hash_table_search(&screen->dts, win32->hwnd);
        break;
     }
@@ -65,7 +65,7 @@ index 60eb9ef..cadabf6 100644
  #endif
     default:
        UNREACHABLE("unsupported!");
-@@ -321,6 +338,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -328,6 +345,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
     switch (cdt->type) {
     case KOPPER_X11:
     case KOPPER_WIN32:
@@ -73,7 +73,7 @@ index 60eb9ef..cadabf6 100644
        /* With Xcb, minImageExtent, maxImageExtent, and currentExtent must always equal the window size.
         * ...
         * Due to above restrictions, it is only possible to create a new swapchain on this
-@@ -456,6 +474,7 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+@@ -464,6 +482,7 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
              break;
           case KOPPER_WAYLAND:
           case KOPPER_WIN32:
@@ -81,7 +81,7 @@ index 60eb9ef..cadabf6 100644
              _mesa_hash_table_init(&screen->dts, screen, _mesa_hash_pointer, _mesa_key_pointer_equal);
              break;
           default:
-@@ -527,6 +546,11 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+@@ -535,6 +554,11 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
        _mesa_hash_table_insert(&screen->dts, win32->hwnd, cdt);
        break;
     }
@@ -93,7 +93,7 @@ index 60eb9ef..cadabf6 100644
  #endif
     default:
        UNREACHABLE("unsupported!");
-@@ -1131,7 +1155,8 @@ zink_kopper_update(struct pipe_screen *pscreen, struct pipe_resource *pres, int
+@@ -1145,7 +1169,8 @@ zink_kopper_update(struct pipe_screen *pscreen, struct pipe_resource *pres, int
     if (!res->obj->dt)
        return false;
     struct kopper_displaytarget *cdt = res->obj->dt;
@@ -104,10 +104,10 @@ index 60eb9ef..cadabf6 100644
        *h = res->base.b.height0;
        return true;
 diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
-index d1971ec..9e0c8a1 100644
+index 2d3e75f..e78644c 100644
 --- a/src/gallium/drivers/zink/zink_kopper.h
 +++ b/src/gallium/drivers/zink/zink_kopper.h
-@@ -74,7 +74,8 @@ struct kopper_swapchain {
+@@ -76,7 +76,8 @@ struct kopper_swapchain {
  enum kopper_type {
     KOPPER_X11,
     KOPPER_WAYLAND,

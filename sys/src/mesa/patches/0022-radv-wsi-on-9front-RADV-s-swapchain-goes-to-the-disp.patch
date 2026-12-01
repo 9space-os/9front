@@ -7,8 +7,8 @@ Subject: [PATCH] radv, wsi: on 9front RADV's swapchain goes to the display
  GPU's display reads VRAM only, and amdgpu exports no VM-local object)
 
 ---
- src/amd/vulkan/radv_wsi.c         | 28 +++++++++++++++++++
- src/vulkan/wsi/wsi_common.h       |  5 ++++
+ src/amd/vulkan/radv_wsi.c   | 28 ++++++++++++++++++++++++++++
+ src/vulkan/wsi/wsi_common.h |  5 +++++
  2 files changed, 33 insertions(+)
 
 diff --git a/src/amd/vulkan/radv_wsi.c b/src/amd/vulkan/radv_wsi.c

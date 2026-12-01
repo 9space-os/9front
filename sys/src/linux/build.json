@@ -344,6 +344,7 @@
 			"vendor/drivers/gpu/drm/drm_suballoc.c",
 			"vendor/drivers/gpu/drm/drm_syncobj.c",
 			"replace/drivers/gpu/drm/drm_sysfs.c",
+			"vendor/drivers/gpu/drm/drm_timeout.c",
 			"replace/drivers/gpu/drm/drm_trace_points.c",
 			"vendor/drivers/gpu/drm/drm_vblank.c",
 			"vendor/drivers/gpu/drm/drm_vblank_work.c",
@@ -2339,6 +2340,7 @@
 		"Install": "/$ARCH/lib.gcc/",
 		"Library": "libamdgpu.a",
 		"SourceFiles": [
+			"vendor/drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/dcn10_clk_mgr.c",
 			"vendor/drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv1_clk_mgr.c",
 			"vendor/drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv1_clk_mgr_vbios_smu.c",
 			"vendor/drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv2_clk_mgr.c"

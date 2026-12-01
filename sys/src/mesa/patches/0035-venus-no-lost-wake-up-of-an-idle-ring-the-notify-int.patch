@@ -11,7 +11,7 @@ Subject: [PATCH] venus: no lost wake-up of an idle ring: the notify interval
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/src/virtio/vulkan/vn_ring.c b/src/virtio/vulkan/vn_ring.c
-index 2d75f05..bf0edbd 100644
+index 0903011..7a783b0 100644
 --- a/src/virtio/vulkan/vn_ring.c
 +++ b/src/virtio/vulkan/vn_ring.c
 @@ -461,6 +461,12 @@ vn_ring_submit_internal(struct vn_ring *ring,
