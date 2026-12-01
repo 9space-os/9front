@@ -10,6 +10,7 @@ extern int cas(int*, int, int);	/* GCC port: 32 bits; cmpswap is 64 bits with gc
 extern void coherence(void);
 extern void idlehands(void);
 extern uvlong vcycles(void);
+extern uvlong cpucycles(void);	/* l.S: the cycle csr */
 #define cycles(ip) *(ip) = vcycles()
 extern void touser(uintptr sp);
 extern void forkret(void);

@@ -385,6 +385,37 @@ tempinit(void)
 }
 
 /*
+ * the cpu's clock, measured: its cycle counter over 10 ms of the time
+ * csr (u-boot sets the clock; nothing here changes it), as #P/cputype
+ * ("name MHz", as pc's)
+ */
+static int cpumhz;
+
+static long
+cputyperead(Chan*, void *a, long n, vlong off)
+{
+	char buf[64];
+
+	snprint(buf, sizeof buf, "U74 %d\n", cpumhz);
+	return readstr(off, a, n, buf);
+}
+
+static void
+cpuclock(void)
+{
+	uvlong hz, t0, c0;
+
+	fastticks(&hz);
+	t0 = vcycles();
+	c0 = cpucycles();
+	while(vcycles() - t0 < hz/100)
+		;
+	cpumhz = (cpucycles() - c0 + 5000) / 10000;
+	print("cpu clock %d MHz\n", cpumhz);
+	addarchfile("cputype", 0444, cputyperead, nil);
+}
+
+/*
  * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
  * 1.2 of the board's flash) returns nothing and resets nothing. After
  * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,
@@ -479,5 +510,6 @@ socinit(void)
 	}
 	trnginit();
 	tempinit();
+	cpuclock();
 	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }
