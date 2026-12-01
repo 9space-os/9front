@@ -6,8 +6,16 @@
  * registers as in Geoff Collyer's sddwc.c (9k), which did not get
  * past CMD8: the first command must send the 80 initialisation
  * clocks (Sendinit). Programmed i/o: the interrupt moves the data
- * through the fifo (the internal dma's descriptors hold 32-bit
- * addresses, the ram goes beyond 4GB).
+ * through the fifo; or, with *dwmmcdma= (r: reads, rw: reads and
+ * writes), the internal dma (idmac) after OpenBSD's dwmmc.c
+ * (ISC, Mark Kettenis): a ring of descriptors, 4KB each, 64-bit
+ * descriptors where the host has them (Hcon bit 27; not the
+ * JH7110's: its hcon 0xc43cc1), else below 4GB: a buffer above it, or
+ * not 8-byte aligned, is copied through a bounce buffer below 4GB.
+ * Only whole 512-byte blocks go by dma (the small reads, scr and
+ * switch, stay in the fifo). With dma the card runs at high speed's
+ * 50MHz (programmed i/o: 25MHz, see dwmmcbus). The dma is coherent
+ * (dmaflush).
  * No card detect (the board's is a gpio): a card is assumed.
  */
 #include "u.h"
@@ -45,6 +53,12 @@ enum {					/* registers, by u32int index */
 	Uhsreg	= 0x74/4,
 	Rstn	= 0x78/4,
 	Bmod	= 0x80/4,
+	Pldmnd	= 0x84/4,
+	Dbaddr	= 0x88/4,	/* 64-bit idmac: low, high (0x8C) */
+	Idsts32	= 0x8C/4,
+	Idsts64	= 0x90/4,
+	Idinten64 = 0x94/4,
+	Idinten32 = 0x90/4,
 };
 
 enum {
@@ -99,6 +113,33 @@ enum {
 
 	/* Hcon */
 	Hdatashift	= 7,		/* fifo width: 0 16, 1 32, 2 64 bits */
+	Hdma64		= 1<<27,	/* 64-bit idmac descriptors */
+
+	/* Bmod */
+	Bmodswr		= 1<<0,
+	Bmodfb		= 1<<1,
+	Bmodde		= 1<<7,
+
+	/* Idsts */
+	Idti		= 1<<0,		/* transmit done */
+	Idri		= 1<<1,		/* receive done */
+	Idfbe		= 1<<2,		/* fatal bus error */
+	Iddu		= 1<<4,		/* descriptor unavailable */
+	Idces		= 1<<5,		/* card error summary */
+	Idais		= 1<<9,
+	Iderr		= Idfbe|Iddu|Idces|Idais,
+
+	/* descriptor word 0 */
+	Desown		= 1u<<31,
+	Deser		= 1<<5,		/* end of ring */
+	Desch		= 1<<4,		/* chained */
+	Desfs		= 1<<3,
+	Desld		= 1<<2,
+	Desdic		= 1<<1,
+
+	Dessegsz	= 4096,
+	Ndesc		= SDmaxio/Dessegsz,	/* devsd's largest request in one chain */
+	Ringsz		= Ndesc*32,	/* room for 64-bit descriptors */
 };
 
 typedef struct Ctlr Ctlr;
@@ -115,6 +156,16 @@ struct Ctlr {
 	Rendez	r;
 	u32int	sts;			/* interrupts seen since the command */
 	u32int	waitmsk;
+
+	/* idmac */
+	int	dmarw;			/* *dwmmcdma: 1 reads, 3 reads and writes */
+	int	dma64;
+	u32int	*desc;			/* Ndesc descriptors, 8 or 4 words each (Ringsz) */
+	int	dma;			/* this command's data by dma */
+	uchar	*dmabuf;
+	u32int	*dmalast;		/* its last descriptor */
+	uchar	*bounce;		/* SDmaxio below 4GB, for !dma64 */
+	uchar	*bounced;		/* the caller's buffer while bounce holds its data */
 
 	/* the data of the command */
 	int	write;
@@ -247,6 +298,10 @@ intrwait(Ctlr *c, u32int mask, u32int errs, int tmo)
 static int
 waitbits(Ctlr *c, int reg, u32int bits, int ms)
 {
+	int i;
+
+	for(i = 0; i < 200 && (rd(c, reg) & bits) != 0; i++)
+		microdelay(1);	/* resets and clock updates: microseconds, not a tick */
 	while(rd(c, reg) & bits){
 		if(ms-- <= 0)
 			return -1;
@@ -312,6 +367,140 @@ setwatermark(Ctlr *c, int bsize)
 	wr(c, Fifoth, 2<<28 | (rx-1)<<16 | half);
 }
 
+/* the idmac's reset; programmed i/o until the next dma setup */
+static void
+dmaoff(Ctlr *c)
+{
+	wr(c, Bmod, rd(c, Bmod) | Bmodswr);
+	waitbits(c, Bmod, Bmodswr, 100);
+	wr(c, Ctrl, rd(c, Ctrl) & ~(Dmaenable|Idmacenable));
+	ctlrreset(c, Dmareset|Fiforeset);
+	wr(c, Bmod, 0);
+	wr(c, c->dma64? Idsts64: Idsts32, ~0);
+	c->dma = 0;
+}
+
+/*
+ * the descriptors for len bytes at buf, chained in the ring, the
+ * idmac on; 0 if the transfer must go by programmed i/o
+ */
+static int
+dmasetup(Ctlr *c, int write, uchar *buf, int bsize, int len)
+{
+	uvlong pa, ring;
+	u32int *d, flags;
+	int i, n, k;
+
+	if(c->dmarw == 0 || (write && (c->dmarw & 2) == 0))
+		return 0;
+	/*
+	 * devsd's requests (sdbio, the raw sdrio) come in kernel buffers of
+	 * at most SDmaxio, one chain; anything else (a user address, a
+	 * larger transfer) goes by programmed i/o, as do the small reads
+	 * (scr, switch) that stay in the fifo
+	 */
+	if((uintptr)buf < KZERO || len > Ndesc*Dessegsz || bsize != 512)
+		return 0;
+	c->bounced = nil;
+	if(((uintptr)buf & 7) != 0 || !c->dma64 && PADDR(buf) + len > 1ULL<<32){
+		if(c->bounce == nil)
+			return 0;
+		if(write)
+			memmove(c->bounce, buf, len);
+		c->bounced = buf;
+		buf = c->bounce;
+	}
+	pa = PADDR(buf);
+	ring = PADDR(c->desc);
+	n = (len + Dessegsz-1) / Dessegsz;
+	k = c->dma64? 8: 4;
+	memset(c->desc, 0, Ringsz);
+	flags = Desown | Desfs | Desch | Desdic;
+	for(i = 0; i < n; i++){
+		d = c->desc + i*k;
+		if(i == n-1){
+			flags |= Desld;
+			flags &= ~Desdic;
+		}
+		if(c->dma64){
+			d[2] = len - i*Dessegsz < Dessegsz? len - i*Dessegsz: Dessegsz;
+			d[4] = pa + i*Dessegsz;
+			d[5] = (pa + i*Dessegsz) >> 32;
+			d[6] = ring + (i+1)*k*4;
+			d[7] = (ring + (i+1)*k*4) >> 32;
+		}else{
+			d[1] = len - i*Dessegsz < Dessegsz? len - i*Dessegsz: Dessegsz;
+			d[2] = pa + i*Dessegsz;
+			d[3] = ring + (i+1)*k*4;
+		}
+		d[0] = flags;
+		flags &= ~Desfs;
+	}
+	c->desc[(Ndesc-1)*k] |= Deser;
+	dmaflush(1, c->desc, Ringsz);
+	dmaflush(1, buf, len);
+
+	wr(c, Bmod, rd(c, Bmod) | Bmodswr);
+	waitbits(c, Bmod, Bmodswr, 100);
+	if(c->dma64){
+		wr(c, Idsts64, ~0);
+		wr(c, Idinten64, 0);	/* polled after Dto */
+		wr(c, Dbaddr, ring);
+		wr(c, Dbaddr+1, ring>>32);
+	}else{
+		wr(c, Idsts32, ~0);
+		wr(c, Idinten32, 0);
+		wr(c, Dbaddr, ring);
+	}
+	wr(c, Ctrl, rd(c, Ctrl) | Dmaenable | Idmacenable);
+	wr(c, Bmod, Bmodfb | Bmodde);
+	wr(c, Pldmnd, 1);
+	c->dma = 1;
+	c->dmabuf = buf;
+	c->dmalast = c->desc + (n-1)*k;
+	return 1;
+}
+
+/*
+ * wait up to 100 ms for the idmac's end of a transfer: its last
+ * descriptor given back (Desown clear; this host's idsts stays 0 with
+ * its interrupts off, so it is not the sign); -1 on an error
+ */
+static int
+dmawait(Ctlr *c, int write)
+{
+	u32int sts;
+	int i, r;
+
+	r = c->dma64? Idsts64: Idsts32;
+	for(i = 0; i < 2000+100; i++){
+		sts = rd(c, r);
+		if(sts & Iderr)
+			break;
+		coherence();
+		if((((volatile u32int*)c->dmalast)[0] & Desown) == 0){
+			wr(c, r, sts);
+			return 0;
+		}
+		if(i < 2000)
+			microdelay(1);	/* the fifo's last words: microseconds after Dto */
+		else if(up != nil)
+			tsleep(&up->sleep, return0, nil, 1);
+		else
+			delay(1);
+	}
+	print("dwmmc: dma %s: idsts %ux ctrl %ux bmod %ux dbaddr %ux dscaddr %ux bufaddr %ux des %ux %ux %ux %ux status %ux intmask %ux tcbcnt %ux fifoth %ux; programmed i/o from now\n",
+		write? "write": "read", rd(c, r), rd(c, Ctrl), rd(c, Bmod), rd(c, Dbaddr),
+		rd(c, c->dma64? 0x98/4: 0x94/4), rd(c, c->dma64? 0xA0/4: 0x98/4),
+		c->desc[0], c->desc[1], c->desc[2], c->desc[3], rd(c, Status), rd(c, Intmask), rd(c, 0x5C/4), rd(c, Fifoth));
+	c->dmarw = 0;	/* the next transfers by programmed i/o, */
+	if(c->maxhz > 25000000){	/* which loses data at 50MHz (dwmmcbus) */
+		c->maxhz = 25000000;
+		setclock(c, c->maxhz);
+	}
+	return -1;
+}
+
 static int
 dwmmcinit(SDio *io)
 {
@@ -342,9 +531,27 @@ dwmmcinit(SDio *io)
 	c->fifodepth = ((rd(c, Fifoth) >> 16) & 0xFFF) + 1;
 	if(c->fifodepth < 8)
 		c->fifodepth = 32;	/* the device tree's */
+	if((p = getconf("*dwmmcdma")) != nil && (c->desc = mallocalign(Ringsz, BY2PG, 0, 0)) != nil){
+		c->dmarw = strcmp(p, "rw") == 0? 3: 1;
+		c->dma64 = (rd(c, Hcon) & Hdma64) != 0;
+		if(!c->dma64){
+			c->bounce = xspanalloc(SDmaxio, BY2PG, 0);
+			if(c->bounce == nil || PADDR(c->bounce) + SDmaxio > 1ULL<<32
+			|| PADDR(c->desc) + Ringsz > 1ULL<<32){
+				print("dwmmc: no dma memory below 4GB\n");
+				c->dmarw = 0;
+			}
+		}
+		if(c->dmarw){
+			c->maxhz = 50000000;	/* high speed: the dma keeps up */
+			if((p = getconf("*dwmmcmaxhz")) != nil)
+				c->maxhz = strtoul(p, nil, 0);
+		}
+	}
 	io->aux = c;
-	print("%s%d: %#p version %#lux fifo %dx%d irq %d clock %lud\n",
-		io->name, n, soc.dwmmc[n], ver, c->fifodepth, c->fifow, c->irq, c->clk);
+	print("%s%d: %#p version %#lux hcon %#lux fifo %dx%d irq %d clock %lud%s\n",
+		io->name, n, soc.dwmmc[n], ver, (ulong)rd(c, Hcon), c->fifodepth, c->fifow, c->irq, c->clk,
+		c->dmarw == 0? "": c->dmarw == 3? (c->dma64? " dma64 rw": " dma32 rw"): (c->dma64? " dma64 r": " dma32 r"));
 	n++;
 	return n < nelem(soc.dwmmc) && soc.dwmmc[n] != 0;
 }
@@ -423,6 +630,8 @@ dwmmccmd(SDio *io, SDiocmd *iocmd, u32int arg, u32int *resp)
 		if(sts & Hle)
 			print("%s: cmd %d: hardware locked\n", io->name, iocmd->index);
 		if(cmd & Dataexp){
+			if(c->dma)
+				dmaoff(c);
 			ctlrreset(c, Fiforeset);
 			c->buf = nil;
 		}
@@ -454,10 +663,14 @@ dwmmciosetup(SDio *io, int write, void *buf, int bsize, int bcount)
 
 	if(bsize == 0 || (bsize & 3) != 0)
 		error(Egreg);
+	if(c->dma)
+		dmaoff(c);
 	ctlrreset(c, Fiforeset);
 	setwatermark(c, bsize);
 	wr(c, Blksiz, bsize);
 	wr(c, Bytcnt, bsize*bcount);
+	if(dmasetup(c, write, buf, bsize, bsize*bcount))
+		buf = nil;	/* the interrupt leaves the fifo alone */
 	ilock(c);
 	c->write = write;
 	c->buf = buf;
@@ -475,6 +688,23 @@ dwmmcio(SDio *io, int write, uchar*, int len)
 
 	if(len != c->bsize*c->bcount)
 		error(Egreg);
+	if(c->dma){
+		sts = intrwait(c, Dto, Dataerr, 3000 + len/1024);
+		if((sts & Dto) == 0 || (sts & Dataerr) != 0 || dmawait(c, write) < 0){
+			print("%s: dma %s: sts %ux\n", io->name, write? "write": "read", sts);
+			dmaoff(c);
+			error(Eio);
+		}
+		if(!write){
+			dmaflush(0, c->dmabuf, len);
+			if(c->bounced != nil)
+				memmove(c->bounced, c->bounce, len);
+		}
+		dmaoff(c);
+		if(write && waitbits(c, Status, Busy, 3000) < 0)
+			error(Eio);
+		return;
+	}
 	if(write){
 		ilock(c);
 		fifowrite(c);	/* the first words, Txdr the rest */
@@ -518,8 +748,9 @@ dwmmcbus(SDio *io, int width, int speed)
 	 * while the interrupt drains it, the host stops the card clock
 	 * inside a block, and at high speed's 50MHz (the JH7110's 49.5MHz:
 	 * pll2 1188MHz /3 /8) the reads after a stop come with data crc
-	 * errors (Rintsts bit 7; gefs after a ream). The internal dma would
-	 * lift it; *dwmmcmaxhz= overrides.
+	 * errors (Rintsts bit 7; gefs after a ream). With *dwmmcdma= the
+	 * internal dma moves the blocks and the limit is 50MHz; *dwmmcmaxhz=
+	 * overrides.
 	 */
 	if(speed > c->maxhz)
 		speed = c->maxhz;
