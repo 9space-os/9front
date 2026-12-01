@@ -221,6 +221,115 @@ socpcieon(int n)
 }
 
 /*
+ * the JH7110's true random number generator (the device tree's rng,
+ * at 0x1600c000): its output for port/random.c's hwrandbuf, as pc's
+ * rdrand (random.c mixes it into the seed and encrypts what is read).
+ * After NetBSD's jh7110_trng.c (BSD-2-Clause, The NetBSD Foundation;
+ * its registers from StarFive's JH7110 TRM): clocks sec_ahb and
+ * sec_misc_ahb of the stg crg (15, 16), its reset 3 there; 256-bit
+ * mode, a reseed from the ring oscillators, then 32 bytes per
+ * randomize. Polled: the interrupt (30) is not used, each step is
+ * microseconds.
+ */
+enum {
+	Trng		= 0x1600C000,
+	Trngctl		= 0x00/4,
+	 Trngrandomize	= 1,
+	 Trngreseed	= 2,
+	Trngstat	= 0x04/4,
+	 Trngseeded	= 1<<9,
+	Trngmode	= 0x08/4,
+	 Trngr256	= 1<<3,
+	Trngien		= 0x10/4,
+	Trngistat	= 0x14/4,
+	 Trngseeddone	= 1<<1,
+	 Trngrandrdy	= 1<<0,
+	Trngdata	= 0x20/4,	/* 8 words */
+};
+
+static volatile u32int *trng;	/* volatile: device registers */
+static Lock trnglk;
+
+/* wait up to 10 ms for interrupt status bit; clear it */
+static int
+trngwait(u32int bit)
+{
+	int i;
+
+	for(i = 0; i < 10000 && (trng[Trngistat] & bit) == 0; i++)
+		microdelay(1);
+	if((trng[Trngistat] & bit) == 0)
+		return -1;
+	trng[Trngistat] = bit;
+	coherence();
+	return 0;
+}
+
+static int
+trngreseed(void)
+{
+	trng[Trngctl] = Trngreseed;
+	coherence();
+	return trngwait(Trngseeddone);
+}
+
+static void
+trngbuf(void *p, ulong n)
+{
+	u32int w[8];
+	uchar *b;
+	int i, m;
+
+	b = p;
+	lock(&trnglk);
+	while(n > 0){
+		if((trng[Trngstat] & Trngseeded) == 0 && trngreseed() < 0)
+			break;
+		trng[Trngctl] = Trngrandomize;
+		coherence();
+		if(trngwait(Trngrandrdy) < 0)
+			break;
+		for(i = 0; i < 8; i++)
+			w[i] = trng[Trngdata+i];
+		m = n < sizeof w ? n : sizeof w;
+		memmove(b, w, m);
+		b += m;
+		n -= m;
+	}
+	unlock(&trnglk);
+	memset(w, 0, sizeof w);
+}
+
+static void
+trnginit(void)
+{
+	u32int w[2];
+
+	clkon(Syscrg, 96);	/* noc_bus_stg_axi: the stg domain's bus */
+	clkon(Stgcrg, 15);	/* sec_ahb */
+	clkon(Stgcrg, 16);	/* sec_misc_ahb */
+	if(rstoff(Stgcrg, Stgrst, Stgrststat, 3) < 0)
+		return;
+	trng = vmap(Trng, 0x1000);
+	trng[Trngien] = 0;
+	trng[Trngistat] = ~0;
+	trng[Trngmode] = Trngr256;
+	coherence();
+	if(trngreseed() < 0){
+		print("jh7110: trng: no seed from its ring oscillators\n");
+		return;
+	}
+	trngbuf(w, sizeof w);
+	if(w[0] == 0 && w[1] == 0 || w[0] == ~0 && w[1] == ~0){
+		print("jh7110: trng: its output looks stuck\n");
+		return;
+	}
+	memset(w, 0, sizeof w);
+	hwrandbuf = trngbuf;
+	print("jh7110: trng seeded\n");
+}
+
+/*
  * the board's reset: the JH7110's watchdog, as sbi's system reset (OpenSBI
  * 1.2 of the board's flash) returns nothing and resets nothing. After
  * NetBSD's jh7110_wdt.c: its clocks wdt_apb and wdt_core (122, 123) on,
@@ -313,5 +422,6 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
+	trnginit();
 	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }
