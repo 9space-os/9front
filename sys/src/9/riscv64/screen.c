@@ -48,12 +48,14 @@ enum
 {
 	CMaccelerated,
 	CMlinear,
+	CMres,
 };
 
 static Cmdtab mousectlmsg[] =
 {
 	CMaccelerated,		"accelerated",		0,
 	CMlinear,		"linear",		1,
+	CMres,			"res",			2,
 };
 
 void
@@ -68,6 +70,8 @@ mousectl(Cmdbuf *cb)
 		break;
 	case CMlinear:
 		mouseaccelerate(0);
+		break;
+	case CMres:	/* a PS/2 mouse's resolution (the profile's 'res 3'): no PS/2 here */
 		break;
 	}
 }
@@ -149,6 +153,36 @@ screeninit(int width, int height, int depth, volatile void *fb)
 	screenputs = myscreenputs;
 	swcursorinit();
 
+	return 0;
+}
+
+/*
+ * the screen at another size on fb (vout.c, its mode changed for
+ * another monitor), drawlock held, as pc's vgactl size does it:
+ * devdraw's screen image dropped, gscreen made anew, the console's
+ * frame drawn again, devdraw's image back (resetscreenimage's
+ * mouseresize tells rio); -1, the screen as it was, without memory
+ */
+int
+screenresize(int width, int height, volatile void *fb)
+{
+	Memimage *i;
+
+	i = allocmemimage(Rect(0, 0, width, height), gscreen->chan);
+	if(i == nil)
+		return -1;
+	cursoroff();
+	deletescreenimage();
+	lock(&screenlock);
+	freememimage(gscreen);
+	gscreen = i;
+	fbraw = fb;
+	screenwin();
+	unlock(&screenlock);
+	swcursorinit();
+	swcursorload(&cursor);
+	resetscreenimage();
+	cursoron();
 	return 0;
 }
 

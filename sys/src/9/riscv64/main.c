@@ -25,6 +25,8 @@ isaconfig(char *, int, ISAConf *)
 /*
  *  starting place for first process
  */
+void	(*kprocinit)(void);
+
 void
 init0(void)
 {
@@ -44,6 +46,8 @@ init0(void)
 		poperror();
 	}
 	kproc("alarm", alarmkproc, 0);
+	if(kprocinit != nil)
+		kprocinit();	/* the board's kprocs (vout.c's hot-plug): kproc needs eve, set by now */
 
 	sp = (char**)(USTKTOP-sizeof(Tos) - 8 - sizeof(sp[0])*4);
 	sp[3] = sp[2] = sp[1] = nil;
