@@ -39,6 +39,21 @@ sndusers(){
 		done
 	done | sort -u
 }
+# processes with the GPU's DRM nodes open (a venus QEMU, a compositor,
+# a client): amdgpu's unbind returns before its last reference goes; the
+# rest of its teardown ("ttm finalized") then ran after vfio-pci's bind
+# and the guest's open oopsed in vfio_pci_core_runtime_resume (NULL
+# drvdata; Linux 7.3.5, 2026-12-01, a venus guest still running)
+drmusers(){
+	for c in "$sys/$1"/drm/card* "$sys/$1"/drm/renderD*; do
+		[ -e "$c" ] || continue
+		n=/dev/dri/${c##*/}
+		for f in /proc/[0-9]*/fd/*; do
+			[ "$(readlink "$f" 2>/dev/null)" = "$n" ] || continue
+			p=${f%/fd/*}; echo "${p#/proc/} $(cat "$p/comm" 2>/dev/null)"
+		done
+	done | sort -u
+}
 
 status(){
 	for d in $DEVS; do
@@ -66,6 +81,8 @@ bind)
 		if [ "$(driver "$d")" != vfio-pci ]; then
 			u=$(sndusers "$d")
 			[ -z "$u" ] || die "$d: its sound card is open in: $u (close them, e.g. systemctl --user restart wireplumber, or stop pipewire)"
+			u=$(drmusers "$d")
+			[ -z "$u" ] || die "$d: its DRM nodes are open in: $(echo $u) (stop them first: guests on venus, the desktop)"
 		fi
 	done
 	# off the host's drivers first, the audio before the GPU: the HDMI audio
