@@ -5,6 +5,7 @@
 		"Cflags": [
 			"-Iplan9",
 			"-O2",
+			"-fno-strict-aliasing",
 			"-DXML_ENABLE_VISIBILITY=0",
 			"-Ivendor/lib"
 		],

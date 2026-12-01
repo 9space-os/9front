@@ -9,10 +9,10 @@ Subject: [PATCH] egl/wayland: on 9front zink with kopper on the Vulkan devices
  1 file changed, 19 insertions(+)
 
 diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
-index cdc790b..91a7033 100644
+index 00b0f4f..a865aa4 100644
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
-@@ -2708,6 +2708,22 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
+@@ -2712,6 +2712,22 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
     if (roundtrip(dri2_dpy) < 0)
        goto cleanup;
  
@@ -35,7 +35,7 @@ index cdc790b..91a7033 100644
     if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
        goto cleanup;
  
-@@ -2740,6 +2756,7 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
+@@ -2744,6 +2760,7 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
        _eglError(EGL_BAD_ALLOC, "DRI2: failed to get driver name");
        goto cleanup;
     }
@@ -43,7 +43,7 @@ index cdc790b..91a7033 100644
  
     dri2_detect_swrast_kopper(disp);
  
-@@ -2749,10 +2766,12 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
+@@ -2753,10 +2770,12 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
     if (!dri2_create_screen(disp))
        goto cleanup;
  

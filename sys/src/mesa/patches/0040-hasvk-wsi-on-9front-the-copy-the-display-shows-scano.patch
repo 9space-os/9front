@@ -1,4 +1,4 @@
-From 4df5d791730aa18955608763d9ee32c3633af63c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sun, 8 Nov 2026 12:00:26 +0100
 Subject: [PATCH] hasvk, wsi: on 9front the copy the display shows (scanout) an
@@ -42,6 +42,3 @@ index a4ff249..7548387 100644
  
  #define WSI_CB(cb) PFN_vk##cb cb
     WSI_CB(AllocateMemory);
--- 
-2.56.0
-

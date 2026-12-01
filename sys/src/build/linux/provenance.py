@@ -13,7 +13,7 @@ under MIT/BSD (alone or as the other choice of a dual licence), vendor/,
 and the templates openbsd/ and freebsd/.  Lines of an interface (a call,
 a field) found in a permissive file do not count; text that only the GPL
 files have does.  The Linux trees compared: every --linux TREE, by default
-the distribution's LINUX (vendor/'s version, linux-7.3.1) and LINUX_OLD (the
+the distribution's LINUX (vendor/'s version, linux-7.3.7) and LINUX_OLD (the
 first LinuxKPI's, linux-6.6), both required; all of each, not only the file
 of the same name.
 

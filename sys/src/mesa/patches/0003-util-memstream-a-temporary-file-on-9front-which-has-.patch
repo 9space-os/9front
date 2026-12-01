@@ -5,15 +5,15 @@ Subject: [PATCH] util/memstream: a temporary file on 9front, which has no
  open_memstream
 
 ---
- src/util/memstream.c | 19 ++++++++++++++-----
+ src/util/memstream.c | 17 ++++++++++++-----
  src/util/memstream.h |  7 ++++++-
- 2 files changed, 20 insertions(+), 6 deletions(-)
+ 2 files changed, 18 insertions(+), 6 deletions(-)
 
 diff --git a/src/util/memstream.c b/src/util/memstream.c
-index bd909b7..5330632 100644
+index 74048f4..709a1ac 100644
 --- a/src/util/memstream.c
 +++ b/src/util/memstream.c
-@@ -63,6 +63,13 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
+@@ -69,6 +69,13 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
     }
  
     return success;
@@ -27,7 +27,7 @@ index bd909b7..5330632 100644
  #else
     FILE *const f = open_memstream(bufp, sizep);
     mem->f = f;
-@@ -70,7 +77,7 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
+@@ -76,7 +83,7 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
  #endif
  }
  
@@ -36,7 +36,7 @@ index bd909b7..5330632 100644
  static void
  u_memstream_update_buffer(struct u_memstream *mem)
  {
-@@ -87,16 +94,18 @@ u_memstream_update_buffer(struct u_memstream *mem)
+@@ -93,14 +100,14 @@ u_memstream_update_buffer(struct u_memstream *mem)
     }
     *mem->sizep = size;
  }
@@ -51,13 +51,9 @@ index bd909b7..5330632 100644
 -#ifdef _WIN32
 +#ifdef U_MEMSTREAM_TMPFILE
     u_memstream_update_buffer(mem);
-+#ifndef __plan9__
-    remove(mem->temp);
-+#endif
  #endif
  
-    fclose(f);
-@@ -105,10 +114,10 @@ u_memstream_close(struct u_memstream *mem)
+@@ -114,10 +121,10 @@ u_memstream_close(struct u_memstream *mem)
  int
  u_memstream_flush(struct u_memstream *mem)
  {

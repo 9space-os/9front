@@ -10,7 +10,7 @@ Subject: [PATCH] radv: the msrtss transients' list and the acceleration
  1 file changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
-index a8319c6..de81ba7 100644
+index 82a4210..52b385f 100644
 --- a/src/amd/vulkan/radv_cmd_buffer.c
 +++ b/src/amd/vulkan/radv_cmd_buffer.c
 @@ -1289,6 +1289,10 @@ radv_create_cmd_buffer(struct vk_command_pool *pool, VkCommandBufferLevel level,

@@ -8,7 +8,7 @@ Subject: [PATCH] hasvk: the plan9 WSI platform (VK_PLAN9_surface)
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/src/intel/vulkan_hasvk/anv_device.c b/src/intel/vulkan_hasvk/anv_device.c
-index 6f45054..2abd0c6 100644
+index 7a5d92e..0846cee 100644
 --- a/src/intel/vulkan_hasvk/anv_device.c
 +++ b/src/intel/vulkan_hasvk/anv_device.c
 @@ -107,7 +107,8 @@ compiler_perf_log(UNUSED void *data, UNUSED unsigned *id, const char *fmt, ...)

@@ -9,10 +9,10 @@ Subject: [PATCH] wsi: cached host memory for CPU images with a hardware driver
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
-index 08ce6ab..35de858 100644
+index 4718d16..8515e97 100644
 --- a/src/vulkan/wsi/wsi_common.c
 +++ b/src/vulkan/wsi/wsi_common.c
-@@ -3099,6 +3099,21 @@ wsi_select_host_memory_type(const struct wsi_device *wsi,
+@@ -3098,6 +3098,21 @@ wsi_select_host_memory_type(const struct wsi_device *wsi,
     return wsi_select_memory_type(wsi, req_props, 0 /* deny_props */, type_bits);
  }
  
@@ -34,7 +34,7 @@ index 08ce6ab..35de858 100644
  VkResult
  wsi_create_buffer_blit_context(const struct wsi_swapchain *chain,
                                 const struct wsi_image_info *info,
-@@ -3643,7 +3658,7 @@ wsi_configure_cpu_image(const struct wsi_swapchain *chain,
+@@ -3642,7 +3657,7 @@ wsi_configure_cpu_image(const struct wsi_swapchain *chain,
                                   1 /* size_align */,
                                   info);
  

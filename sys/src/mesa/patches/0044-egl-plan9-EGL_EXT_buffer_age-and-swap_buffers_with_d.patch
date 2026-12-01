@@ -1,4 +1,4 @@
-From 76dfadf59153126336df1a9682a4769369725c32 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: port <port@localhost>
 Date: Thu, 19 Nov 2026 22:34:35 +0100
 Subject: [PATCH] egl/plan9: EGL_EXT_buffer_age and swap_buffers_with_damage,
@@ -30,6 +30,3 @@ index efbfc9d..306cdeb 100644
     plan9_add_configs(disp);
     dri2_dpy->min_swap_interval = 0;
     dri2_dpy->max_swap_interval = 1;
--- 
-2.56.0
-

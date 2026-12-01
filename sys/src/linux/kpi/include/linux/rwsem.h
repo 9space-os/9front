@@ -37,4 +37,9 @@ void	kpi_init_rwsem(struct rw_semaphore *s);
 #define down_read_nested(s, n)		down_read(s)
 #define down_write_nested(s, n)		down_write(s)
 
+/* 9front: scope guards (linux/cleanup.h), as mutex.h's; amdgpu_userq.c (Linux 7.3.7) */
+#include <linux/cleanup.h>
+DEFINE_GUARD(rwsem_read, struct rw_semaphore *, down_read(_T), up_read(_T))
+DEFINE_GUARD(rwsem_write, struct rw_semaphore *, down_write(_T), up_write(_T))
+
 #endif

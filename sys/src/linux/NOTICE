@@ -1,4 +1,4 @@
-sys/src/linux/vendor holds files of Linux 7.3.1, unchanged but for the
+sys/src/linux/vendor holds files of Linux 7.3.7, unchanged but for the
 backports in patches/, each under its own notice; they follow, each
 once, with the files it covers.  Our own files
 (kpi/, replace/, the programs using them) are MIT; the LinuxKPI is derived
@@ -6693,7 +6693,6 @@ and all of them in openbsd/NOTICE and freebsd/NOTICE).
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce110/dce110_clk_mgr.c
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce110/dce110_clk_mgr.h
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce112/dce112_clk_mgr.c
-==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce112/dce112_clk_mgr.h
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce120/dce120_clk_mgr.c
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce120/dce120_clk_mgr.h
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv1_clk_mgr_vbios_smu.c
@@ -6775,6 +6774,92 @@ and all of them in openbsd/NOTICE and freebsd/NOTICE).
  *
  * Authors: AMD
  *
+ */
+
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dce112/dce112_clk_mgr.h
+/*
+ * Copyright 2012-16 Advanced Micro Devices, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * Authors: AMD
+ *
+ */
+/* dce112_set_dispclk and dce112_set_dprefclk are declared here. */
+
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/dcn10_clk_mgr.c
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42/dcn42_clk_mgr.c
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42/dcn42_smu.c
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42b/dcn42b_clk_mgr.h
+==== drivers/gpu/drm/amd/display/dc/dccg/dcn42/dcn42_dccg.c
+==== drivers/gpu/drm/amd/display/dc/dio/dcn42/dcn42_dio_link_encoder.c
+==== drivers/gpu/drm/amd/display/dc/dio/dcn42/dcn42_dio_stream_encoder.c
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/dml21_wrapper_fpu.c
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/dml21_wrapper_fpu.h
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/inc/bounding_boxes/dcn42b_soc_bb.h
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn5_calcs_dsc_latency.h
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn6_calcs.c
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn6_calcs.h
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_mcg/dml2_mcg_dcn42.c
+==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_pmo/dml2_pmo_dcn42.c
+==== drivers/gpu/drm/amd/display/dc/dpp/dcn42/dcn42_dpp.c
+==== drivers/gpu/drm/amd/display/dc/gpio/dcn42/hw_factory_dcn42.c
+==== drivers/gpu/drm/amd/display/dc/gpio/dcn42/hw_translate_dcn42.c
+==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_factory_dcn42b.c
+==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_translate_dcn42b.c
+==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_translate_dcn42b.h
+==== drivers/gpu/drm/amd/display/dc/hpo/dcn42/dcn42_hpo_dp_link_encoder.c
+==== drivers/gpu/drm/amd/display/dc/hubbub/dcn42/dcn42_hubbub.c
+==== drivers/gpu/drm/amd/display/dc/hubp/dcn42/dcn42_hubp.c
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42/dcn42_hwseq.c
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42/dcn42_init.c
+==== drivers/gpu/drm/amd/display/dc/irq/dcn42/irq_service_dcn42.c
+==== drivers/gpu/drm/amd/display/dc/irq/dcn60/irq_service_dcn60.c
+==== drivers/gpu/drm/amd/display/dc/irq/dcn60/irq_service_dcn60.h
+==== drivers/gpu/drm/amd/display/dc/mmhubbub/dcn401/dcn401_mmhubbub.c
+==== drivers/gpu/drm/amd/display/dc/mmhubbub/dcn42/dcn42_mmhubbub.c
+==== drivers/gpu/drm/amd/display/dc/mpc/dcn42/dcn42_mpc.c
+==== drivers/gpu/drm/amd/display/dc/optc/dcn42/dcn42_optc.c
+==== drivers/gpu/drm/amd/display/dc/resource/dcn42/dcn42_resource.c
+==== drivers/gpu/drm/amd/display/dc/resource/dcn42/dcn42_resource_fpu.c
+==== drivers/gpu/drm/amd/display/dc/resource/dcn42b/dcn42b_resource.h
+==== drivers/gpu/drm/amd/display/dc/soc_and_ip_translator/dcn42b/dcn42b_soc_and_ip_translator.c
+==== drivers/gpu/drm/amd/display/dc/soc_and_ip_translator/dcn42b/dcn42b_soc_and_ip_translator.h
+==== drivers/gpu/drm/amd/display/dmub/src/dmub_dcn42.c
+==== drivers/gpu/drm/amd/display/modules/power/power_abm.c
+==== drivers/gpu/drm/amd/display/modules/power/power_psr.c
+==== drivers/gpu/drm/amd/display/modules/power/power_replay.c
+// SPDX-License-Identifier: MIT
+//
+// Copyright 2026 Advanced Micro Devices, Inc.
+
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/dcn10_clk_mgr.h
+==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42b/dcn42b_clk_mgr.c
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_hwseq.c
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_hwseq.h
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_init.c
+==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_init.h
+==== drivers/gpu/drm/amd/display/dc/resource/dcn42b/dcn42b_resource.c
+/*
+ * SPDX-License-Identifier: MIT
+ *
+ * Copyright 2026 Advanced Micro Devices, Inc.
  */
 
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn30/dalsmc.h
@@ -7296,63 +7381,6 @@ and all of them in openbsd/NOTICE and freebsd/NOTICE).
 // Copyright 2024 Advanced Micro Devices, Inc.
 //
 // This is a stripped-down version of the smu13_driver_if.h file for the relevant DAL interfaces.
-
-==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42/dcn42_clk_mgr.c
-==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42/dcn42_smu.c
-==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42b/dcn42b_clk_mgr.h
-==== drivers/gpu/drm/amd/display/dc/dccg/dcn42/dcn42_dccg.c
-==== drivers/gpu/drm/amd/display/dc/dio/dcn42/dcn42_dio_link_encoder.c
-==== drivers/gpu/drm/amd/display/dc/dio/dcn42/dcn42_dio_stream_encoder.c
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/dml21_wrapper_fpu.c
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/dml21_wrapper_fpu.h
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/inc/bounding_boxes/dcn42b_soc_bb.h
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn5_calcs_dsc_latency.h
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn6_calcs.c
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_core/dml2_core_dcn6_calcs.h
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_mcg/dml2_mcg_dcn42.c
-==== drivers/gpu/drm/amd/display/dc/dml2_0/dml21/src/dml2_pmo/dml2_pmo_dcn42.c
-==== drivers/gpu/drm/amd/display/dc/dpp/dcn42/dcn42_dpp.c
-==== drivers/gpu/drm/amd/display/dc/gpio/dcn42/hw_factory_dcn42.c
-==== drivers/gpu/drm/amd/display/dc/gpio/dcn42/hw_translate_dcn42.c
-==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_factory_dcn42b.c
-==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_translate_dcn42b.c
-==== drivers/gpu/drm/amd/display/dc/gpio/dcn42b/hw_translate_dcn42b.h
-==== drivers/gpu/drm/amd/display/dc/hpo/dcn42/dcn42_hpo_dp_link_encoder.c
-==== drivers/gpu/drm/amd/display/dc/hubbub/dcn42/dcn42_hubbub.c
-==== drivers/gpu/drm/amd/display/dc/hubp/dcn42/dcn42_hubp.c
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42/dcn42_hwseq.c
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42/dcn42_init.c
-==== drivers/gpu/drm/amd/display/dc/irq/dcn42/irq_service_dcn42.c
-==== drivers/gpu/drm/amd/display/dc/irq/dcn60/irq_service_dcn60.c
-==== drivers/gpu/drm/amd/display/dc/irq/dcn60/irq_service_dcn60.h
-==== drivers/gpu/drm/amd/display/dc/mmhubbub/dcn401/dcn401_mmhubbub.c
-==== drivers/gpu/drm/amd/display/dc/mmhubbub/dcn42/dcn42_mmhubbub.c
-==== drivers/gpu/drm/amd/display/dc/mpc/dcn42/dcn42_mpc.c
-==== drivers/gpu/drm/amd/display/dc/optc/dcn42/dcn42_optc.c
-==== drivers/gpu/drm/amd/display/dc/resource/dcn42/dcn42_resource.c
-==== drivers/gpu/drm/amd/display/dc/resource/dcn42/dcn42_resource_fpu.c
-==== drivers/gpu/drm/amd/display/dc/resource/dcn42b/dcn42b_resource.h
-==== drivers/gpu/drm/amd/display/dc/soc_and_ip_translator/dcn42b/dcn42b_soc_and_ip_translator.c
-==== drivers/gpu/drm/amd/display/dc/soc_and_ip_translator/dcn42b/dcn42b_soc_and_ip_translator.h
-==== drivers/gpu/drm/amd/display/dmub/src/dmub_dcn42.c
-==== drivers/gpu/drm/amd/display/modules/power/power_abm.c
-==== drivers/gpu/drm/amd/display/modules/power/power_psr.c
-==== drivers/gpu/drm/amd/display/modules/power/power_replay.c
-// SPDX-License-Identifier: MIT
-//
-// Copyright 2026 Advanced Micro Devices, Inc.
-
-==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn42b/dcn42b_clk_mgr.c
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_hwseq.c
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_hwseq.h
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_init.c
-==== drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_init.h
-==== drivers/gpu/drm/amd/display/dc/resource/dcn42b/dcn42b_resource.c
-/*
- * SPDX-License-Identifier: MIT
- *
- * Copyright 2026 Advanced Micro Devices, Inc.
- */
 
 ==== drivers/gpu/drm/amd/display/dc/clk_mgr/dcn60/dalsmc.h
 // SPDX-License-Identifier: MIT
@@ -23745,6 +23773,15 @@ and all of them in openbsd/NOTICE and freebsd/NOTICE).
  * point 0 to mean take/replace the fence in the syncobj.
  */
 
+==== drivers/gpu/drm/drm_timeout.c
+// SPDX-License-Identifier: MIT
+/*
+ * Timeout conversion helpers for wait ioctls.
+ *
+ * Copyright 2017 Red Hat
+ * Copyright 2016 Advanced Micro Devices, Inc.
+ */
+
 ==== drivers/gpu/drm/drm_vblank.c
 /*
  * drm_irq.c IRQ and vblank support
@@ -28953,6 +28990,15 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *
  * Authors:
  *
+ */
+
+==== include/drm/drm_timeout.h
+/* SPDX-License-Identifier: MIT */
+/*
+ * Function prototypes for timeout conversion helpers for wait ioctls.
+ *
+ * Copyright 2017 Red Hat
+ * Copyright 2016 Advanced Micro Devices, Inc.
  */
 
 ==== include/drm/drm_util.h

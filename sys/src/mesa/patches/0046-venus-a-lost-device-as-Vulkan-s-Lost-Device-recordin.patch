@@ -1,4 +1,4 @@
-From a2eb2ec25bb13b2e7d59ecf87471b0731311f622 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: port <port@localhost>
 Date: Fri, 20 Nov 2026 06:45:39 +0100
 Subject: [PATCH] venus: a lost device as Vulkan's "Lost Device": recording
@@ -116,6 +116,3 @@ index 7e2ab42..1a951b7 100644
  
     return vn_result(dev->instance, result);
  }
--- 
-2.56.0
-

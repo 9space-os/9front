@@ -12,10 +12,10 @@ Subject: [PATCH] vulkan/wsi: Wayland on 9front: dma-bufs without implicit
  3 files changed, 22 insertions(+)
 
 diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
-index 35de858..021cffe 100644
+index 8515e97..f5ff77d 100644
 --- a/src/vulkan/wsi/wsi_common.c
 +++ b/src/vulkan/wsi/wsi_common.c
-@@ -2899,6 +2899,15 @@ wsi_common_queue_present(const struct wsi_device *wsi,
+@@ -2898,6 +2898,15 @@ wsi_common_queue_present(const struct wsi_device *wsi,
           wsi->WaitForFences(vk_device_to_handle(dev),
                              1, &swapchain->fences[image_index], true, ~0ull);
        }

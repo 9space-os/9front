@@ -201,6 +201,3 @@ index caca666..867afb7 100644
        if (ret < 0)
           return VK_ERROR_OUT_OF_DATE_KHR;
  
--- 
-2.56.0
-
