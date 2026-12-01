@@ -8,7 +8,8 @@
  * each step read back. Then the picture: the transmitter's phy (its
  * pll is the pixel clock of the dc8200's output 0, which drives HDMI),
  * output 0 in a fixed mode scanning a test pattern out of the memory
- * *fbmem= kept (mmu.c), the transmitter on. In plan9.ini:
+ * *fbmem= kept (mmu.c), the transmitter on; then the kernel's console
+ * and devdraw's screen (screen.c) on that memory. In plan9.ini:
  *	*vout=on	step 1 only: the registers dumped as found, the domain
  *			brought up, dumped again
  *	*vout=hdmi	and the picture, the transmitter in HDMI mode
@@ -28,6 +29,12 @@
 #include "dat.h"
 #include "fns.h"
 #include "io.h"
+
+#define	Image	IMAGE
+#include <draw.h>
+#include <memdraw.h>
+#include <cursor.h>
+#include "screen.h"
 
 enum {
 	/* power management unit */
@@ -719,6 +726,9 @@ voutpicture(int dvi)
 	txstart(m, dvi);
 	txdump("on");
 	dcrunning("tx on");
+	/* the console and devdraw on it (screen.c), over the pattern */
+	if(screeninit(m->ha, m->va, 32, fb) < 0)
+		print("vout: no memory for the screen\n");
 }
 
 void

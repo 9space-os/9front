@@ -23,6 +23,8 @@ dev
 	usb
 #	9space: segment(3), #g (as pc64's)
 	segment
+	draw	screen swcursor
+	mouse	screen swcursor
 
 link
 	etherdwmac	ethermii
