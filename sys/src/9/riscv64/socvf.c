@@ -50,6 +50,7 @@ enum {
 	Aonrst		= 0x38,
 	Aonrststat	= 0x3c,
 	Clken		= 1u<<31,
+	Clkmux		= 0x3F<<24,	/* a mux clock's parent */
 };
 
 void
@@ -86,7 +87,24 @@ rstoff(uintptr crg, int assert, int status, int id)
  * the gmacs' clocks and resets (the device tree's ethernet nodes),
  * which u-boot turns off when it is done with its network: else the
  * whole register block reads 0. gmac0 is in the always-on domain.
+ * The transmit clock's parent is rmii_rtx (parent 1 of the tx mux, not
+ * gtxclk), for every speed: the board's device tree for v1.3b
+ * (assigned-clock-parents, starfive,tx-use-rgmii-clk), which OpenBSD's
+ * if_dwqe_fdt.c follows by setting no tx rate for the link's speed.
+ * u-boot left gmac1 on gtxclk at its own 1000 Mbps: at 100 nothing went
+ * out.
  */
+/* a gmac's tx clock (id in crg) from rmii_rtx, its mux's parent 1 */
+static void
+txparent(uintptr crg, int id)
+{
+	volatile u32int *r;	/* volatile: device registers */
+
+	r = vmap(crg, 0x400);
+	r[id] = (r[id] & ~Clkmux) | 1<<24;
+	coherence();
+}
+
 void
 socetheron(int ctlrno)
 {
@@ -99,6 +117,7 @@ socetheron(int ctlrno)
 		clkon(Syscrg, 109);	/* gmac0_ptp */
 		clkon(Syscrg, 110);	/* gmac_phy */
 		clkon(Syscrg, 111);	/* gmac0_gtxc */
+		txparent(Aoncrg, 5);	/* gmac0_tx */
 		rstoff(Aoncrg, Aonrst, Aonrststat, 0);	/* gmac0 axi */
 		rstoff(Aoncrg, Aonrst, Aonrststat, 1);	/* gmac0 ahb */
 		break;
@@ -108,6 +127,7 @@ socetheron(int ctlrno)
 		clkon(Syscrg, 102);	/* gmac1_ptp */
 		clkon(Syscrg, 105);	/* gmac1_tx */
 		clkon(Syscrg, 107);	/* gmac1_gtxc */
+		txparent(Syscrg, 105);	/* gmac1_tx */
 		rstoff(Syscrg, Sysrst, Sysrststat, 66);	/* gmac1 axi */
 		rstoff(Syscrg, Sysrst, Sysrststat, 67);	/* gmac1 ahb */
 		break;
