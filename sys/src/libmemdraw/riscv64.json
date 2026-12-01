@@ -2,7 +2,7 @@
     {
         "Name": "klibmemdraw-riscv64",
         "Cflags": [
-            "-march=rv64imac_zicsr_zifencei",
+            "-march=rv64imafdc_zicsr_zifencei",
             "-mabi=lp64",
             "-mcmodel=medany",
             "-mno-relax",

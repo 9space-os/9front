@@ -218,4 +218,16 @@ for c in find-dropped-volatile.py find-narrow-mmio.py; do
 	fi
 done
 
+# 10. no floating point in the riscv64 kernel outside the user's state and
+#     klibmemdraw's allocmemimagekernel (its riscv64.json: rv64imafdc for
+#     warp.c's doubles; the trap path saves no FP registers): skipped
+#     before a riscv64 build
+python3 sys/src/build/host/check/find-kernel-fp.py >"$TMPD/fp.out" 2>&1; r=$?
+what="riscv64 kernel: floating point only where allowed (sys/src/build/host/check/find-kernel-fp.py)"
+if [ $r = 2 ]; then
+	skip "$what" "no build yet"
+else
+	check "$what" test $r = 0 || sed 's/^/       /' "$TMPD/fp.out" | head -20
+fi
+
 done_tests
