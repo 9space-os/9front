@@ -119,6 +119,7 @@ extern int pcicfgrw32(int tbdf, int rno, int data, int read);
 extern void pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
 /* soc*.c */
+Dirtab*	addarchfile(char*, int, long(*)(Chan*,void*,long,vlong), long(*)(Chan*,void*,long,vlong));	/* ../port/devarch.c */
 extern void socinit(void);	/* the board's late setup, after the devices (main.c) */
 extern void socreset(int);	/* arm the board's own reset in ms, if it has one */
 extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */

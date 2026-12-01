@@ -717,6 +717,7 @@
 					"pci pci",
 					"usb",
 					"segment",
+					"arch",
 					"draw screen swcursor",
 					"mouse screen swcursor"
 				],
@@ -768,6 +769,7 @@
 			"bootargs.c",
 			"../ip/arp.c",
 			"../ip/chandial.c",
+			"../port/devarch.c",
 			"../port/devbridge.c",
 			"../port/devcap.c",
 			"../port/devcons.c",

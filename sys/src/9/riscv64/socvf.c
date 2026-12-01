@@ -276,6 +276,7 @@ trngreseed(void)
 static void
 trngbuf(void *p, ulong n)
 {
+	static int said;
 	u32int w[8];
 	uchar *b;
 	int i, m;
@@ -298,6 +299,8 @@ trngbuf(void *p, ulong n)
 	}
 	unlock(&trnglk);
 	memset(w, 0, sizeof w);
+	if(n > 0 && hwrandbuf != nil && !said++)	/* random.c's chacha still covers the bytes not filled */
+		print("jh7110: trng: no data\n");
 }
 
 static void
@@ -327,6 +330,58 @@ trnginit(void)
 	memset(w, 0, sizeof w);
 	hwrandbuf = trngbuf;
 	print("jh7110: trng seeded\n");
+}
+
+/*
+ * the JH7110's temperature sensor (the device tree's sfctemp at
+ * 0x120e0000) as #P/cputemp (arch(3): "reading±resolution" in degrees
+ * Celsius). After NetBSD's jh71x0_temp.c (BSD-2-Clause, The NetBSD
+ * Foundation): clocks temp_apb and temp_core (syscrg 129, 130), their
+ * resets (123, 124); powered down, up in reset, reset released, run;
+ * then the 12-bit reading in bits 16-27, in milli-degrees
+ * dout*237500/4094 - 81100.
+ */
+enum {
+	Tempsensor	= 0x120E0000,
+	 Temprstn	= 1<<0,
+	 Temppd		= 1<<1,
+	 Temprun	= 1<<2,
+};
+
+static volatile u32int *tempsensor;	/* volatile: device registers */
+
+static long
+cputempread(Chan*, void *a, long n, vlong off)
+{
+	char buf[32];
+	long t;
+
+	t = ((tempsensor[0] >> 16) & 0xFFF) * 237500L / 4094 - 81100;
+	snprint(buf, sizeof buf, "%ld±1\n", (t + (t < 0 ? -500 : 500)) / 1000);
+	return readstr(off, a, n, buf);
+}
+
+static void
+tempinit(void)
+{
+	clkon(Syscrg, 129);	/* temp_apb */
+	clkon(Syscrg, 130);	/* temp_core */
+	if(rstoff(Syscrg, Sysrst, Sysrststat, 123) < 0
+	|| rstoff(Syscrg, Sysrst, Sysrststat, 124) < 0)
+		return;
+	tempsensor = vmap(Tempsensor, 0x1000);
+	tempsensor[0] = Temppd;
+	coherence();
+	microdelay(1);
+	tempsensor[0] = 0;
+	coherence();
+	microdelay(60);
+	tempsensor[0] = Temprstn;
+	coherence();
+	microdelay(1);
+	tempsensor[0] = Temprstn | Temprun;
+	coherence();
+	addarchfile("cputemp", 0444, cputempread, nil);
 }
 
 /*
@@ -423,5 +478,6 @@ socinit(void)
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
 	trnginit();
+	tempinit();
 	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }

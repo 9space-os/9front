@@ -37,6 +37,10 @@ An
 .L alarm
 status string preceded by a space character
 may be appended to the line in case critical temperature levels are detected.
+On the VisionFive 2 (riscv64,
+.BR 9vf )
+.I cputemp
+is the only file: one line, the JH7110's sensor.
 .PP
 Reads from
 .I cputype
@@ -263,6 +267,9 @@ inportb(unsigned port)
 .EE
 .SH SOURCE
 .B /sys/src/9/pc/devarch.c
+.br
+.B /sys/src/9/port/devarch.c
+(machines with no files of their own: riscv64)
 .br
 .B /sys/src/9/pc/archacpi.c
 .br

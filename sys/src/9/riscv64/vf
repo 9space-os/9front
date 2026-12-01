@@ -23,6 +23,7 @@ dev
 	usb
 #	9space: segment(3), #g (as pc64's)
 	segment
+	arch
 	draw	screen swcursor
 	mouse	screen swcursor
 
