@@ -281,23 +281,27 @@ trngbuf(void *p, ulong n)
 	uchar *b;
 	int i, m;
 
-	b = p;
-	lock(&trnglk);
+	b = p;	/* random.c's reader's buffer, maybe a user page: filled outside the lock (it may fault) */
 	while(n > 0){
-		if((trng[Trngstat] & Trngseeded) == 0 && trngreseed() < 0)
+		lock(&trnglk);
+		if((trng[Trngstat] & Trngseeded) == 0 && trngreseed() < 0){
+			unlock(&trnglk);
 			break;
+		}
 		trng[Trngctl] = Trngrandomize;
 		coherence();
-		if(trngwait(Trngrandrdy) < 0)
+		if(trngwait(Trngrandrdy) < 0){
+			unlock(&trnglk);
 			break;
+		}
 		for(i = 0; i < 8; i++)
 			w[i] = trng[Trngdata+i];
+		unlock(&trnglk);
 		m = n < sizeof w ? n : sizeof w;
 		memmove(b, w, m);
 		b += m;
 		n -= m;
 	}
-	unlock(&trnglk);
 	memset(w, 0, sizeof w);
 	if(n > 0 && hwrandbuf != nil && !said++)	/* random.c's chacha still covers the bytes not filled */
 		print("jh7110: trng: no data\n");
