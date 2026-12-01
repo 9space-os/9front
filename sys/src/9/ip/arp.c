@@ -551,7 +551,7 @@ arpread(Arp *arp, char *s, ulong offset, int len)
 	long n, o;
 
 	p = s;
-	o = -offset;
+	o = -(long)offset;	/* GCC port: -offset is a ulong; in a 64-bit long it stayed positive, and every read began again at the first entry (cat /net/arp never ended) */
 	for(a = arp->cache; len > 0 && a < &arp->cache[NCACHE]; a++){
 		if(a->state == 0 || (ifc = a->ifc) == nil)
 			continue;
