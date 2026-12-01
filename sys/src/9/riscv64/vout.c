@@ -693,12 +693,15 @@ txdump(char *when)
 
 /*
  * spec 4.6: EDID block b through the transmitter's DDC master into buf;
- * -1 if it does not come within 100 ms or its checksum is wrong
+ * -1 if it does not come within 100 ms or its checksum is wrong. The
+ * wait sleeps in a process (the kproc vout: a kernel process keeps its
+ * cpu until it sleeps) and spins only at boot, before userinit (up nil).
  */
 static int
 edidblock(int b, uchar *buf)
 {
 	int i, sum;
+	ulong t0;
 
 	hdmi[0xC0] = 0x04;		/* edid-ready interrupt enabled */
 	hdmi[0xC1] = 0x04;		/* a stale flag cleared */
@@ -707,9 +710,14 @@ edidblock(int b, uchar *buf)
 	coherence();
 	hdmi[0x4D] = b/2;		/* starts the transfer */
 	coherence();
-	for(i = 0; i < 1000 && (hdmi[0xC1] & 0x04) == 0; i++)
-		microdelay(100);
-	if(i == 1000){
+	if(up != nil){
+		t0 = TK2MS(MACHP(0)->ticks);
+		while((hdmi[0xC1] & 0x04) == 0 && TK2MS(MACHP(0)->ticks) - t0 < 100)
+			tsleep(&up->sleep, return0, nil, 1);	/* a tick, 10 ms */
+	}else
+		for(i = 0; i < 1000 && (hdmi[0xC1] & 0x04) == 0; i++)
+			microdelay(100);
+	if((hdmi[0xC1] & 0x04) == 0){
 		hdmi[0xC0] = 0x00;
 		return -1;
 	}
@@ -834,6 +842,16 @@ voutblank(int blank)
 	blanked = blank;
 }
 
+/* the mode for a monitor that prefers w x h: edidmode's, else the table's first */
+static Mode*
+modefor(int w, int h)
+{
+	Mode *m;
+
+	m = edidmode(w, h);
+	return m != nil ? m : &modes[0];
+}
+
 /*
  * the mode for the monitor: *voutmode=, else its preferred (EDID) or the
  * largest of the table below it, else the first; nil for a *voutmode
@@ -849,7 +867,7 @@ choosemode(void)
 	m = nil;
 	if(edid(name, sizeof name, &w, &h) == 0){
 		print("vout: monitor %s, preferred %dx%d\n", name, w, h);
-		m = edidmode(w, h);
+		m = modefor(w, h);
 	}else
 		print("vout: no edid from the monitor\n");
 	if((p = getconf("*voutmode")) != nil){
@@ -880,29 +898,26 @@ fbfits(Mode *m)
 }
 
 /*
- * a monitor came: its mode (choosemode), and if that is another one the
- * screen at its size (screen.c's screenresize), then the output stopped
- * (spec 3.4's "to stop") and set up as voutpicture does: the pll for
- * the new pixel clock, the output, the transmitter. drawlock keeps
- * devdraw and blankscreen out meanwhile.
+ * mode m for a monitor that came: the screen at its size (screen.c's
+ * screenresize), then the output stopped (spec 3.4's "to stop") and set
+ * up as voutpicture does: the pll for the new pixel clock, the output,
+ * the transmitter. drawlock keeps devdraw and blankscreen out
+ * meanwhile. -1 if m cannot be had (*fbmem, memory, the pll).
  */
-static void
-newmonitor(void)
+static int
+newmonitor(Mode *m)
 {
-	Mode *m;
-
-	m = choosemode();
-	if(m == nil || m == curmode || !fbfits(m))
-		return;
+	if(!fbfits(m))
+		return -1;
 	qlock(&drawlock);
 	if(blanked){	/* blanked meanwhile: the next monitor's turn */
 		qunlock(&drawlock);
-		return;
+		return 0;
 	}
 	if(screenresize(m->ha, m->va, fb) < 0){
 		qunlock(&drawlock);
 		print("vout: no memory for a %s screen\n", m->name);
-		return;
+		return -1;
 	}
 	dc[Dcstart] &= ~(1<<Out | Startsync);
 	dc[Dcpanel+Out] &= ~Panelrun;
@@ -913,7 +928,7 @@ newmonitor(void)
 		qunlock(&drawlock);
 		voutdebug = 1;
 		txdump("after the failure");
-		return;
+		return -1;
 	}
 	dcon(m, fbmempa);
 	dcrunning("output started");
@@ -921,6 +936,7 @@ newmonitor(void)
 	dcrunning("tx on");
 	curmode = m;
 	qunlock(&drawlock);
+	return 0;
 }
 
 static int
@@ -934,28 +950,36 @@ isplugged(void*)
  * the hot-plug level is low, every 3 s an EDID read: some monitors keep
  * it low with the picture on (spec 8 Q15; the ASUS VY279HGR here: its
  * EDID answers, its hot-plug never reads 1), so a monitor swapped for
- * one of them is seen by its EDID; a mode that differs changes it
+ * one of them is seen by its EDID; a mode that differs changes it. A
+ * mode newmonitor refused is not tried again by the poll, only for
+ * another EDID's mode or a monitor that hot-plug says came.
  */
 static void
 voutproc(void*)
 {
 	char name[32];
-	int w, h;
-	Mode *m;
+	int w, h, came;
+	Mode *m, *refused;
 
+	refused = nil;
 	for(;;){
 		tsleep(&plugr, isplugged, nil, 3000);
-		if(plugged){
+		came = plugged;
+		if(came){
 			plugged = 0;
 			tsleep(&up->sleep, return0, nil, 500);	/* the monitor's EDID ready */
-			newmonitor();
+		}else if(sink != 0 || blanked)
+			continue;
+		if(edid(name, sizeof name, &w, &h) < 0){
+			if(came)
+				print("vout: no edid from the monitor\n");
 			continue;
 		}
-		if(sink != 0 || blanked || edid(name, sizeof name, &w, &h) < 0)
+		m = modefor(w, h);
+		if(m == curmode || (m == refused && !came))
 			continue;
-		m = edidmode(w, h);
-		if(m != nil && m != curmode)
-			newmonitor();
+		print("vout: monitor %s, preferred %dx%d\n", name, w, h);
+		refused = newmonitor(m) < 0 ? m : nil;
 	}
 }
 
