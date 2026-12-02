@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0123 on them there (2026-12-02).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -234,6 +234,9 @@ change is then front's.
 | 0118 | gefs: ctl's admin messages sent after the mutlk, not while holding it (a ctl write could deadlock the file system on a slow disk) | bug fix |
 | 0119 | usbxhci: a bulk or interrupt transfer's TRB does not cross 64 KB (xHCI 6.4.1: in 64 KB pieces, a bounce buffer for one that crosses) | spec conformance |
 | 0120 | usb: SuperSpeed bulk endpoints get their companion's bMaxBurst (nusb/lib, devusb's "maxburst n", usbxhci's endpoint context; usb(3)) | spec conformance |
+| 0121 | dossrv: a track's I/O stops at the volume's end (a volume not a multiple of the sectors per track: the last track's write failed) | bug |
+| 0122 | console: the window's kbmap is the system kbdfs's (a kbmap written in the serial console's window was lost) | bug |
+| 0123 | gefs: a tail superblock that is not a block does not stop the load (gefs -g on a partition grown over old data: "invalid block type") | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1339,3 +1342,50 @@ write 13.1 -> 14.4, read 38.6 -> 38.6; bs 64k: write 18.9 -> 18.6, read
 39.0 -> 37.6); QEMU: maxburst 15. Conformance, not a measured gain. The
 board measured the draft; the descriptor kept in the list and the masked
 comparison came after, not measured there.
+
+### 0121 dossrv: a track's I/O stops at the volume's end
+
+dossrv reads and writes whole tracks of the BPB's sectors per track
+(iotrack.c's tread, twrite). A volume whose size is not a multiple of that
+ends inside its last track, and the track's I/O ran past the volume's end:
+once the free cluster pointer reached that track, the read failed ("dev 3
+sector 20000, read: 0") and the write with it, and the file stayed short.
+trksects clamps both the whole-track and the per-sector path at volsize.
+Seen on the VisionFive 2's SD card (a FAT of 253952 sectors, 63 per track:
+a kernel copy truncated at 2.6 MB). Test: a FAT16 image of 20000 sectors
+(mkfs.fat -a -g 255/63; 20000 mod 63 = 29) filled with one file the size of
+its free space: without the fix "error on fill.bin after 10092544 bytes";
+with it cmp equal, also after a remount, the image stays 10240000 bytes,
+fsck.fat clean (19811/19811 clusters), mcopy gives the same md5. Written by
+the riscv session on `upstream` (772b55991).
+
+### 0122 console: the window's kbmap is the system kbdfs's
+
+In rio, console(1)'s window runs a kbdfs of its own, which only edits the
+lines of runes rio sends; the system kbdfs (bootrc's /srv/cons) has
+already mapped them, so a kbmap written in that window went to the
+private kbdfs and changed nothing. console binds the system kbdfs's kbmap
+over the window's /dev/kbmap; when that fails (no /srv/cons, the mount or
+the bind refused) the window says "console: no system kbmap: <error>" and
+goes on as before. Tested on the VisionFive 2 (console=0, rio): de and us
+written in the window show in /srv/cons's kbmap; the bind in seven boots
+of eight (the one miss most likely still ran the old file, replaced just
+before the reboot; not seen again in six warm boots with a log: bootrc
+posts /srv/cons long before riostart's window); each failure tried by
+hand in a copy. Written by the riscv session on `upstream` (83c251bda).
+
+### 0123 gefs: a tail superblock that is not a block does not stop the load
+
+loadfs read the tail superblock with getblk(GBnochk), which still checks
+the block type, so a block that is no gefs block at all ended the load in
+sysfatal, though the tail superblock is only the fallback for the head one.
+gefs -g meets exactly that: on a partition grown over old data its last
+block is whatever was there ("load fs: invalid block type 134" on a
+VisionFive 2's card grown from a 3.7 GB image to 238 GB). Now an
+unreadable tail superblock is said ("unable to load tail superblock: ...")
+and read raw; growfs or the next sync writes it anew. Test (riscv64 virt):
+a 300 MB gefs with a file, grown to 600 MB with zeros and a random last MB;
+before, gefs -g failed; with the fix it warns, adds four arenas, the grown
+fs mounts without the warning, the file's md5 is equal, gefs check ok; an
+unchanged gefs loads without the warning. Written by the riscv session on
+`upstream` (8c30e71cc).

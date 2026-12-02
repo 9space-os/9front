@@ -1,0 +1,80 @@
+From 772b559916e1f3dc20d157e733a70dbdc53ef0be Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 2 Dec 2026 00:21:12 +0100
+Subject: [PATCH] dossrv: track i/o stops at the volume's end
+
+dossrv reads and writes whole tracks of the boot sector's sectors per
+track. A volume whose size is not a multiple of that ends inside its
+last track: reading or writing that track ran past the partition, so
+once the free pointer reached a cluster there every write failed
+("dev 3 sector 253952, read: 0, should be 512") and the file was left
+short. Seen on a 253952-sector FAT32 partition (63 sectors per track)
+of a VisionFive 2's SD card.
+
+tread and twrite now move only the track's sectors inside the volume
+(trksects; the whole track before the boot sector is read).
+
+Test: a FAT16 image of 20000 sectors (mkfs.fat -a -g 255/63), filled
+with one file the size of its free space: before, "error on fill.bin
+after 10092544 bytes"; now the file compares equal, after a remount
+too, and fsck.fat finds the image clean with all clusters used.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/dossrv/iotrack.c | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/sys/src/cmd/dossrv/iotrack.c b/sys/src/cmd/dossrv/iotrack.c
+index f1833ae56..8ee396daf 100644
+--- a/sys/src/cmd/dossrv/iotrack.c
++++ b/sys/src/cmd/dossrv/iotrack.c
+@@ -222,6 +222,22 @@ purgetrack(Iotrack *t)
+ 	t->flags = 0;
+ }
+ 
++/*
++ * the sectors of track t that are in the volume: a volume whose size
++ * is not a multiple of the sectors per track ends inside its last
++ * track, whose rest is not there to be read or written
++ */
++static int
++trksects(Iotrack *t)
++{
++	Xfs *xf = t->xf;
++	Dosbpb *bp = xf->ptr;
++
++	if(bp != nil && bp->volsize > t->addr && bp->volsize - t->addr < xf->sect2trk)
++		return bp->volsize - t->addr;
++	return xf->sect2trk;
++}
++
+ int
+ twrite(Iotrack *t)
+ {
+@@ -241,7 +257,7 @@ twrite(Iotrack *t)
+ 		}else
+ 			t->flags &= ~BSTALE;
+ 	}
+-	if(devwrite(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], xf->sect2trk*xf->sectsize) < 0){
++	if(devwrite(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], trksects(t)*xf->sectsize) < 0){
+ 		chat("error]");
+ 		return -1;
+ 	}
+@@ -260,12 +276,12 @@ tread(Iotrack *t)
+ 		if(t->tp[i] != nil)
+ 			++ref;
+ 	if(ref == 0){
+-		if(devread(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], xf->sect2trk*xf->sectsize) < 0){
++		if(devread(xf, t->addr, (uchar*)&t->tp[xf->sect2trk], trksects(t)*xf->sectsize) < 0){
+ 			chat("error]");
+ 			return -1;
+ 		}
+ 	} else {
+-		for(i=0; i<xf->sect2trk; i++){
++		for(i=0; i<trksects(t); i++){
+ 			if(t->tp[i] != nil)
+ 				continue;
+ 			if(devread(xf, t->addr + i, ((uchar*)&t->tp[xf->sect2trk]) + i*xf->sectsize, xf->sectsize) < 0){
+-- 
+2.56.1
+
