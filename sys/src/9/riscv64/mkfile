@@ -105,6 +105,9 @@ main.$O: rebootcode.i
 
 pcivirt.$O: ../port/pci.h
 
+i2cdw.$O:	../pc/i2cdw.c
+	$CC $CFLAGS -I. -. ../pc/i2cdw.c
+
 initcode.out:		init9.$O initcode.$O /$objtype/lib/libc.a
 	$LD -l -R1 -s -o $target $prereq
 

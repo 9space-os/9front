@@ -13,6 +13,7 @@
 #include "dat.h"
 #include "fns.h"
 #include "io.h"
+#include "../port/i2c.h"
 
 Soc soc = {
 	"starfive visionfive 2",
@@ -389,6 +390,136 @@ tempinit(void)
 }
 
 /*
+ * i2c5 (the device tree's i2c@12050000, DesignWare: ../pc/i2cdw.c) with
+ * the board's pmic, an X-Powers AXP15060 at 0x36 (jh7110-common.dtsi):
+ * its clock i2c5_apb (syscrg 143) on, its reset (81) released; u-boot
+ * leaves the block at its reset values, the timings those of a faster
+ * ic_clk, so slower than asked: standard mode, the device tree's
+ * 100kHz. The pins are u-boot's (its spl reads the pmic). The bus is
+ * i2c(3)'s i2c5, without devices: the pmic is the kernel's only (its
+ * regulators by the device tree's values, no file for 0x36). Its
+ * registers (NetBSD's axppmic.c, axp15060_ctrls): dcdc2, the cpu's
+ * vdd_cpu, at 0x14 bits 6:0, 500mV + 10mV each up to 1200mV, then
+ * 1220mV + 20mV each.
+ */
+static I2Cdev pmic;
+
+/*
+ * pmic register r, -1 on an error: the bus's io itself (i2cdw.c's
+ * returns -1 rather than error()), as socinit runs before userinit,
+ * without up for waserror or qlock
+ */
+static int
+pmicread(int r)
+{
+	uchar pkt[3];
+
+	if(pmic.bus == nil)
+		return -1;
+	pkt[0] = pmic.addr<<1;
+	pkt[1] = r;
+	if((*pmic.bus->io)(&pmic, pkt, 2, 1) != 3)
+		return -1;
+	return pkt[2];
+}
+
+/* a dcdc's millivolts from its register's value */
+static int
+dcdcmv(int v)
+{
+	v &= 0x7F;
+	return v <= 70? 500 + 10*v: 1220 + 20*(v-71);
+}
+
+static void
+i2c5init(void)
+{
+	int v;
+
+	clkon(Syscrg, 143);
+	if(rstoff(Syscrg, Sysrst, Sysrststat, 81) < 0)
+		return;
+	i2cdwinit("i2c5", 0x12050000, 0x10000, 50, 100000);
+	if((pmic.bus = i2cbus("i2c5")) == nil)
+		return;
+	pmic.addr = 0x36;
+	if((v = pmicread(0x14)) < 0)
+		print("pmic: no answer\n");
+	else
+		print("pmic: vdd_cpu %d mV\n", dcdcmv(v));
+}
+
+/*
+ * *vfopp=1: the cpu's clock as the device tree's operating points have
+ * it (Linux's jh7110.dtsi cpu_opp: 375, 500, 750 MHz at 0.8V, 1500 MHz
+ * at 1.04V; jh7110-common.dtsi: pll0 1500 MHz, the points cpu_core ÷4
+ * ÷3 ÷2 ÷1), from u-boot's pll0 at 1000 MHz, cpu_core ÷1. Step 1 of
+ * three (the pmic's voltage and ÷1 to come): pll0 to 1500 MHz with
+ * cpu_core ÷2, 750 MHz at u-boot's 0.9V. pll0 (FreeBSD's
+ * jh7110_clk_pll.c, BSD-2: sys_syscon dacpd 0x18 bit 24, dsmpd bit 25,
+ * fbdiv 0x1c, postdiv1 0x20 bits 29:28, prediv 0x24 bits 5:0; 1000 MHz
+ * prediv 3, 1500 MHz prediv 2, fbdiv 125, postdiv1 1, dacpd dsmpd 1).
+ * Every other clock on pll0 (Linux's clk-starfive-jh7110-sys.c: the
+ * dividers below; perh_root may be on pll0 but u-boot puts it on pll2)
+ * gets its divider ×1.5 first, so no clock is ever faster than it was;
+ * cpu_root runs from the oscillator while pll0 changes (as Linux's
+ * pll0 notifier does). Only from the state u-boot leaves, else nothing.
+ */
+static struct {
+	int	id;	/* syscrg's */
+	int	div;	/* u-boot's divider at pll0 1000 MHz */
+} pll0users[] = {
+	22,	20,	/* gclk0 (of pll0_div2) */
+	72,	2,	/* wave511_vce */
+	89,	10,	/* qspi_ref_src */
+	95,	8,	/* usb_125m */
+	99,	2,	/* gmac_src: gmac_phy, gmac0/1_ptp */
+	100,	8,	/* gmac1_gtxclk */
+	108,	8,	/* gmac0_gtxclk */
+};
+
+enum {
+	Syssyscon	= 0x13030000,
+	Clkdiv		= 0xFFFFFF,
+};
+
+static void
+vfopp(void)
+{
+	volatile u32int *ss, *crg;	/* volatile: device registers */
+	int i;
+
+	ss = vmap(Syssyscon, 0x1000);
+	crg = vmap(Syscrg, 0x400);
+	if((ss[0x24/4] & 0x3F) != 3 || (ss[0x1C/4] & 0xFFF) != 125 || (ss[0x18/4]>>24 & 3) != 3
+	|| (ss[0x20/4]>>28 & 3) != 0 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 1
+	|| (crg[4] & Clkmux) != 1<<24){
+		print("vfopp: clocks not as u-boot leaves them: left alone\n");
+		return;
+	}
+	for(i = 0; i < nelem(pll0users); i++)
+		if((crg[pll0users[i].id] & Clkdiv) != pll0users[i].div){
+			print("vfopp: clock %d divides by %d, not %d: left alone\n",
+				pll0users[i].id, crg[pll0users[i].id] & Clkdiv, pll0users[i].div);
+			return;
+		}
+	crg[1] = (crg[1] & ~Clkdiv) | 2;	/* cpu_core ÷2: 500 MHz */
+	for(i = 0; i < nelem(pll0users); i++)
+		crg[pll0users[i].id] = (crg[pll0users[i].id] & ~Clkdiv) | pll0users[i].div*3/2;
+	coherence();
+	crg[0] &= ~Clkmux;			/* cpu_root: the oscillator */
+	coherence();
+	ss[0x24/4] = (ss[0x24/4] & ~0x3F) | 2;	/* pll0: 24 MHz × 125 / 2 */
+	coherence();
+	microdelay(1000);
+	crg[0] = (crg[0] & ~Clkmux) | 1<<24;	/* cpu_root: pll0 */
+	coherence();
+	if((ss[0x24/4] & 0x3F) != 2 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 2)
+		print("vfopp: pll0 %#ux cpu_root %#ux cpu_core %#ux after the change\n",
+			ss[0x24/4], crg[0], crg[1]);
+}
+
+/*
  * the cpu's clock, measured: its cycle counter over 10 ms of the time
  * csr (u-boot sets the clock; nothing here changes it), as #P/cputype
  * ("name MHz", as pc's)
@@ -512,8 +643,11 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
+	if(getconf("*vfopp") != nil)
+		vfopp();
 	trnginit();
 	tempinit();
 	cpuclock();
+	i2c5init();
 	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }

@@ -631,7 +631,9 @@
 		"Name": "vf",
 		"Program": "9vf",
 		"Install": "/riscv64/bin",
-		"Pre": [],
+		"Pre": [
+			"cp ../pc/i2cdw.c i2cdw.c"
+		],
 		"Clean": [
 			"rebootcode.i",
 			"../port/initcode.i",
@@ -718,6 +720,7 @@
 					"usb",
 					"segment",
 					"arch",
+					"i2c",
 					"draw screen swcursor",
 					"mouse screen swcursor"
 				],
@@ -743,6 +746,7 @@
 				],
 				"Misc": [
 					"socvf",
+					"i2cdw",
 					"vout",
 					"plic",
 					"uarti8250",
@@ -778,6 +782,7 @@
 			"../port/devenv.c",
 			"../port/devether.c",
 			"../port/devfs.c",
+			"../port/devi2c.c",
 			"../ip/devip.c",
 			"../port/devmnt.c",
 			"../port/devmouse.c",
@@ -797,6 +802,7 @@
 			"../ip/ethermedium.c",
 			"../port/ethermii.c",
 			"../port/ethersink.c",
+			"i2cdw.c",
 			"../ip/icmp.c",
 			"../ip/icmp6.c",
 			"../ip/igmp.c",

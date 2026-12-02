@@ -55,6 +55,7 @@ enum {
 	CompTypeValue	= 0x44570140,
 
 	ConMaster	= 1<<0,
+	ConSpeedStd	= 1<<1,
 	ConSpeedFast	= 2<<1,
 	Con10bit	= 1<<4,
 	ConRestartEn	= 1<<5,
@@ -174,7 +175,7 @@ init(I2Cbus *bus)
 		c->rxdepth = d;
 	wr(c, TxTl, c->txdepth/2);
 	wr(c, RxTl, 0);
-	wr(c, Con, ConMaster|ConSlaveDisable|ConRestartEn|ConSpeedFast);
+	wr(c, Con, ConMaster|ConSlaveDisable|ConRestartEn|(bus->speed <= 100000? ConSpeedStd: ConSpeedFast));
 	wr(c, IntrMask, 0);
 	return 0;
 }
@@ -277,11 +278,13 @@ Err:
 
 /*
  * called by archacpi.c for AMDI0010 at boot: \_SB.name's registers,
- * interrupt.  A controller the firmware left off (its registers all
- * ones) is not a bus; the bus is set up here, not scanned (i2cdwdev).
+ * interrupt, at fast mode's 400kHz; by riscv64's socvf.c for the
+ * VisionFive 2's i2c5 (its pmic) at standard mode's 100kHz (hz).  A
+ * controller the firmware left off (its registers all ones) is not a
+ * bus; the bus is set up here, not scanned (i2cdwdev).
  */
 void
-i2cdwinit(char *name, uvlong pa, ulong len, int irq)
+i2cdwinit(char *name, uvlong pa, ulong len, int irq, int hz)
 {
 	Ctlr *c;
 	int i;
@@ -299,7 +302,7 @@ i2cdwinit(char *name, uvlong pa, ulong len, int irq)
 	}
 	c->irq = irq;
 	c->bus.name = c->name;
-	c->bus.speed = 400000;
+	c->bus.speed = hz;
 	c->bus.ctlr = c;
 	c->bus.init = init;
 	c->bus.io = io;

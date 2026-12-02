@@ -24,6 +24,7 @@ dev
 #	9space: segment(3), #g (as pc64's)
 	segment
 	arch
+	i2c
 	draw	screen swcursor
 	mouse	screen swcursor
 
@@ -48,6 +49,7 @@ ip
 	ipmux
 misc
 	socvf
+	i2cdw
 	vout
 	plic
 	uarti8250

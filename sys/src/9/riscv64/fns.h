@@ -132,6 +132,7 @@ extern int rstoff(uintptr, int, int, int);	/* its reset released: crg, assert, s
 extern void voutinit(void);	/* vout.c: *vout= in plan9.ini, from socinit */
 extern void voutblank(int);	/* vout.c: the HDMI output off or on, for screen.c's blankscreen */
 extern void (*kprocinit)(void);	/* main.c's init0 calls it, if set: the board's kprocs (vout.c) */
+extern void i2cdwinit(char*, uvlong, ulong, int, int);	/* ../pc/i2cdw.c: DesignWare i2c, a bus of i2c(3) */
 
 /* bootargs */
 extern void bootargsinit(void);
