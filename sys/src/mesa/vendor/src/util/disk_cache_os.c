@@ -1205,6 +1205,69 @@ disk_cache_touch_cache_user_marker(char *path)
    free(marker_path);
 }
 
+#if DETECT_OS_PLAN9
+/*
+ * 9front: no shared mapping of a file (Mesa's mmap is plan9compat's, which
+ * fails; APE's copies the file into each process and writes it back at
+ * munmap). The index (the cache's size, for eviction, and put_key's keys)
+ * is a shared memory object of APE instead (shm_open: a segment(3) segment,
+ * the same memory in every process), named by the cache's directory; it
+ * lives until shutdown. Whoever makes it marks the size invalid, so that
+ * disk_cache_type_create counts the cache's files once (recompute_size);
+ * the keys start empty: has_key misses a key once per boot.
+ */
+extern void *(mmap)(void *, size_t, int, int, int, off_t);	/* APE's */
+extern int (munmap)(void *, size_t);
+extern int shm_open(const char *, int, mode_t);
+
+bool
+disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
+{
+   const size_t size = sizeof(*cache->size) + CACHE_INDEX_MAX_KEYS * CACHE_KEY_SIZE;
+   uint64_t h = 0xcbf29ce484222325ull;	/* FNV-1a of the path */
+   char name[64];
+   bool made;
+   void *p;
+   int fd;
+
+   (void)mem_ctx;
+   for (const char *s = cache->path; *s; s++)
+      h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
+   snprintf(name, sizeof name, "mesa.cache.%016" PRIx64, h);
+
+   fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+   made = fd != -1;
+   if (!made)
+      fd = shm_open(name, O_RDWR, 0);
+   if (fd == -1)
+      return false;
+   if (made && ftruncate(fd, size) == -1) {
+      close(fd);
+      return false;
+   }
+   p = (mmap)(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+   close(fd);
+   if (p == MAP_FAILED)
+      return false;
+
+   cache->index_mmap = p;
+   cache->index_reserve = p;
+   cache->index_reserve_size = size;
+   cache->size = (p_atomic_uint64_t *) cache->index_mmap;
+   cache->stored_keys = cache->index_mmap + sizeof(uint64_t);
+   if (made)
+      p_atomic_set(&cache->size->value, 1);	/* not a multiple of 512 */
+   return true;
+}
+
+void
+disk_cache_destroy_mmap(struct disk_cache *cache)
+{
+   (munmap)(cache->index_reserve, cache->index_reserve_size);
+}
+
+#else
+
 bool
 disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
 {
@@ -1296,6 +1359,7 @@ disk_cache_destroy_mmap(struct disk_cache *cache)
 {
    munmap(cache->index_reserve, cache->index_reserve_size);
 }
+#endif /* DETECT_OS_PLAN9 */
 
 void *
 disk_cache_db_load_item(struct disk_cache *cache, const cache_key key,

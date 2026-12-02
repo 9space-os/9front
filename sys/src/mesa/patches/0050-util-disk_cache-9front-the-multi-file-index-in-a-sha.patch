@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: port <port@localhost>
+Date: Wed, 2 Dec 2026 09:55:16 +0100
+Subject: [PATCH] util/disk_cache: 9front: the multi-file index in a shared
+ memory object (shm_open), the multi-file cache by default again
+
+---
+ src/util/disk_cache.c    |  4 +--
+ src/util/disk_cache_os.c | 64 ++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 65 insertions(+), 3 deletions(-)
+
+diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
+index f913598..bd57fa2 100644
+--- a/src/util/disk_cache.c
++++ b/src/util/disk_cache.c
+@@ -227,11 +227,9 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
+    uint64_t max_size = 0;
+    const char *max_size_str;
+ 
+-   /* 9front: the database (two files, read and written whole) by default;
+-    * the multi-file cache's index wants mmap, which 9front has not */
+    if (debug_get_bool_option("MESA_DISK_CACHE_SINGLE_FILE", false)) {
+       cache_type = DISK_CACHE_SINGLE_FILE;
+-   } else if (debug_get_bool_option("MESA_DISK_CACHE_DATABASE", DETECT_OS_PLAN9)) {
++   } else if (debug_get_bool_option("MESA_DISK_CACHE_DATABASE", false)) {
+       cache_type = DISK_CACHE_DATABASE;
+       /* Since switching the default cache to <mesa_shader_cache_db>, remove the
+        * old cache folder if it hasn't been modified for more than 7 days.
+diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
+index 4fb15d4..dd8fa4b 100644
+--- a/src/util/disk_cache_os.c
++++ b/src/util/disk_cache_os.c
+@@ -1205,6 +1205,69 @@ disk_cache_touch_cache_user_marker(char *path)
+    free(marker_path);
+ }
+ 
++#if DETECT_OS_PLAN9
++/*
++ * 9front: no shared mapping of a file (Mesa's mmap is plan9compat's, which
++ * fails; APE's copies the file into each process and writes it back at
++ * munmap). The index (the cache's size, for eviction, and put_key's keys)
++ * is a shared memory object of APE instead (shm_open: a segment(3) segment,
++ * the same memory in every process), named by the cache's directory; it
++ * lives until shutdown. Whoever makes it marks the size invalid, so that
++ * disk_cache_type_create counts the cache's files once (recompute_size);
++ * the keys start empty: has_key misses a key once per boot.
++ */
++extern void *(mmap)(void *, size_t, int, int, int, off_t);	/* APE's */
++extern int (munmap)(void *, size_t);
++extern int shm_open(const char *, int, mode_t);
++
++bool
++disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
++{
++   const size_t size = sizeof(*cache->size) + CACHE_INDEX_MAX_KEYS * CACHE_KEY_SIZE;
++   uint64_t h = 0xcbf29ce484222325ull;	/* FNV-1a of the path */
++   char name[64];
++   bool made;
++   void *p;
++   int fd;
++
++   (void)mem_ctx;
++   for (const char *s = cache->path; *s; s++)
++      h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
++   snprintf(name, sizeof name, "mesa.cache.%016" PRIx64, h);
++
++   fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
++   made = fd != -1;
++   if (!made)
++      fd = shm_open(name, O_RDWR, 0);
++   if (fd == -1)
++      return false;
++   if (made && ftruncate(fd, size) == -1) {
++      close(fd);
++      return false;
++   }
++   p = (mmap)(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++   close(fd);
++   if (p == MAP_FAILED)
++      return false;
++
++   cache->index_mmap = p;
++   cache->index_reserve = p;
++   cache->index_reserve_size = size;
++   cache->size = (p_atomic_uint64_t *) cache->index_mmap;
++   cache->stored_keys = cache->index_mmap + sizeof(uint64_t);
++   if (made)
++      p_atomic_set(&cache->size->value, 1);	/* not a multiple of 512 */
++   return true;
++}
++
++void
++disk_cache_destroy_mmap(struct disk_cache *cache)
++{
++   (munmap)(cache->index_reserve, cache->index_reserve_size);
++}
++
++#else
++
+ bool
+ disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
+ {
+@@ -1296,6 +1359,7 @@ disk_cache_destroy_mmap(struct disk_cache *cache)
+ {
+    munmap(cache->index_reserve, cache->index_reserve_size);
+ }
++#endif /* DETECT_OS_PLAN9 */
+ 
+ void *
+ disk_cache_db_load_item(struct disk_cache *cache, const cache_key key,
