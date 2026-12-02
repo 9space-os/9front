@@ -430,13 +430,18 @@ sdswitchfunc(Card *card, int arg)
 	}
 	(*io->iosetup)(io, 0, buf, n, 1);
 	(*io->cmd)(io, &SWITCH_FUNC, arg, r);
+	/*
+	 * the 64-byte status first, at the old clock, then the new
+	 * clock: the switch takes effect after the status (the SD
+	 * spec's CMD6), as Linux does it
+	 */
+	(*io->io)(io, 0, buf, n);
 	if((arg & 0xFFFFFFF0) == Setfunc){
 		card->busspeed = (arg & Hispeed) != 0? SDfreqhs: SDfreq;
 		tsleep(&up->sleep, return0, nil, 10);
 		(*io->bus)(io, 0, card->busspeed);
 		tsleep(&up->sleep, return0, nil, 10);
 	}
-	(*io->io)(io, 0, buf, n);
 	sdfree(buf);
 	poperror();
 }
