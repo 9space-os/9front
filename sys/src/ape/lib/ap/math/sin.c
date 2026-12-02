@@ -1,68 +1,121 @@
 /*
-	C program for floating point sin/cos.
-	Calls modf.
-	There are no error exits.
-	Coefficients are #3370 from Hart & Cheney (18.80D).
-*/
+ * 9space: sin, cos (sin.c) and tan (tan.c) are fdlibm's, as OpenBSD's libm
+ * has them (lib/libm/src/s_sin.c, s_cos.c, s_tan.c, with the kernels k_*.c,
+ * e_rem_pio2.c, k_rem_pio2.c beside them): Plan 9's reduced the argument by
+ * a double pi/2 (Hart & Cheney's polynomial), cos(M_PI) 2 ulp off and
+ * sin(M_PI) -0 instead of 1.2246e-16. Types as plain int (32 bits on every
+ * machine and compiler here), ldexp for scalbn (libap has no scalbn with
+ * 9front's compilers), the kernels' declarations in fdlibm.h.
+ */
+/* @(#)s_sin.c 5.1 93/09/24 */
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunPro, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice 
+ * is preserved.
+ * ====================================================
+ */
+
+/* sin(x)
+ * Return sine function of x.
+ *
+ * kernel function:
+ *	__kernel_sin		... sine function on [-pi/4,pi/4]
+ *	__kernel_cos		... cose function on [-pi/4,pi/4]
+ *	__ieee754_rem_pio2	... argument reduction routine
+ *
+ * Method.
+ *      Let S,C and T denote the sin, cos and tan respectively on 
+ *	[-PI/4, +PI/4]. Reduce the argument x to y1+y2 = x-k*pi/2 
+ *	in [-pi/4 , +pi/4], and let n = k mod 4.
+ *	We have
+ *
+ *          n        sin(x)      cos(x)        tan(x)
+ *     ----------------------------------------------------------
+ *	    0	       S	   C		 T
+ *	    1	       C	  -S		-1/T
+ *	    2	      -S	  -C		 T
+ *	    3	      -C	   S		-1/T
+ *     ----------------------------------------------------------
+ *
+ * Special cases:
+ *      Let trig be any of sin, cos, or tan.
+ *      trig(+-INF)  is NaN, with signals;
+ *      trig(NaN)    is that NaN;
+ *
+ * Accuracy:
+ *	TRIG(x) returns trig(x) nearly rounded 
+ */
 
 #include <math.h>
 
-#define	PIO2	1.570796326794896619231e0
-#define p0      .1357884097877375669092680e8
-#define p1     -.4942908100902844161158627e7
-#define p2      .4401030535375266501944918e6
-#define p3     -.1384727249982452873054457e5
-#define p4      .1459688406665768722226959e3
-#define q0      .8644558652922534429915149e7
-#define q1      .4081792252343299749395779e6
-#define q2      .9463096101538208180571257e4
-#define q3      .1326534908786136358911494e3
+#include "fdlibm.h"
 
-static
 double
-sinus(double arg, int quad)
+sin(double x)
 {
-	double e, f, ysq, x, y, temp1, temp2;
-	int k;
+	double y[2],z=0.0;
+	int n, ix;
 
-	x = arg;
-	if(x < 0) {
-		x = -x;
-		quad += 2;
-	}
-	x *= 1/PIO2;	/* underflow? */
-	if(x > 32764) {
-		y = modf(x, &e);
-		e += quad;
-		modf(0.25*e, &f);
-		quad = e - 4*f;
-	} else {
-		k = x;
-		y = x - k;
-		quad += k;
-		quad &= 3;
-	}
-	if(quad & 1)
-		y = 1-y;
-	if(quad > 1)
-		y = -y;
+    /* High word of x. */
+	GET_HIGH_WORD(ix,x);
 
-	ysq = y*y;
-	temp1 = ((((p4*ysq+p3)*ysq+p2)*ysq+p1)*ysq+p0)*y;
-	temp2 = ((((ysq+q3)*ysq+q2)*ysq+q1)*ysq+q0);
-	return temp1/temp2;
+    /* |x| ~< pi/4 */
+	ix &= 0x7fffffff;
+	if(ix <= 0x3fe921fb) {
+	    if(ix<0x3e400000)			/* |x| < 2**-27 */
+	       {if((int)x==0) return x;}	/* generate inexact */
+	    return __kernel_sin(x,z,0);
+	}
+
+    /* sin(Inf or NaN) is NaN */
+	else if (ix>=0x7ff00000) return x-x;
+
+    /* argument reduction needed */
+	else {
+	    n = __ieee754_rem_pio2(x,y);
+	    switch(n&3) {
+		case 0: return  __kernel_sin(y[0],y[1],1);
+		case 1: return  __kernel_cos(y[0],y[1]);
+		case 2: return -__kernel_sin(y[0],y[1],1);
+		default:
+			return -__kernel_cos(y[0],y[1]);
+	    }
+	}
 }
 
 double
-cos(double arg)
+cos(double x)
 {
-	if(arg < 0)
-		arg = -arg;
-	return sinus(arg, 1);
-}
+	double y[2],z=0.0;
+	int n, ix;
 
-double
-sin(double arg)
-{
-	return sinus(arg, 0);
+    /* High word of x. */
+	GET_HIGH_WORD(ix,x);
+
+    /* |x| ~< pi/4 */
+	ix &= 0x7fffffff;
+	if(ix <= 0x3fe921fb) {
+	    if(ix<0x3e46a09e)			/* if x < 2**-27 * sqrt(2) */
+		if(((int)x)==0) return 1.0;	/* generate inexact */
+	    return __kernel_cos(x,z);
+	}
+
+    /* cos(Inf or NaN) is NaN */
+	else if (ix>=0x7ff00000) return x-x;
+
+    /* argument reduction needed */
+	else {
+	    n = __ieee754_rem_pio2(x,y);
+	    switch(n&3) {
+		case 0: return  __kernel_cos(y[0],y[1]);
+		case 1: return -__kernel_sin(y[0],y[1],1);
+		case 2: return -__kernel_cos(y[0],y[1]);
+		default:
+		        return  __kernel_sin(y[0],y[1],1);
+	    }
+	}
 }

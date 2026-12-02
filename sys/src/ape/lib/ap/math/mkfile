@@ -5,6 +5,7 @@ OFILES=\
 	asin.$O\
 	atan.$O\
 	atan2.$O\
+	e_rem_pio2.$O\
 	erf.$O\
 	exp.$O\
 	fabs.$O\
@@ -16,6 +17,10 @@ OFILES=\
 	j0.$O\
 	j1.$O\
 	jn.$O\
+	k_cos.$O\
+	k_rem_pio2.$O\
+	k_sin.$O\
+	k_tan.$O\
 	log.$O\
 	pow.$O\
 	sin.$O\

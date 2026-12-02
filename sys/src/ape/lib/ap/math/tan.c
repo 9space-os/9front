@@ -1,70 +1,78 @@
 /*
-	floating point tangent
+ * 9space: sin, cos (sin.c) and tan (tan.c) are fdlibm's, as OpenBSD's libm
+ * has them (lib/libm/src/s_sin.c, s_cos.c, s_tan.c, with the kernels k_*.c,
+ * e_rem_pio2.c, k_rem_pio2.c beside them): Plan 9's reduced the argument by
+ * a double pi/2 (Hart & Cheney's polynomial), cos(M_PI) 2 ulp off and
+ * sin(M_PI) -0 instead of 1.2246e-16. Types as plain int (32 bits on every
+ * machine and compiler here), ldexp for scalbn (libap has no scalbn with
+ * 9front's compilers), the kernels' declarations in fdlibm.h.
+ */
+/* @(#)s_tan.c 5.1 93/09/24 */
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunPro, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice 
+ * is preserved.
+ * ====================================================
+ */
 
-	A series is used after range reduction.
-	Coefficients are #4285 from Hart & Cheney. (19.74D)
+/* tan(x)
+ * Return tangent function of x.
+ *
+ * kernel function:
+ *	__kernel_tan		... tangent function on [-pi/4,pi/4]
+ *	__ieee754_rem_pio2	... argument reduction routine
+ *
+ * Method.
+ *      Let S,C and T denote the sin, cos and tan respectively on 
+ *	[-PI/4, +PI/4]. Reduce the argument x to y1+y2 = x-k*pi/2 
+ *	in [-pi/4 , +pi/4], and let n = k mod 4.
+ *	We have
+ *
+ *          n        sin(x)      cos(x)        tan(x)
+ *     ----------------------------------------------------------
+ *	    0	       S	   C		 T
+ *	    1	       C	  -S		-1/T
+ *	    2	      -S	  -C		 T
+ *	    3	      -C	   S		-1/T
+ *     ----------------------------------------------------------
+ *
+ * Special cases:
+ *      Let trig be any of sin, cos, or tan.
+ *      trig(+-INF)  is NaN, with signals;
+ *      trig(NaN)    is that NaN;
+ *
+ * Accuracy:
+ *	TRIG(x) returns trig(x) nearly rounded 
  */
 
 #include <math.h>
-#include <errno.h>
 
-static double invpi	  = 1.27323954473516268;
-static double p0	 = -0.1306820264754825668269611177e+5;
-static double p1	  = 0.1055970901714953193602353981e+4;
-static double p2	 = -0.1550685653483266376941705728e+2;
-static double p3	  = 0.3422554387241003435328470489e-1;
-static double p4	  = 0.3386638642677172096076369e-4;
-static double q0	 = -0.1663895238947119001851464661e+5;
-static double q1	  = 0.4765751362916483698926655581e+4;
-static double q2	 = -0.1555033164031709966900124574e+3;
+#include "fdlibm.h"
 
 double
-tan(double arg)
+tan(double x)
 {
-	double sign, temp, e, x, xsq;
-	int flag, i;
+	double y[2],z=0.0;
+	int n, ix;
 
-	flag = 0;
-	sign = 1;
-	if(arg < 0){
-		arg = -arg;
-		sign = -1;
+    /* High word of x. */
+	GET_HIGH_WORD(ix,x);
+
+    /* |x| ~< pi/4 */
+	ix &= 0x7fffffff;
+	if(ix <= 0x3fe921fb) return __kernel_tan(x,z,1);
+
+    /* tan(Inf or NaN) is NaN */
+	else if (ix>=0x7ff00000) return x-x;		/* NaN */
+
+    /* argument reduction needed */
+	else {
+	    n = __ieee754_rem_pio2(x,y);
+	    return __kernel_tan(y[0],y[1],1-((n&1)<<1)); /*   1 -- n even
+							-1 -- n odd */
 	}
-	arg = arg*invpi;   /* overflow? */
-	x = modf(arg, &e);
-	i = e;
-	switch(i%4) {
-	case 1:
-		x = 1 - x;
-		flag = 1;
-		break;
-
-	case 2:
-		sign = - sign;
-		flag = 1;
-		break;
-
-	case 3:
-		x = 1 - x;
-		sign = - sign;
-		break;
-
-	case 0:
-		break;
-	}
-
-	xsq = x*x;
-	temp = ((((p4*xsq+p3)*xsq+p2)*xsq+p1)*xsq+p0)*x;
-	temp = temp/(((xsq+q2)*xsq+q1)*xsq+q0);
-
-	if(flag == 1) {
-		if(temp == 0) {
-			errno = EDOM;
-			if (sign > 0)
-				return HUGE_VAL;
-			return -HUGE_VAL;
-		}
-		temp = 1/temp;
-	}
-	return sign*temp;
 }

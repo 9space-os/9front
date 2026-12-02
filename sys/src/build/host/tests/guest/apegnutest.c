@@ -98,6 +98,16 @@ teststdio(void)
 	check("snprintf(NULL, 0) counts", snprintf(NULL, 0, "%d", 12345) == 5, NULL);
 	check("strtold", strtold("2.5", NULL) == 2.5L, NULL);
 	check("C99 math (float, long double)", sqrtf(16.0f) == 4.0f && fabsl(-2.0L) == 2.0L, NULL);
+	{
+		/* APE's sin, cos, tan (fdlibm's since 2026-12-02): Plan 9's gave
+		 * cos(M_PI) 2 ulp off and sin(M_PI) -0; volatile: no folding */
+		volatile double pi = M_PI, big = 1e22, q = M_PI/4;
+		double c = cos(pi), s = sin(pi), sb = sin(big), t = tan(q);
+
+		check("sin, cos, tan (double) correctly reduced",
+			c == -0x1p+0 && s == 0x1.1a62633145c07p-53 && sb == -0x1.b453ab76bf397p-1 && t == 0x1.fffffffffffffp-1,
+			"cos(pi) %a sin(pi) %a sin(1e22) %a tan(pi/4) %a", c, s, sb, t);
+	}
 	swprintf(wb, 32, L"%ls-%d", L"ab", 7);
 	check("swprintf", wcscmp(wb, L"ab-7") == 0, NULL);
 
