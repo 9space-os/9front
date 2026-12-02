@@ -235,6 +235,7 @@ main(void)
 	procinit0();
 	mmu1init();
 	links();
+	socearly();	/* before the devices: their dma setup needs vf's soc.dmaflush */
 	chandevreset();
 	socinit();	/* the board's: vf's watchdog (*watchdog=) */
 	userinit();
@@ -323,9 +324,33 @@ reboot(void*, void *code, ulong size)
 	rebootjump(PHYSKTZERO, code, size);
 }
 
-/* dma is coherent on qemu's virt machine */
+/*
+ * dma is coherent on qemu's virt machine; where it is not (the
+ * JH7110: Linux gives its ccache the non-coherent cache operations),
+ * the board's soc.dmaflush writes the range back and invalidates it,
+ * whole 64-byte lines. Called before a transfer (both ways: no dirty
+ * line written back over the device's data later) and after one into
+ * memory (lines loaded meanwhile); FreeBSD's bus_dmamap_sync's order.
+ * A buffer the device writes must start on a line and fill its lines,
+ * else a cpu write beside it meanwhile lands over the device's data:
+ * so it is on vf (sdmalloc and the dwmmc bounce: pages; etherdwmac's
+ * receive blocks: BLOCKALIGN 64, 1536 bytes). Only kernel memory
+ * (KZERO) has a physical address here; nothing else is passed, said
+ * once if it were.
+ */
 void
-dmaflush(int, void*, ulong)
+dmaflush(int, void *p, ulong n)
 {
+	static int said;
+
 	coherence();
+	if(soc.dmaflush == nil || n == 0)
+		return;
+	if((uintptr)p < KZERO || (uintptr)p >= KLIMIT){
+		if(!said++)
+			print("dmaflush: %#p not kernel memory: not flushed (pc %#p)\n",
+				p, getcallerpc(&p));
+		return;
+	}
+	(*soc.dmaflush)(PADDR(p), n);
 }

@@ -477,7 +477,7 @@ dmawait(Ctlr *c, int write)
 		sts = rd(c, r);
 		if(sts & Iderr)
 			break;
-		coherence();
+		dmaflush(0, c->dmalast, 16);	/* the idmac's write, not our cached line */
 		if((((volatile u32int*)c->dmalast)[0] & Desown) == 0){
 			wr(c, r, sts);
 			return 0;
