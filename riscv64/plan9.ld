@@ -40,6 +40,14 @@ SECTIONS
 	.gcc_except_table : {
 		*(.gcc_except_table .gcc_except_table.*)
 	} :text
+	/* the linker's build-id (gcc's and clang's --build-id): one build of
+	 * the program told from another; Mesa's dl_iterate_phdr (no program
+	 * headers of its own for it) finds it by these symbols */
+	.note.gnu.build-id : {
+		PROVIDE(__build_id_start = .);
+		KEEP(*(.note.gnu.build-id))
+		PROVIDE(__build_id_end = .);
+	} :text
 	PROVIDE(etext = .);
 
 	. = ALIGN(0x1000);

@@ -4,10 +4,14 @@
  * dladdr and dl_iterate_phdr on 9front (headers in ../include): a
  * statically linked program is the only object. Its ELF and program
  * headers are in memory at __ehdr_start (the first PT_LOAD starts at
- * file offset 0). The linker script keeps no notes, so a PT_NOTE with
- * a GNU build-id is added: a hash of the program's text, which changes
- * with every build as a real build-id would (Mesa's build_id.c, for
- * hasvk's device and pipeline cache UUIDs).
+ * file offset 0). A PT_NOTE with the GNU build-id is added (Mesa's
+ * build_id.c: zink's cache key, hasvk's and radv's device and pipeline
+ * cache UUIDs): the linker's (gcc's and clang's --build-id; plan9.ld
+ * keeps it between __build_id_start and __build_id_end, in no program
+ * header of its own). A program linked without one gets a hash of its
+ * text instead, which changes with every build as a real build-id
+ * would, but reads the whole text in every process (zink asks at each
+ * start: some 50 ms for a 30 MB program).
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -16,6 +20,8 @@
 #include <dlfcn.h>
 
 extern const char __ehdr_start[] __attribute__((weak));
+extern const char __build_id_start[] __attribute__((weak));
+extern const char __build_id_end[] __attribute__((weak));
 
 enum { Maxph = 16, Idlen = 20 };
 
@@ -44,6 +50,7 @@ init(void)
 	const ElfW(Phdr) *p;
 	const unsigned char *text;
 	uint64_t h[3];
+	size_t textsz;
 	int i, n;
 
 	if(nph >= 0)
@@ -59,12 +66,21 @@ init(void)
 		ph[i] = p[i];
 		if(text == NULL && p[i].p_type == PT_LOAD){
 			text = (const unsigned char*)(uintptr_t)p[i].p_vaddr;
-			h[0] = fnv(text, p[i].p_filesz, 0xcbf29ce484222325ULL);
-			h[1] = fnv(text, p[i].p_filesz, h[0] ^ 0x9e3779b97f4a7c15ULL);
-			h[2] = fnv(text, p[i].p_filesz, h[1] ^ 0xc2b2ae3d27d4eb4fULL);
+			textsz = p[i].p_filesz;
 		}
 	}
-	if(text != NULL){
+	if(__build_id_start != NULL && __build_id_end - __build_id_start > (long)sizeof(ElfW(Nhdr))){
+		/* the linker's note */
+		memset(&ph[n], 0, sizeof ph[n]);
+		ph[n].p_type = PT_NOTE;
+		ph[n].p_vaddr = (uintptr_t)__build_id_start;
+		ph[n].p_filesz = __build_id_end - __build_id_start;
+		ph[n].p_memsz = ph[n].p_filesz;
+		n++;
+	}else if(text != NULL){
+		h[0] = fnv(text, textsz, 0xcbf29ce484222325ULL);
+		h[1] = fnv(text, textsz, h[0] ^ 0x9e3779b97f4a7c15ULL);
+		h[2] = fnv(text, textsz, h[1] ^ 0xc2b2ae3d27d4eb4fULL);
 		note.nhdr.n_namesz = 4;
 		note.nhdr.n_descsz = Idlen;
 		note.nhdr.n_type = NT_GNU_BUILD_ID;
