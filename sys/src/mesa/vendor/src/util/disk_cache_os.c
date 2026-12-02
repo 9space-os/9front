@@ -82,9 +82,12 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
 
 #ifdef ENABLE_SHADER_CACHE
 
-/* a file's size on disk: 9front's stat has no st_blocks, its length is what it takes */
+/* a file's size on disk: 9front's stat has no st_blocks, its length in
+ * 512-byte blocks (as st_blocks * 512: the cache's size stays a multiple
+ * of 512, which disk_cache_size_is_valid checks; an exact length made it
+ * invalid and every disk_cache_create counted the cache's files anew) */
 #if DETECT_OS_PLAN9
-#define ST_BYTES(sb) ((uint64_t)(sb).st_size)
+#define ST_BYTES(sb) (((uint64_t)(sb).st_size + 511) & ~(uint64_t)511)
 #else
 #define ST_BYTES(sb) ((uint64_t)(sb).st_blocks * 512)
 #endif
