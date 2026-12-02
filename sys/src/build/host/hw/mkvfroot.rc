@@ -74,33 +74,15 @@ chgrp $user /n/newfs.other/usr/$user^('' /tmp)
 chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
 
 echo '###' configure the machine
-# as the installer's configether and bootsetup: a name, both ports in ndb
-# (termrc and cpurc configure the ports ndb lists for
-# $sysname), #l1 bound (lib/namespace binds #l0 only; the cable may be in
-# either port), and a plan9.ini on the FAT partition that boots the card.
-# Both rc files run mcprc: the MCP server (tools/mcp) once its token is in
-# /cfg/$sysname/mcptoken (a secret: put there by hand, not by this script)
+# as the installer's configether and bootsetup, from the files both
+# installers use (sys/src/boot/vf: the card image's mkdisk.rc copies
+# the same): /cfg/vf2's cpurc and termrc (#l1 bound, both ports into ndb
+# on the first boot, the MCP server by mcprc once /cfg/vf2/mcptoken, a
+# secret, is put in by hand) and the FAT partition's plan9.ini
 sysname=vf2
 mkdir -p /n/newfs/cfg/$sysname
-for(f in cpurc termrc){
-	echo 'bind -qa ''#l1'' /net	# the second port' > /n/newfs/cfg/$sysname/$f
-	echo '. /cfg/$sysname/mcprc' >> /n/newfs/cfg/$sysname/$f
-}
-cat <<'EOF' > /n/newfs/cfg/$sysname/mcprc
-# the MCP server (tools/mcp): an agent on the host reaches the board over HTTP
-# (:8090, the token in /cfg/$sysname/mcptoken); no -disks: rc commands lose #S
-if(test -x /$cputype/bin/9front-mcp && test -r /cfg/$sysname/mcptoken){
-	mkdir -p /tmp/mcp
-	/$cputype/bin/9front-mcp -http 'tcp!*!8090' -tokenfile /cfg/$sysname/mcptoken -dir /tmp/mcp -deny /sys/lib/mcp/deny >[2]/tmp/mcp.log </dev/null &
-}
-EOF
-# both ports, with a cable or not: it may move from one to the other
-ethers=()
-for(e in '#l0' '#l1')
-	if(test -e $e)
-		ethers=($ethers `{cat $e/ether*/addr})
-~ $#ethers 0 && fail no ethernet port
-{echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
+for(f in cpurc termrc mcprc)
+	cp $src/sys/src/boot/vf/cfg/$f /n/newfs/cfg/$sysname/$f || fail cfg $f
 test -f /srv/dos || dossrv
 mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
 # the board's plan9.ini (sys/src/boot/vf/plan9.ini, as guest/mkdisk.rc
@@ -114,7 +96,6 @@ mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
 		echo 'service='$service
 	}
 	echo 'nobootprompt=local!/dev/sdM0/fs -A'
-	echo 'sysname='$sysname
 } > /n/9fat/plan9.ini || fail plan9.ini
 cat /n/9fat/plan9.ini
 unmount /n/9fat

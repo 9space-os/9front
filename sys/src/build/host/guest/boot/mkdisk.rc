@@ -136,6 +136,10 @@ st=$status
 cat /tmp/mkfs.err
 if(! ~ $st '' || grep -s '^mkfs: ' /tmp/mkfs.err) fail mkfs $st
 if(~ $M vf){
+	# /cfg/vf2 as hw/mkvfroot.rc writes it, from the same files
+	mkdir -p /n/newfs/cfg/vf2
+	for(f in cpurc termrc mcprc)
+		cp /n/src9/sys/src/boot/vf/cfg/$f /n/newfs/cfg/vf2/$f || fail cfg $f
 	echo sync > /n/newfs.adm/ctl
 	echo halt > /n/newfs.adm/ctl
 }

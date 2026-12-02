@@ -41,6 +41,9 @@ for f in $need; do
 done
 
 echo "stage the distribution"
+# the VisionFive 2 as the board's own install (mkvfroot over vf2dist):
+# with its native toolchains and the MCP server
+if [ "$M" = vf ]; then export DEV=${DEV-gcc,go,clang} MCP=${MCP-1}; fi
 objtype=$A bash "$ROOT/sys/src/build/host/guest/stage-dist.sh" "$CLI_DIR/src9"
 if [ $A = riscv64 ]; then
 	cp "$ROOT/sys/src/boot/${M:-virt}/boot.scr" "$CLI_DIR/src9/.boot.scr"
