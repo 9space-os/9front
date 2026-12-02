@@ -983,7 +983,7 @@ voutproc(void*)
 	}
 }
 
-/* init0's kprocinit: voutproc, once eve is set */
+/* for init0 (addkprocinit): voutproc, once eve is set */
 static void
 voutkprocs(void)
 {
@@ -1038,7 +1038,7 @@ voutpicture(int dvi)
 	curdvi = dvi;
 	addclock0link(hotplugtick, 1000);
 	if(getconf("*voutmode") == nil)
-		kprocinit = voutkprocs;	/* *voutmode= keeps its mode */
+		addkprocinit(voutkprocs);	/* *voutmode= keeps its mode */
 	/* the console and devdraw on it (screen.c), over the pattern */
 	if(screeninit(m->ha, m->va, 32, fb) < 0)
 		print("vout: no memory for the screen\n");

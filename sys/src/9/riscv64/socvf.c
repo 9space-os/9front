@@ -355,13 +355,20 @@ enum {
 
 static volatile u32int *tempsensor;	/* volatile: device registers */
 
+/* the sensor's reading in milli-degrees */
+static long
+tempmc(void)
+{
+	return ((tempsensor[0] >> 16) & 0xFFF) * 237500L / 4094 - 81100;
+}
+
 static long
 cputempread(Chan*, void *a, long n, vlong off)
 {
 	char buf[32];
 	long t;
 
-	t = ((tempsensor[0] >> 16) & 0xFFF) * 237500L / 4094 - 81100;
+	t = tempmc();
 	snprint(buf, sizeof buf, "%ld±1\n", (t + (t < 0 ? -500 : 500)) / 1000);
 	return readstr(off, a, n, buf);
 }
@@ -421,6 +428,22 @@ pmicread(int r)
 	if((*pmic.bus->io)(&pmic, pkt, 2, 1) != 3)
 		return -1;
 	return pkt[2];
+}
+
+/* pmic register r <- v; -1 on an error */
+static int
+pmicwrite(int r, int v)
+{
+	uchar pkt[3];
+
+	if(pmic.bus == nil)
+		return -1;
+	pkt[0] = pmic.addr<<1;
+	pkt[1] = r;
+	pkt[2] = v;
+	if((*pmic.bus->io)(&pmic, pkt, 3, 0) != 3)
+		return -1;
+	return 0;
 }
 
 /* a dcdc's millivolts from its register's value */
@@ -483,6 +506,89 @@ enum {
 	Clkdiv		= 0xFFFFFF,
 };
 
+/*
+ * step 3: the 1500 MHz point, cpu_core ÷1, only from a kproc that
+ * watches the temperature each second: at 85C cpu_core ÷2 (750 MHz,
+ * the voltage stays at 1040mV, allowed there), back to ÷1 below 75C.
+ * Until the kproc runs (boot up to userinit) the cpu stays at ÷2.
+ */
+static int cpumhz;		/* the measured clock (#P/cputype) */
+static int measuremhz(void);
+
+static void
+coreclock(int div)
+{
+	volatile u32int *crg;	/* volatile: device registers */
+
+	crg = vmap(Syscrg, 0x400);
+	crg[1] = (crg[1] & ~Clkdiv) | div;
+	coherence();
+	cpumhz = measuremhz();
+}
+
+static void
+oppproc(void*)
+{
+	long t;
+	int fast;
+
+	coreclock(1);
+	fast = 1;
+	print("vfopp: cpu clock %d MHz\n", cpumhz);
+	for(;;){
+		tsleep(&up->sleep, return0, nil, 1000);
+		if(tempsensor == nil)
+			continue;
+		t = tempmc();
+		if(fast && t >= 85000){
+			coreclock(2);
+			fast = 0;
+			print("vfopp: %ld.%ldC: cpu clock %d MHz\n", t/1000, t%1000/100, cpumhz);
+		}else if(!fast && t < 75000){
+			coreclock(1);
+			fast = 1;
+			print("vfopp: %ld.%ldC: cpu clock %d MHz\n", t/1000, t%1000/100, cpumhz);
+		}
+	}
+}
+
+static void
+oppkprocs(void)
+{
+	kproc("vfopp", oppproc, nil);
+}
+
+/*
+ * step 2: vdd_cpu (the pmic's dcdc2) from u-boot's 900mV to the 1500
+ * MHz point's 1040mV (54: 500mV + 54 × 10mV; bit 7 kept as read), the
+ * cpu still at 750 MHz (pll0 1500 ÷2): voltage before frequency. Read
+ * back after 10ms; on a mismatch or an i2c error the old value again.
+ */
+static void
+vddcpu(void)
+{
+	int old, v, rb;
+
+	if((old = pmicread(0x14)) < 0){
+		print("vfopp: no pmic: vdd_cpu left alone\n");
+		return;
+	}
+	v = (old & 0x80) | 54;
+	if(pmicwrite(0x14, v) == 0){
+		microdelay(10000);
+		if((rb = pmicread(0x14)) == v && dcdcmv(rb) == 1040){
+			print("vfopp: vdd_cpu %d mV\n", dcdcmv(rb));
+			addkprocinit(oppkprocs);	/* step 3, once the kproc can watch */
+			return;
+		}
+	}else
+		rb = -1;
+	pmicwrite(0x14, old);
+	microdelay(10000);
+	print("vfopp: vdd_cpu read back %#ux, not %#ux: put back to %#ux, now %#ux\n",
+		rb, v, old, pmicread(0x14));
+}
+
 static void
 vfopp(void)
 {
@@ -514,9 +620,12 @@ vfopp(void)
 	microdelay(1000);
 	crg[0] = (crg[0] & ~Clkmux) | 1<<24;	/* cpu_root: pll0 */
 	coherence();
-	if((ss[0x24/4] & 0x3F) != 2 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 2)
+	if((ss[0x24/4] & 0x3F) != 2 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 2){
 		print("vfopp: pll0 %#ux cpu_root %#ux cpu_core %#ux after the change\n",
 			ss[0x24/4], crg[0], crg[1]);
+		return;
+	}
+	vddcpu();
 }
 
 /*
@@ -524,8 +633,6 @@ vfopp(void)
  * csr (u-boot sets the clock; nothing here changes it), as #P/cputype
  * ("name MHz", as pc's)
  */
-static int cpumhz;
-
 static long
 cputyperead(Chan*, void *a, long n, vlong off)
 {
@@ -535,17 +642,28 @@ cputyperead(Chan*, void *a, long n, vlong off)
 	return readstr(off, a, n, buf);
 }
 
-static void
-cpuclock(void)
+/* this hart's cycles over 10 ms of the time csr, at splhi: the same hart throughout */
+static int
+measuremhz(void)
 {
-	uvlong hz, t0, c0;
+	uvlong hz, t0, c0, c1;
+	int s;
 
+	s = splhi();
 	fastticks(&hz);
 	t0 = vcycles();
 	c0 = cpucycles();
 	while(vcycles() - t0 < hz/100)
 		;
-	cpumhz = (cpucycles() - c0 + 5000) / 10000;
+	c1 = cpucycles();
+	splx(s);
+	return (c1 - c0 + 5000) / 10000;
+}
+
+static void
+cpuclock(void)
+{
+	cpumhz = measuremhz();
 	print("cpu clock %d MHz\n", cpumhz);
 	addarchfile("cputype", 0444, cputyperead, nil);
 }
@@ -643,11 +761,11 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
+	i2c5init();
 	if(getconf("*vfopp") != nil)
 		vfopp();
 	trnginit();
 	tempinit();
 	cpuclock();
-	i2c5init();
 	voutinit();	/* *vout=: the display domain (vout.c), after the watchdog */
 }

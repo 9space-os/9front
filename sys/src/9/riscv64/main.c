@@ -25,12 +25,22 @@ isaconfig(char *, int, ISAConf *)
 /*
  *  starting place for first process
  */
-void	(*kprocinit)(void);
+/* the board's kprocs (vout.c's hot-plug, socvf.c's thermal watch): kproc needs eve, set by init0 */
+static void	(*kprocinits[4])(void);
+static int	nkprocinit;
+
+void
+addkprocinit(void (*f)(void))
+{
+	if(nkprocinit < nelem(kprocinits))
+		kprocinits[nkprocinit++] = f;
+}
 
 void
 init0(void)
 {
 	char buf[2*KNAMELEN], **sp;
+	int i;
 
 	chandevinit();
 
@@ -46,8 +56,8 @@ init0(void)
 		poperror();
 	}
 	kproc("alarm", alarmkproc, 0);
-	if(kprocinit != nil)
-		kprocinit();	/* the board's kprocs (vout.c's hot-plug): kproc needs eve, set by now */
+	for(i = 0; i < nkprocinit; i++)
+		kprocinits[i]();
 
 	sp = (char**)(USTKTOP-sizeof(Tos) - 8 - sizeof(sp[0])*4);
 	sp[3] = sp[2] = sp[1] = nil;
