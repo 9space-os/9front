@@ -387,6 +387,51 @@ testshm(void)
 }
 
 /*
+ * 9space: a shared memory object mapped by a program that inherited its
+ * segment (attached by the parent, kept over fork and exec): its own
+ * segattach fails ("segments overlap") and APE takes the attached one.
+ * Before, the mmap failed: on the X1 every program wsys started could not
+ * map Mesa's shader cache index, so the cache stayed off.
+ */
+static void
+testshminherit(char *argv0)
+{
+	char *p;
+	int fd, pid, st;
+
+	fd = shm_open("/apegnutest.inherit", O_RDWR|O_CREAT|O_EXCL, 0600);
+	if(fd < 0){
+		check("shm_open for the inherit test", 0, "%s", strerror(errno));
+		return;
+	}
+	ftruncate(fd, 4096);
+	p = mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+	if(p == MAP_FAILED){
+		check("mmap for the inherit test", 0, "%s", strerror(errno));
+		close(fd);
+		shm_unlink("/apegnutest.inherit");
+		return;
+	}
+	strcpy(p, "inherited");
+	st = -1;
+	switch(pid = fork()){
+	case -1:
+		break;
+	case 0:
+		execl(argv0, argv0, "-shm", NULL);
+		_exit(2);
+	default:
+		waitpid(pid, &st, 0);
+	}
+	check("a shm object whose segment the program inherited maps (after exec)",
+		pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0, "status %#x", st);
+	check("and the child's write is the parent's memory", strcmp(p, "child") == 0, "%s", p);
+	munmap(p, 4096);
+	close(fd);
+	shm_unlink("/apegnutest.inherit");
+}
+
+/*
  * 9front-ng: a dup of a file (a mounted one: not a stream) polled, the
  * original read, as libwayland does with its fd sources: both read through
  * one buffer, in order; another open of the file has its own offset
@@ -1633,11 +1678,24 @@ main(int argc, char **argv)
 	/* testmanyfds' child: is fd argv[2] open? */
 	if(argc == 3 && strcmp(argv[1], "-fd") == 0)
 		exit(fcntl(atoi(argv[2]), F_GETFL) < 0);
+	/* testshminherit's child: the object, mapped again after exec */
+	if(argc == 2 && strcmp(argv[1], "-shm") == 0){
+		char *p;
+		int fd;
+
+		fd = shm_open("/apegnutest.inherit", O_RDWR, 0);
+		p = fd >= 0 ? mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+		if(p == MAP_FAILED || strcmp(p, "inherited") != 0)
+			exit(1);
+		strcpy(p, "child");
+		exit(0);
+	}
 	teststdio();
 	testalloc();
 	testmmap();
 	testmunmap();
 	testshm();
+	testshminherit(argv[0]);
 	testseals();
 	testentropy();
 	testc11threads();

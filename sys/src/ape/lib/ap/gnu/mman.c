@@ -477,6 +477,56 @@ shmva(char *name, uintptr_t *va, size_t *len)
 	return 1;
 }
 
+/*
+ * whether this process has the segment at [va, va+len) attached already:
+ * segments are inherited over rfork and exec, so a child of a process that
+ * mapped one (wsys, ui: Mesa's shader cache index) has it, its own
+ * segattach fails ("segments overlap") and APE did not know it. A shared
+ * segment's address is unique while any process has it attached
+ * (segment(3): no address of one's own in the shared region), so the
+ * address names it.
+ */
+static int
+shminherited(uintptr_t va, size_t len)
+{
+	char path[64], *buf, *l, *e, *f;
+	uintptr_t a, z;
+	long r;
+	int fd, n, m, found;
+
+	snprintf(path, sizeof path, "#p/%d/segment", getpid());
+	if((fd = _OPEN(path, OREAD9)) < 0)
+		return 0;
+	m = 16384;
+	if((buf = malloc(m)) == NULL){
+		_CLOSE(fd);
+		return 0;
+	}
+	n = 0;
+	while(n < m-1 && (r = _READ(fd, buf+n, m-1-n)) > 0)
+		n += r;
+	_CLOSE(fd);
+	buf[n] = 0;
+	found = 0;
+	for(l = buf; !found && *l != 0; l = e){
+		if((e = strchr(l, '\n')) == NULL)
+			e = l + strlen(l);
+		else
+			*e++ = 0;
+		/* "Shared    400002400000 400012400000   59" (a type, maybe R, start, end, ref) */
+		if(strncmp(l, "Shared", 6) != 0)
+			continue;
+		f = l + 6;
+		while(*f == ' ' || *f == 'R')
+			f++;
+		a = strtoull(f, &f, 16);
+		z = strtoull(f, NULL, 16);
+		found = a == va && z - a == len;
+	}
+	free(buf);
+	return found;
+}
+
 static Shm *
 shmfind(void *p)
 {
@@ -632,6 +682,8 @@ shmmap(int fd, size_t len, off_t off, int writable)
 		return MAP_FAILED;
 	}
 	p = _SEGATTACH(0, name, NULL, 0);
+	if(p == (void *)-1 && shminherited(va, slen))
+		p = (void *)va;	/* inherited: attached already, at its address */
 	if(p == (void *)-1){
 		_syserrno();
 		free(s);
