@@ -507,11 +507,20 @@ enum {
 };
 
 /*
- * step 3: the 1500 MHz point, cpu_core ÷1, only from a kproc that
- * watches the temperature each second: at 85C cpu_core ÷2 (750 MHz,
- * the voltage stays at 1040mV, allowed there), back to ÷1 below 75C.
- * Until the kproc runs (boot up to userinit) the cpu stays at ÷2.
+ * step 3: the operating points by load, from a kproc (once it can
+ * watch; until then the cpu stays at 750 MHz): 1500 MHz at 1.04V when a
+ * hart is busy (above half of the last second), 375 MHz (cpu_core ÷4)
+ * at 0.8V when every hart has been mostly idle (below a fifth) for 3 s;
+ * both points of the device tree's table. The voltage goes up before
+ * the clock, the clock down before the voltage; a pmic write that does
+ * not read back keeps the higher voltage (allowed at every point). At
+ * 85C the slow point until below 75C, said on the console.
  */
+enum {
+	Vfast	= 54,	/* dcdc2: 500mV + 54 × 10mV = 1040mV, the 1500 MHz point */
+	Vslow	= 30,	/* 800mV, the 375 to 750 MHz points */
+};
+
 static int cpumhz;		/* the measured clock (#P/cputype) */
 static int measuremhz(void);
 
@@ -526,29 +535,109 @@ coreclock(int div)
 	cpumhz = measuremhz();
 }
 
+/* vdd_cpu to dcdc2 value v (bit 7 kept), read back after 10ms; -1 if not */
+static int
+setvdd(int v)
+{
+	int old;
+
+	if((old = pmicread(0x14)) < 0)
+		return -1;
+	v |= old & 0x80;
+	if(pmicwrite(0x14, v) < 0)
+		return -1;
+	tsleep(&up->sleep, return0, nil, 10);
+	return pmicread(0x14) == v? 0: -1;
+}
+
+/* the busiest hart's busy percent over about the last second */
+static int
+busiest(void)
+{
+	Mach *mp;
+	int i, b, max;
+
+	max = 0;
+	for(i = 0; i < conf.nmach; i++){
+		mp = MACHP(i);
+		if(mp == nil || mp->PMach.perf.period == 0)
+			continue;
+		b = 100 - (uvlong)mp->PMach.perf.avg_inidle*100/mp->PMach.perf.period;
+		if(b > max)
+			max = b;
+	}
+	return max;
+}
+
+/* the first change each way says the clock and the voltage read back */
+static void
+oppsay(int fast)
+{
+	static int said[2];
+	int v;
+
+	if(said[fast]++)
+		return;
+	v = pmicread(0x14);
+	print("vfopp: %s: cpu clock %d MHz, vdd_cpu %d mV\n",
+		fast? "busy": "idle", cpumhz, v < 0? -1: dcdcmv(v));
+}
+
 static void
 oppproc(void*)
 {
 	long t;
-	int fast;
+	int fast, hot, quiet, busy;
 
-	coreclock(1);
-	fast = 1;
-	print("vfopp: cpu clock %d MHz\n", cpumhz);
+	/*
+	 * cpu_core ÷2 at 1.04V, step 1 and 2; should this first pmic write
+	 * not read back, the cpu stays there (750 MHz at the boot voltage),
+	 * never going to 375 MHz before it has been fast once
+	 */
+	fast = 0;
+	if(setvdd(Vfast) == 0){
+		coreclock(1);
+		fast = 1;
+	}
+	print("vfopp: cpu clock %d MHz, by load from now\n", cpumhz);
+	hot = quiet = 0;
 	for(;;){
 		tsleep(&up->sleep, return0, nil, 1000);
-		if(tempsensor == nil)
+		t = tempsensor != nil? tempmc(): 0;
+		if(!hot && t >= 85000){
+			hot = 1;
+			if(fast){
+				coreclock(4);
+				setvdd(Vslow);
+				fast = 0;
+			}
+			print("vfopp: %ld.%ldC: cpu clock %d MHz\n", t/1000, t%1000/100, cpumhz);
 			continue;
-		t = tempmc();
-		if(fast && t >= 85000){
-			coreclock(2);
-			fast = 0;
-			print("vfopp: %ld.%ldC: cpu clock %d MHz\n", t/1000, t%1000/100, cpumhz);
-		}else if(!fast && t < 75000){
-			coreclock(1);
-			fast = 1;
-			print("vfopp: %ld.%ldC: cpu clock %d MHz\n", t/1000, t%1000/100, cpumhz);
 		}
+		if(hot){
+			if(t >= 75000)
+				continue;
+			hot = 0;
+			print("vfopp: %ld.%ldC: the clock by load again\n", t/1000, t%1000/100);
+		}
+		busy = busiest();
+		if(busy >= 50){
+			quiet = 0;
+			if(!fast && setvdd(Vfast) == 0){
+				coreclock(1);
+				fast = 1;
+				oppsay(1);
+			}
+		}else if(busy < 20){
+			if(fast && ++quiet >= 3){
+				coreclock(4);
+				setvdd(Vslow);
+				fast = 0;
+				quiet = 0;
+				oppsay(0);
+			}
+		}else
+			quiet = 0;
 	}
 }
 
