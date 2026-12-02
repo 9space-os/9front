@@ -1,0 +1,51 @@
+From 62dc7246909354c0a2d3bd5689149a3b71598cdb Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 2 Dec 2026 19:19:11 +0100
+Subject: [PATCH] sdmmc: sdswitchfunc reads the switch status before changing
+ the clock
+
+sdswitchfunc sent CMD6, then for a set function changed the bus clock
+(with 10ms waits around it), and only then read the 64-byte switch
+status. The switch takes effect after that status block (the SD
+spec's CMD6), and Linux reads it completely before it sets the new
+timing and clock. Now the status is read first, at the old clock,
+then the clock changes.
+
+Tested on the VisionFive 2 (riscv64, dw_mmc, SD card at 50 MHz high
+speed): the status block reads correctly (function group 1 switched to
+high speed) in every boot, and the card works at 50 MHz. Compiled for
+pc and pc64; the other hosts using sdmmc (bcm, bcm64, imx8, zynq) are
+neither compiled nor tested here.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/port/sdmmc.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/9/port/sdmmc.c b/sys/src/9/port/sdmmc.c
+index d74c997bd..6ddeecc38 100644
+--- a/sys/src/9/port/sdmmc.c
++++ b/sys/src/9/port/sdmmc.c
+@@ -430,13 +430,18 @@ sdswitchfunc(Card *card, int arg)
+ 	}
+ 	(*io->iosetup)(io, 0, buf, n, 1);
+ 	(*io->cmd)(io, &SWITCH_FUNC, arg, r);
++	/*
++	 * the 64-byte status first, at the old clock, then the new
++	 * clock: the switch takes effect after the status (the SD
++	 * spec's CMD6), as Linux does it
++	 */
++	(*io->io)(io, 0, buf, n);
+ 	if((arg & 0xFFFFFFF0) == Setfunc){
+ 		card->busspeed = (arg & Hispeed) != 0? SDfreqhs: SDfreq;
+ 		tsleep(&up->sleep, return0, nil, 10);
+ 		(*io->bus)(io, 0, card->busspeed);
+ 		tsleep(&up->sleep, return0, nil, 10);
+ 	}
+-	(*io->io)(io, 0, buf, n);
+ 	sdfree(buf);
+ 	poperror();
+ }
+-- 
+2.56.1
+
