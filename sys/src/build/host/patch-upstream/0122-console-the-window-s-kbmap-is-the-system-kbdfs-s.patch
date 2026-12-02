@@ -1,0 +1,63 @@
+From 83c251bdaf44a41a003d276c9a5102db98c8676e Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 2 Dec 2026 00:54:30 +0100
+Subject: [PATCH] console: the window's kbmap is the system kbdfs's
+
+In rio, console starts a kbdfs of its own for the serial console's
+window. It only edits the lines of the runes rio sends, which the
+system kbdfs (bootrc's, /srv/cons) has already mapped, so its own
+kbmap maps nothing: a kbmap written in that window (cat
+/sys/lib/kbmap/de >/dev/kbmap, kbmap(1)) went to it and was lost,
+while the keyboard kept its map.
+
+console now binds the system kbdfs's kbmap over the window's
+/dev/kbmap. The other way, kbdfs passing its kbmap on, would need
+code in kbdfs for a file it does not use in that mode. When that
+fails (no /srv/cons, the mount or the bind refused) the window says
+"console: no system kbmap: <error>" and goes on as before.
+
+Test (VisionFive 2, console=0, rio): in the console window, de
+written to /dev/kbmap shows in /srv/cons's kbmap (scancode 21: 121
+'y' -> 122 'z'), us puts it back; the bind in seven boots of eight
+(the one without most likely still ran the old file, replaced just
+before; not seen again). Each failure tried by hand in a copy (a
+missing srv, a missing mount point, a missing file to bind): the
+message comes, the window goes on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ rc/bin/console | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/rc/bin/console b/rc/bin/console
+index 87f24a726..3d212f889 100755
+--- a/rc/bin/console
++++ b/rc/bin/console
+@@ -8,7 +8,23 @@ if(! ~ $#a 0){
+ 	if(! ~ $a /* '#'*)
+ 		a=/dev/eia^$a
+ 	if(test -e /dev/kbd){
+-		@{rfork ns; aux/kbdfs; exec $* </dev/cons >/dev/cons >[2=1]} | tee $a
++		@{
++			rfork ns
++			aux/kbdfs
++			# this kbdfs only edits the lines of the runes rio sends: the
++			# keyboard's map is the system kbdfs's (bootrc's /srv/cons);
++			# without it the window goes on, its kbmap mapping nothing
++			e=()
++			if(! test -e /srv/cons)
++				e=(no /srv/cons)
++			if(~ $#e 0)
++				e=`{mount /srv/cons /n/kbdfs >[2=1]}
++			if(~ $#e 0)
++				e=`{bind /n/kbdfs/kbmap /dev/kbmap >[2=1]}
++			if(! ~ $#e 0)
++				echo console: no system kbmap: $e >[1=2]
++			exec $* </dev/cons >/dev/cons >[2=1]
++		} | tee $a
+ 		exit
+ 	}
+ }
+-- 
+2.56.1
+

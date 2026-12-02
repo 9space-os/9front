@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 on them there (2026-12-02).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 and 0122 on them there (2026-12-02).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -235,6 +235,7 @@ change is then front's.
 | 0119 | usbxhci: a bulk or interrupt transfer's TRB does not cross 64 KB (xHCI 6.4.1: in 64 KB pieces, a bounce buffer for one that crosses) | spec conformance |
 | 0120 | usb: SuperSpeed bulk endpoints get their companion's bMaxBurst (nusb/lib, devusb's "maxburst n", usbxhci's endpoint context; usb(3)) | spec conformance |
 | 0121 | dossrv: a track's I/O stops at the volume's end (a volume not a multiple of the sectors per track: the last track's write failed) | bug |
+| 0122 | console: the window's kbmap is the system kbdfs's (a kbmap written in the serial console's window was lost) | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1356,4 +1357,19 @@ its free space: without the fix "error on fill.bin after 10092544 bytes";
 with it cmp equal, also after a remount, the image stays 10240000 bytes,
 fsck.fat clean (19811/19811 clusters), mcopy gives the same md5. Written by
 the riscv session on `upstream` (772b55991).
+
+### 0122 console: the window's kbmap is the system kbdfs's
+
+In rio, console(1)'s window runs a kbdfs of its own, which only edits the
+lines of runes rio sends; the system kbdfs (bootrc's /srv/cons) has
+already mapped them, so a kbmap written in that window went to the
+private kbdfs and changed nothing. console binds the system kbdfs's kbmap
+over the window's /dev/kbmap; when that fails (no /srv/cons, the mount or
+the bind refused) the window says "console: no system kbmap: <error>" and
+goes on as before. Tested on the VisionFive 2 (console=0, rio): de and us
+written in the window show in /srv/cons's kbmap; the bind in seven boots
+of eight (the one miss most likely still ran the old file, replaced just
+before the reboot; not seen again in six warm boots with a log: bootrc
+posts /srv/cons long before riostart's window); each failure tried by
+hand in a copy. Written by the riscv session on `upstream` (83c251bda).
 
