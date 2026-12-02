@@ -1,0 +1,54 @@
+From 8c30e71cc4edb9e672daa04122b1a13257268f3e Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 2 Dec 2026 10:22:00 +0100
+Subject: [PATCH] gefs: a tail superblock that is not a block does not stop the
+ load
+
+loadfs read the tail superblock with getblk(GBnochk), which still checks
+the block type: a block that is no gefs block at all made loadfs end in
+sysfatal, though the tail superblock is only the fallback for the head
+one. gefs -g meets exactly that: on a partition grown over old data its
+last block is whatever was there ("gefs: load fs: invalid block type
+134 @3ffffefc60" on a VisionFive 2's sd card grown from a 3.7 GB image
+to 238 GB). Now an unreadable tail superblock is said ("unable to load
+tail superblock: ...") and read raw; the head one stays the source, and
+growfs (or the next sync) writes the tail anew.
+
+Test: a 300 MB gefs with a file, the file grown to 600 MB with zeros
+and a random last MB. Before: gefs -g "load fs: invalid block type";
+now it warns, adds four arenas, and the grown fs mounts, the file
+compares equal, check ok. An unchanged gefs loads without the warning.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/cmd/gefs/load.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/gefs/load.c b/sys/src/cmd/gefs/load.c
+index b39599b96..c32444da5 100644
+--- a/sys/src/cmd/gefs/load.c
++++ b/sys/src/cmd/gefs/load.c
+@@ -91,7 +91,19 @@ loadfs(char *dev)
+ 	bhd = (Bptr){0, -1, -1};
+ 	btl = (Bptr){eb, -1, -1};
+ 	fs->sb0 = getblk(bhd, GBnochk);
+-	fs->sb1 = getblk(btl, GBnochk);
++	/*
++	 * the tail superblock is only the fallback: on a partition
++	 * grown for gefs -g its block is whatever was there before,
++	 * maybe not a block at all; read it raw then, and growfs or
++	 * the next sync writes it anew
++	 */
++	if(!waserror()){
++		fs->sb1 = getblk(btl, GBnochk);
++		poperror();
++	}else{
++		fprint(2, "unable to load tail superblock: %s\n", errmsg());
++		fs->sb1 = getblk(btl, GBnochk|GBraw);
++	}
+ 	if(!waserror()){
+ 		unpacksb(fs, fs->sb0->buf, Blksz);
+ 		poperror();
+-- 
+2.56.1
+

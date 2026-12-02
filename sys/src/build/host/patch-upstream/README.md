@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 and 0122 on them there (2026-12-02).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0123 on them there (2026-12-02).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -236,6 +236,7 @@ change is then front's.
 | 0120 | usb: SuperSpeed bulk endpoints get their companion's bMaxBurst (nusb/lib, devusb's "maxburst n", usbxhci's endpoint context; usb(3)) | spec conformance |
 | 0121 | dossrv: a track's I/O stops at the volume's end (a volume not a multiple of the sectors per track: the last track's write failed) | bug |
 | 0122 | console: the window's kbmap is the system kbdfs's (a kbmap written in the serial console's window was lost) | bug |
+| 0123 | gefs: a tail superblock that is not a block does not stop the load (gefs -g on a partition grown over old data: "invalid block type") | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1373,3 +1374,18 @@ before the reboot; not seen again in six warm boots with a log: bootrc
 posts /srv/cons long before riostart's window); each failure tried by
 hand in a copy. Written by the riscv session on `upstream` (83c251bda).
 
+### 0123 gefs: a tail superblock that is not a block does not stop the load
+
+loadfs read the tail superblock with getblk(GBnochk), which still checks
+the block type, so a block that is no gefs block at all ended the load in
+sysfatal, though the tail superblock is only the fallback for the head one.
+gefs -g meets exactly that: on a partition grown over old data its last
+block is whatever was there ("load fs: invalid block type 134" on a
+VisionFive 2's card grown from a 3.7 GB image to 238 GB). Now an
+unreadable tail superblock is said ("unable to load tail superblock: ...")
+and read raw; growfs or the next sync writes it anew. Test (riscv64 virt):
+a 300 MB gefs with a file, grown to 600 MB with zeros and a random last MB;
+before, gefs -g failed; with the fix it warns, adds four arenas, the grown
+fs mounts without the warning, the file's md5 is equal, gefs check ok; an
+unchanged gefs loads without the warning. Written by the riscv session on
+`upstream` (8c30e71cc).
