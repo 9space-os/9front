@@ -24,6 +24,8 @@ type file struct {
 	protocol.QID
 	fullName string
 	file     *os.File
+	// 9space: opened or created with ORCLOSE: removed at its clunk
+	rclose bool
 	// We can't know how big a serialized dentry is until we serialize it.
 	// At that point it might be too big. We save it here if that happens,
 	// and on the next directory read we start with that.
@@ -174,6 +176,7 @@ func (e *FileServer) Ropen(fid protocol.FID, mode protocol.Mode) (protocol.QID, 
 	if err != nil {
 		return protocol.QID{}, 0, err
 	}
+	f.rclose = mode&protocol.ORCLOSE != 0
 
 	return f.QID, e.IOunit, nil
 }
@@ -195,6 +198,7 @@ func (e *FileServer) Rcreate(fid protocol.FID, name string, perm protocol.Perm, 
 		}
 		f.fullName = n
 		f.QID = q
+		f.rclose = mode&protocol.ORCLOSE != 0
 		return q, 8000, err
 	}
 
@@ -211,10 +215,19 @@ func (e *FileServer) Rcreate(fid protocol.FID, name string, perm protocol.Perm, 
 	f.fullName = n
 	f.QID = q
 	f.file = of
+	f.rclose = mode&protocol.ORCLOSE != 0
 	return q, 8000, err
 }
 func (e *FileServer) Rclunk(fid protocol.FID) error {
-	_, err := e.clunk(fid)
+	f, err := e.clunk(fid)
+	// 9space: ORCLOSE (open(5)): the file goes with the fid that opened
+	// it, under the name it has then (a wstat may have renamed it); a
+	// failure is logged, as a clunk always succeeds
+	if err == nil && f.rclose {
+		if rerr := os.Remove(f.fullName); rerr != nil {
+			log.Printf("remove on close of %v failed: %v", f.fullName, rerr)
+		}
+	}
 	return err
 }
 
