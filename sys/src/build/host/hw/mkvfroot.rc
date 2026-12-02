@@ -103,19 +103,18 @@ for(e in '#l0' '#l1')
 {echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
 test -f /srv/dos || dossrv
 mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
+# the board's plan9.ini (sys/src/boot/vf/plan9.ini, as guest/mkdisk.rc
+# writes it too: a terminal with rio on HDMI, the card by dma); -c drops
+# the terminal's lines for service=cpu
 {
-	echo 'console=0'
-	echo 'service='$service
-	echo 'nobootprompt=local!/dev/sdM0/fs -A'
-	echo 'nvram=#S/sdM0/nvram'
-	echo 'sysname='$sysname
-	echo '*watchdog=60'
-	echo '*dwmmcdma=rw'	# the card by dma at 50MHz (plan9.ini(8)); without the line, programmed i/o at 25MHz
-	if(~ $service terminal){
-		echo 'user='$user
-		echo '*vout=dvi'
-		echo '*fbmem=8388608'
+	if(~ $service terminal)
+		cat $src/sys/src/boot/vf/plan9.ini
+	if not {
+		grep -v '^(service|user|\*vout|\*fbmem)=' $src/sys/src/boot/vf/plan9.ini
+		echo 'service='$service
 	}
+	echo 'nobootprompt=local!/dev/sdM0/fs -A'
+	echo 'sysname='$sysname
 } > /n/9fat/plan9.ini || fail plan9.ini
 cat /n/9fat/plan9.ini
 unmount /n/9fat
