@@ -146,3 +146,12 @@ The Raspberry Pi's
 has the same files with other messages:
 its event file is one reader's, a mask of 32 pins;
 this controller has 184 and interrupts by level, acknowledged.
+.SH BUGS
+On the VisionFive 2 a pin the device tree names neither in a pin group nor
+in a
+.B gpios
+property is free even when a peripheral's input select names it;
+a driver that enables such a peripheral without a pin group must mark its
+pins busy itself
+.RB ( soc.pinbusy ),
+or gpio(3) may drive them.
