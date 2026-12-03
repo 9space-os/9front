@@ -186,6 +186,7 @@ struct Soc {
 	int	dwmmcfifo[2];	/* the dwmmc hosts' fifo depth in words: the device tree's fifo-depth (bootargs.c) */
 	uintptr	syspin;		/* the sys pin controller (jh7110pin.c) */
 	uvlong	pinbusy;	/* its pins in the device tree's pin groups (bootargs.c) */
+	int	syspinirq;	/* its interrupt: the device tree's (bootargs.c) */
 };
 extern Soc soc;
 

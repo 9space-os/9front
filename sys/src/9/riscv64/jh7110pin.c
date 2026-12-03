@@ -18,9 +18,11 @@
  *		peripheral's signal
  *	0x080	the peripherals' inputs, a byte each (7 bits): the pin
  *		+ 2 (0 and 1 the levels), up to 0x0dc
- *	0x0dc	the gpio interrupts' enable (FreeBSD clears it and the
- *	0x100	pins' enables at 0x100 and 0x104 at attach; their trigger
- *		registers are in none of the three)
+ *	0x0dc	the gpio interrupts' enable, bit 0
+ *	0x0e0	a bit a pin, two words each (pins 0-31, 32-63): edge (1) or
+ *		level (0); 0x0e8 the edge latches' clear (on the bit's 0 to
+ *		1); 0x0f0 both edges; 0x0f8 the polarity (rising or low: 1);
+ *		0x100 enabled; 0x108 raw status; 0x110 enabled status
  *	0x118	the pins' levels, a bit a pin (two words)
  *	0x120	pin n's pad at 0x120 + 4n: input enable bit 0, drive
  *		strength 2:1, pull up 3, pull down 4, slew 5, schmitt 6
@@ -36,6 +38,8 @@
  * Checked against a specification of the controller written from the
  * reference drivers in a clean room (9space-3b's, outside the tree):
  * the same layout; clock 112 and reset 2 of syscrg; the board's lines.
+ * The interrupts' registers, their trigger table and acknowledge are
+ * that specification's alone (none of the BSD drivers has them).
  */
 #include	"u.h"
 #include	"../port/lib.h"
@@ -52,7 +56,12 @@ enum {
 	Gpi		= 0x080/4,
 	Gpiend		= 0x0dc/4,
 	Gpioen		= 0x0dc/4,
-	Gpioie		= 0x100/4,
+	Gpiois		= 0x0e0/4,	/* edge 1, level 0 */
+	Gpioic		= 0x0e8/4,	/* edge latch clear */
+	Gpioibe		= 0x0f0/4,	/* both edges */
+	Gpioiev		= 0x0f8/4,	/* edge: rising 1; level: low 1 */
+	Gpioie		= 0x100/4,	/* enabled */
+	Gpiomis		= 0x110/4,	/* enabled status */
 	Gpioin		= 0x118/4,
 	Pad		= 0x120/4,
 	 Padie		= 1<<0,
@@ -203,4 +212,114 @@ jhpinreg(int pin)
 	v |= field(Dout, pin, Doutmask) << 16;
 	iunlock(&pinlk);
 	return v;
+}
+
+/* pin's bit in a pair of interrupt registers; pinlk held */
+static void
+setbit(int base, int pin, int on)
+{
+	if(on)
+		regs[base + pin/32] |= 1u<<(pin%32);
+	else
+		regs[base + pin/32] &= ~(1u<<(pin%32));
+}
+
+/* the edge latch of pin cleared: the bit to 0, then to 1; pinlk held */
+static void
+ack(int pin)
+{
+	setbit(Gpioic, pin, 0);
+	setbit(Gpioic, pin, 1);
+}
+
+/*
+ * the interrupts: all masked, the edge latches cleared. The
+ * specification's initialisation writes the clear registers all ones
+ * only; here 0 first, as the clear acts on a bit's change from 0 to 1
+ * (the acknowledge's sequence), which ones already there would not
+ * make. The block itself goes on later, once the interrupt's handler is
+ * in (jhpinintron).
+ */
+void
+jhpinintrinit(void)
+{
+	pinregs();
+	ilock(&pinlk);
+	regs[Gpioie] = 0;
+	regs[Gpioie+1] = 0;
+	regs[Gpioic] = 0;
+	regs[Gpioic+1] = 0;
+	regs[Gpioic] = ~0;
+	regs[Gpioic+1] = ~0;
+	coherence();
+	iunlock(&pinlk);
+}
+
+/* the interrupt block on (its pins' interrupts stay masked until jhpinmask) */
+void
+jhpinintron(void)
+{
+	pinregs();
+	ilock(&pinlk);
+	regs[Gpioen] = 1;
+	coherence();
+	iunlock(&pinlk);
+}
+
+/*
+ * pin's interrupt: an edge (edge 1) rising, falling or both (pol 1, 0,
+ * 2), or a level (edge 0) high or low (pol 1, 0); left masked, its
+ * latch cleared. -1 for a level both ways.
+ */
+int
+jhpintrigger(int pin, int edge, int pol)
+{
+	if(pin < 0 || pin >= Npin || !edge && pol == 2)
+		return -1;
+	pinregs();
+	ilock(&pinlk);
+	setbit(Gpioie, pin, 0);
+	setbit(Gpiois, pin, edge);
+	setbit(Gpioibe, pin, edge && pol == 2);
+	setbit(Gpioiev, pin, edge? pol == 1: pol == 0);
+	ack(pin);
+	coherence();
+	iunlock(&pinlk);
+	return 0;
+}
+
+/* pin's interrupt enabled or masked */
+void
+jhpinmask(int pin, int on)
+{
+	if(pin < 0 || pin >= Npin)
+		return;
+	pinregs();
+	ilock(&pinlk);
+	setbit(Gpioie, pin, on);
+	coherence();
+	iunlock(&pinlk);
+}
+
+/*
+ * from the interrupt: the pins whose interrupt came (enabled status),
+ * each masked and its latch cleared
+ */
+uvlong
+jhpinpending(void)
+{
+	uvlong sts;
+	int pin;
+
+	pinregs();
+	ilock(&pinlk);
+	sts = (uvlong)regs[Gpiomis+1] << 32 | regs[Gpiomis];
+	for(pin = 0; pin < Npin; pin++)
+		if(sts & 1ULL<<pin){
+			setbit(Gpioie, pin, 0);
+			ack(pin);
+		}
+	coherence();
+	iunlock(&pinlk);
+	return sts;
 }

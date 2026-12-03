@@ -129,6 +129,8 @@ gpioon(void)
 	qlock(&gpio.wl);
 	if(!gpio.on && gpio.c->irq >= 0){
 		intrenable(gpio.c->irq, gpiointr, nil, gpio.c->tbdf, "gpio");
+		if(gpio.c->on != nil)
+			(*gpio.c->on)(gpio.c);
 		gpio.on = 1;
 	}
 	qunlock(&gpio.wl);

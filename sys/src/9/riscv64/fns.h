@@ -135,6 +135,11 @@ extern void jhpinpadin(int, int);
 extern void jhpinin(int);
 extern int jhpinget(int);
 extern u32int jhpinreg(int);
+extern void jhpinintrinit(void);
+extern void jhpinintron(void);
+extern int jhpintrigger(int, int, int);
+extern void jhpinmask(int, int);
+extern uvlong jhpinpending(void);
 extern int rstoff(uintptr, int, int, int);	/* its reset released: crg, assert, status, id */
 extern void voutinit(void);	/* vout.c: *vout= in plan9.ini, from socinit */
 extern void voutblank(int);	/* vout.c: the HDMI output off or on, for screen.c's blankscreen */

@@ -27,7 +27,8 @@ signals.
 On the VisionFive 2 (riscv64,
 .BR 9vf )
 the JH7110's 64 GPIO pins, those of the 40-pin header among them,
-can be driven and read, without interrupts.
+can be driven, read, and interrupt by an edge or a level
+(a level both ways is refused).
 A pin the board's devices use is not given out:
 one in a pin group of the device tree
 or named by a node's
@@ -97,8 +98,8 @@ on the VisionFive 2
 and
 .I polarity
 are
-.BR none ,
-and
+.B none
+for a pin without an interrupt, and
 .I register
 holds the pin's pad in bits 7\-0, its output enable in 13\-8 and its output in
 22\-16)
@@ -140,7 +141,3 @@ The Raspberry Pi's
 has the same files with other messages:
 its event file is one reader's, a mask of 32 pins;
 this controller has 184 and interrupts by level, acknowledged.
-.SH BUGS
-The VisionFive 2's pins have no interrupts:
-the JH7110's GPIO interrupt registers are not in the BSD drivers
-its controller's layout is taken from.

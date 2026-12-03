@@ -35,6 +35,8 @@ struct Gpioctlr {
 	 * (a bit each), each masked, the controller's status cleared
 	 */
 	void	(*pending)(Gpioctlr*, uchar *pend);
+	/* the controller's interrupts on, once their handler is in (nil: nothing to do) */
+	void	(*on)(Gpioctlr*);
 	/* ctl's line for a pin in use, after "pin N int|out " */
 	char*	(*state)(Gpioctlr*, char *s, char *e, int pin);
 

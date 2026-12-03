@@ -213,6 +213,8 @@ devtreeprop(char *path, char *key, void *val, int len)
 		for(i = 0; i < nelem(soc.dwmmc); i++)
 			if(addr != 0 && addr == soc.dwmmc[i])
 				soc.dwmmcirq[i] = beget4(p);
+		if(addr != 0 && addr == soc.syspin)
+			soc.syspinirq = beget4(p);
 		return;
 	}
 	/*
