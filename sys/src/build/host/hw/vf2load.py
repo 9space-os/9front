@@ -13,14 +13,18 @@ the bus when the board powers up; the line is reopened after a stall).
 Environment:
   TFTP=host     IMAGE is a name in that host's tftp root (dhcp, tried 3
                 times; serverip set after dhcp); else YMODEM (loady, slow)
+  CARD=1        IMAGE is a name on the card's FAT partition (put there by
+                the running system, e.g. hget over its network: a test
+                kernel beside 9vf.u, which stays)
   WDT=seconds   arm the JH7110's watchdog first (at most 357): the board
                 resets itself after them, a hung kernel needs no power cycle
-  BEFORE='a;b'  u-boot commands run before the boot (e.g. setenv bootargs;
-                fdt addr ${fdtcontroladdr}; fdt memory ${memory_addr} ${memory_size})
+  BEFORE='a;b'  u-boot commands run before the boot (after the card's
+                boot2 settings: bootargs cleared, fdt memory; e.g. fatwrite)
   TYPE='a;b'    lines typed at bootfs's "bootargs is" prompt, TYPEGAP
                 seconds apart (default 3); split at newlines instead if
                 TYPE has any (for lines that hold a ;)
-  INI=name      plan9.ini from the tftp root instead of the card's
+  INI=name      plan9.ini from the tftp root instead of the card's (with
+                TFTP=), else that file of the card's FAT partition
   FACTOTUM=1    answer factotum's questions (as boot-cli.sh) and type TYPE's
                 lines at each rc prompt: for a root over the network
   REBOOT=1      first reboot a running 9vf (types echo reboot >/dev/reboot)
@@ -194,9 +198,12 @@ if not wait(b'StarFive #', 2):
 if not wait(b'StarFive #', 10):
 	sys.exit('no prompt')
 server = os.environ.get('TFTP')	# TFTP=host: IMAGE is a name in its tftp root
-if os.environ.get('INI') and not server:
-	sys.exit('INI= needs TFTP=')
-if server:
+if os.environ.get('CARD'):
+	cmd('mmc dev 1', 10)
+	if not cmd('fatload mmc 1:3 0x60000000 ' + image, 30) or b'bytes read' not in buf:
+		sys.exit('fatload of ' + image + ' failed')
+	print('card', image, 'ok', flush=True)
+elif server:
 	cmd('setenv autoload no', 5)
 	for i in range(3):	# the phy's autonegotiation outlasts u-boot's wait after a power-up
 		if cmd('dhcp', 60) and b'DHCP client bound' in buf:
@@ -231,17 +238,25 @@ if wdt:
 		'md.l 0x13070000 4'):
 		cmd(c, 5)
 	print('watchdog armed:', wdt, 's', flush=True)
+# as the card's boot2 (mksd-vf.sh): u-boot's Linux bootargs cleared (with
+# them the kernel's uart0 takes no input: the console prints, but reads
+# nothing) and the device tree's memory set from u-boot's (else 4 GB of 8)
+for c in ('setenv bootargs', 'fdt addr ${fdtcontroladdr}', 'fdt memory ${memory_addr} ${memory_size}'):
+	cmd(c, 10)
 for c in [x for x in os.environ.get('BEFORE', '').split(';') if x.strip()]:	# BEFORE='cmd;cmd': u-boot commands first
 	cmd(c.strip(), 10)
-# INI=name: plan9.ini by TFTP (one setting a line, spaces allowed), else the card's
+# INI=name: plan9.ini by TFTP (one setting a line, spaces allowed) or,
+# without TFTP=, that file of the card; else the card's plan9.ini
 ini = os.environ.get('INI')
 cmd('mw.b 0x40100000 0x0 0x10000', 10)
-if ini:
+if ini and server:
 	if not cmd('tftpboot 0x40100000 ' + ini, 60) or b'Bytes transferred' not in buf:
 		sys.exit('tftpboot of ' + ini + ' failed')
 else:
-	for c in ('mmc dev 1', 'fatload mmc 1:3 0x40100000 plan9.ini'):
-		cmd(c, 10)
+	cmd('mmc dev 1', 10)
+	buf = b''
+	if not cmd('fatload mmc 1:3 0x40100000 ' + (ini or 'plan9.ini'), 10) or b'bytes read' not in buf:
+		sys.exit('fatload of ' + (ini or 'plan9.ini') + ' failed')
 buf = b''
 os.write(fd, b'bootm 0x60000000 - ${fdtcontroladdr}\r')
 end = time.time() + after

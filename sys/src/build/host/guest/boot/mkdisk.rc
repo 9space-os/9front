@@ -49,32 +49,19 @@ case amd64
 	disk/format -b /n/src9/386/pbs -d -r 2 $d/9fat $fatfiles || fail format
 case riscv64
 	if(~ $M vf){
-		# a terminal on the card's root (as the installer's
-		# bootsetup: bootargs=local!fs); no display yet, so the
-		# profile's #i and #m binds fail harmlessly
+		# the board's plan9.ini (sys/src/boot/vf/plan9.ini, as
+		# hw/mkvfroot.rc writes it too) and its root on the card
 		> /env/plan9.ini {
-			echo 'console=0'
-			echo 'bootargs=local!/dev/sdM0/fs -A'
-			echo 'nvram=#S/sdM0/nvram'
+			cat /n/src9/sys/src/boot/vf/plan9.ini || fail plan9.ini
+			echo 'nobootprompt=local!/dev/sdM0/fs -A'
 		}
 		cp /n/src9/.boot.scr /tmp/boot.scr || fail boot.scr
 		cp /n/src9/.vf2_uEnv.txt /tmp/vf2_uEnv.txt || fail vf2_uEnv.txt
 		fatfiles=(/tmp/vf2_uEnv.txt /tmp/boot.scr /env/plan9.ini /n/src9/riscv64/9vf.u)
-		disk/mbr $d/data || fail mbr
-		{
-			echo 'a p1 1M 2M'
-			echo 't p1 OTHER'
-			echo 'a p2 2M 4M'
-			echo 't p2 OTHER'
-			echo 'a p3 4M 132M'
-			echo 't p3 FAT32'
-			echo 'A p3'
-			echo 'a p4 . $'
-			echo 't p4 PLAN9'
-			echo 'p'
-			echo 'w'
-			echo 'q'
-		} | disk/fdisk -b $d/data || fail fdisk
+		# the partition table comes from mkdisk.sh (sfdisk: StarFive's
+		# layout to the sector; disk/fdisk counts in cylinders)
+		disk/fdisk -p $d/data >$d/ctl || fail fdisk -p
+		test -f $d/dos && test -f $d/plan9 || fail no dos and plan9 partitions from mkdisk.sh
 		disk/prep -bw -a^(nvram fs) $d/plan9 || fail prep
 		disk/format -d $d/dos $fatfiles || fail format
 	}
@@ -149,6 +136,10 @@ st=$status
 cat /tmp/mkfs.err
 if(! ~ $st '' || grep -s '^mkfs: ' /tmp/mkfs.err) fail mkfs $st
 if(~ $M vf){
+	# /cfg/vf2 as hw/mkvfroot.rc writes it, from the same files
+	mkdir -p /n/newfs/cfg/vf2
+	for(f in cpurc termrc mcprc)
+		cp /n/src9/sys/src/boot/vf/cfg/$f /n/newfs/cfg/vf2/$f || fail cfg $f
 	echo sync > /n/newfs.adm/ctl
 	echo halt > /n/newfs.adm/ctl
 }

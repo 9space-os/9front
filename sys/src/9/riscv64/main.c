@@ -25,10 +25,22 @@ isaconfig(char *, int, ISAConf *)
 /*
  *  starting place for first process
  */
+/* the board's kprocs (vout.c's hot-plug, socvf.c's thermal watch): kproc needs eve, set by init0 */
+static void	(*kprocinits[4])(void);
+static int	nkprocinit;
+
+void
+addkprocinit(void (*f)(void))
+{
+	if(nkprocinit < nelem(kprocinits))
+		kprocinits[nkprocinit++] = f;
+}
+
 void
 init0(void)
 {
 	char buf[2*KNAMELEN], **sp;
+	int i;
 
 	chandevinit();
 
@@ -44,6 +56,8 @@ init0(void)
 		poperror();
 	}
 	kproc("alarm", alarmkproc, 0);
+	for(i = 0; i < nkprocinit; i++)
+		kprocinits[i]();
 
 	sp = (char**)(USTKTOP-sizeof(Tos) - 8 - sizeof(sp[0])*4);
 	sp[3] = sp[2] = sp[1] = nil;
@@ -309,7 +323,13 @@ reboot(void*, void *code, ulong size)
 	rebootjump(PHYSKTZERO, code, size);
 }
 
-/* dma is coherent on qemu's virt machine */
+/*
+ * dma is coherent: on qemu's virt machine, and on the JH7110, where
+ * the devices' reads and writes go through the L2 cache (measured on
+ * the VisionFive 2: a device's write replaces dirty and clean lines
+ * alike, a device's read sees the cpu's unwritten lines); only RAM's
+ * uncached alias (vout's) bypasses the L2
+ */
 void
 dmaflush(int, void*, ulong)
 {

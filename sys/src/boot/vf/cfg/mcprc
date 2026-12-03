@@ -1,0 +1,7 @@
+# the MCP server (tools/mcp): an agent on the host reaches the board over HTTP
+# (:8090, the token in /cfg/$sysname/mcptoken, a secret put there by hand);
+# no -disks: rc commands lose #S
+if(test -x /$cputype/bin/9front-mcp && test -r /cfg/$sysname/mcptoken){
+	mkdir -p /tmp/mcp
+	/$cputype/bin/9front-mcp -http 'tcp!*!8090' -tokenfile /cfg/$sysname/mcptoken -dir /tmp/mcp -deny /sys/lib/mcp/deny >[2]/tmp/mcp.log </dev/null &
+}

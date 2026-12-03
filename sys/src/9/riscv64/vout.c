@@ -8,14 +8,22 @@
  * each step read back. Then the picture: the transmitter's phy (its
  * pll is the pixel clock of the dc8200's output 0, which drives HDMI),
  * output 0 in a fixed mode scanning a test pattern out of the memory
- * *fbmem= kept (mmu.c), the transmitter on. In plan9.ini:
+ * *fbmem= kept (mmu.c), the transmitter on; then the kernel's console
+ * and devdraw's screen (screen.c) on that memory. In plan9.ini:
  *	*vout=on	step 1 only: the registers dumped as found, the domain
  *			brought up, dumped again
  *	*vout=hdmi	and the picture, the transmitter in HDMI mode
  *	*vout=dvi	the same in DVI mode (no infoframes)
  *	*voutmode=WxH	with dvi or hdmi: a mode of the table (1920x1080,
- *			1280x720, 1280x1024 at 60 Hz) instead of the first
- * (the picture needs *fbmem=8388608).
+ *			1280x720, 1280x1024 at 60 Hz) instead of the monitor's
+ *	*voutdebug=1	the registers dumped at each step
+ * (the picture needs *fbmem=8388608). Without *voutmode the monitor's
+ * EDID chooses: its preferred size if the table has it, else the
+ * largest mode below it, else (no EDID) the first. Once on, a clock link
+ * says when a monitor comes or goes; for one that comes the kproc vout
+ * reads its EDID and, without *voutmode, changes the mode and the
+ * screen's size (rio follows). blankscreen (screen.c) powers the
+ * transmitter off and on again.
  * u-boot's bootm leaves the domain powered off (its resets held), so
  * the kernel brings it up from power-off and the second dump shows the
  * blocks' reset values.
@@ -28,6 +36,12 @@
 #include "dat.h"
 #include "fns.h"
 #include "io.h"
+
+#define	Image	IMAGE
+#include <draw.h>
+#include <memdraw.h>
+#include <cursor.h>
+#include "screen.h"
 
 enum {
 	/* power management unit */
@@ -196,6 +210,14 @@ static struct {
 };
 
 static volatile u32int *pmu, *syscrg, *syssyscon, *iomux, *voutsys, *voutcrg, *dc, *hdmi;	/* volatile: device registers */
+static int voutdebug;	/* *voutdebug=: the register dumps */
+static Mode *curmode;	/* the mode shown, nil before the picture */
+static int curdvi;
+static int blanked;
+static volatile u32int *fb;	/* *fbmem's memory, all of it, through ram's uncached address */
+static Rendez plugr;	/* the hot-plug kproc waits here */
+static int plugged;	/* for it: a monitor came */
+static int sink = -1;	/* the hot-plug level hotplugtick saw last, -1 before */
 
 static int
 isclkon(volatile u32int *crg, int id)
@@ -277,6 +299,8 @@ dumptx(int lo, int hi)
 static void
 voutdump(char *when)
 {
+	if(!voutdebug)
+		return;
 	print("vout: --- %s ---\n", when);
 	dumpwords("pmu state", Pmu, pmu, 0x80, 1);
 	dumpwords("syscrg clocks 58-64", Syscrg, syscrg, 4*Ckvoutsrc, 7);
@@ -430,6 +454,8 @@ vouton(void)
 static void
 dcdump(char *when)
 {
+	if(!voutdebug)
+		return;
 	print("vout: --- dc8200 output %d, %s ---\n", Out, when);
 	print("vout: intr %#.8ux panel %#.8ux panel2 %#.8ux start %#.8ux\n",
 		dc[Dcintr], dc[Dcpanel+Out], dc[Dcpanel2+Out], dc[Dcstart]);
@@ -505,6 +531,7 @@ dcrunning(char *when)
 	coherence();
 	dc[Dcintr];	/* acknowledge */
 	print("vout: %s: %s\n", when, ok ? "running, vertical sync" : "no vertical sync within 50 ms");
+	if(voutdebug)
 	print("vout: fb cfg %#.8ux (underflow %d), cfg2 %#.8ux, panel2 %#.8ux, position %#.8ux (not a counter on this board)\n",
 		dc[Dcfbcfg+Out], (dc[Dcfbcfg+Out] & Fbunderflow) != 0,
 		dc[Dcfbcfg2+Out], dc[Dcpanel2+Out], dc[Dcpos+Out]);
@@ -655,6 +682,8 @@ txstart(Mode *m, int dvi)
 static void
 txdump(char *when)
 {
+	if(!voutdebug)
+		return;
 	print("vout: --- hdmitx, %s ---\n", when);
 	dumptx(0x00, 0xFF);
 	dumptx(0x1A0, 0x1FF);
@@ -662,39 +691,324 @@ txdump(char *when)
 		hdmi[0xC8], (hdmi[0xC8]>>7) & 1, (iomux[Gpioin] >> 15) & 1);
 }
 
-/* the picture: the test pattern in *fbmem's memory, the first mode, dvi or hdmi */
+/*
+ * spec 4.6: EDID block b through the transmitter's DDC master into buf;
+ * -1 if it does not come within 100 ms or its checksum is wrong. The
+ * wait sleeps in a process (the kproc vout: a kernel process keeps its
+ * cpu until it sleeps) and spins only at boot, before userinit (up nil).
+ */
+static int
+edidblock(int b, uchar *buf)
+{
+	int i, sum;
+	ulong t0;
+
+	hdmi[0xC0] = 0x04;		/* edid-ready interrupt enabled */
+	hdmi[0xC1] = 0x04;		/* a stale flag cleared */
+	hdmi[0x4F] = 0x00;
+	hdmi[0x4E] = (b & 1) ? 0x80 : 0x00;
+	coherence();
+	hdmi[0x4D] = b/2;		/* starts the transfer */
+	coherence();
+	if(up != nil){
+		t0 = TK2MS(MACHP(0)->ticks);
+		while((hdmi[0xC1] & 0x04) == 0 && TK2MS(MACHP(0)->ticks) - t0 < 100)
+			tsleep(&up->sleep, return0, nil, 1);	/* a tick, 10 ms */
+	}else
+		for(i = 0; i < 1000 && (hdmi[0xC1] & 0x04) == 0; i++)
+			microdelay(100);
+	if((hdmi[0xC1] & 0x04) == 0){
+		hdmi[0xC0] = 0x00;
+		return -1;
+	}
+	hdmi[0xC1] = 0x04;
+	sum = 0;
+	for(i = 0; i < 128; i++){
+		buf[i] = hdmi[0x50];
+		sum += buf[i];
+	}
+	hdmi[0xC0] = 0x00;
+	coherence();
+	return (sum & 0xFF) == 0 ? 0 : -1;
+}
+
+/*
+ * the monitor's first EDID block (twice tried) and from it its name and
+ * preferred mode (the first detailed timing); -1 without an answer
+ */
+static int
+edid(char *name, int nname, int *w, int *h)
+{
+	static uchar hdr[8] = { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 };
+	uchar b[128], *d;
+	int i, k;
+
+	hdmi[0x4B] = 0x80;		/* the ddc clock: 51.2 MHz / 4 / 100 kHz */
+	hdmi[0x4C] = 0x00;
+	coherence();
+	if(edidblock(0, b) < 0 && edidblock(0, b) < 0)
+		return -1;
+	if(memcmp(b, hdr, sizeof hdr) != 0)
+		return -1;
+	*w = *h = 0;
+	if(b[54] | b[55]){
+		*w = b[56] | (b[58] & 0xF0)<<4;
+		*h = b[59] | (b[61] & 0xF0)<<4;
+	}
+	snprint(name, nname, "%c%c%c %.4ux",
+		'@' + (b[8]>>2 & 0x1F), '@' + ((b[8]&3)<<3 | b[9]>>5), '@' + (b[9] & 0x1F),
+		b[10] | b[11]<<8);
+	for(i = 0; i < 4; i++){
+		d = b + 54 + 18*i;
+		if(d[0] != 0 || d[1] != 0 || d[3] != 0xFC)
+			continue;
+		for(k = 0; k < 13 && d[5+k] != '\n' && k < nname-1; k++)
+			name[k] = d[5+k];
+		name[k] = 0;
+		break;
+	}
+	return 0;
+}
+
+/* the table's mode for a w x h monitor: that size, else the largest that fits */
+static Mode*
+edidmode(int w, int h)
+{
+	Mode *m, *best;
+
+	best = nil;
+	for(m = modes; m < modes + nelem(modes); m++){
+		if(m->ha == w && m->va == h)
+			return m;
+		if(m->ha <= w && m->va <= h
+		&& (best == nil || m->ha*m->va > best->ha*best->va))
+			best = m;
+	}
+	return best;
+}
+
+/*
+ * hot-plug: the sink's coming and going, looked at once a second from
+ * the clock while the output is on (spec 4.7: the transmitter's status
+ * is not valid while it is powered off; gpio 15's level read 0 on this
+ * board with a monitor on) and said on the console. Its status bit 7
+ * is the sink's level, bit 1 a change since it was last cleared (its
+ * interrupt, bit 5, is enabled from reset; line 99 stays off at the
+ * plic), so a monitor swapped within the second is seen too. A monitor
+ * that comes wakes voutproc, which reads its EDID and changes the mode;
+ * the clock's tick cannot (the EDID read waits, the screen allocates).
+ */
 static void
-voutpicture(int dvi)
+hotplugtick(void)
+{
+	int on, st, s;
+
+	if(blanked)
+		return;
+	on = sink;
+	st = hdmi[0xC8];
+	s = (st >> 7) & 1;
+	if(st & 0x02){
+		hdmi[0xC8] = st;	/* the change bit cleared (written as 1), the others as they are */
+		coherence();
+	}
+	if(on >= 0 && s != on)
+		print("vout: monitor %s\n", s ? "connected" : "disconnected");
+	else if(on == 1 && s && (st & 0x02) != 0)
+		print("vout: monitor replugged\n");
+	if(on >= 0 && s && (s != on || (st & 0x02) != 0)){
+		plugged = 1;
+		wakeup(&plugr);
+	}
+	sink = s;
+}
+
+/*
+ * blankscreen's (screen.c): the transmitter powered off (spec 4.5's end:
+ * register 0x00 bit 1; the plls run on), the monitor sees no signal;
+ * back with the timing set again as txstart does
+ */
+void
+voutblank(int blank)
+{
+	if(curmode == nil || blank == blanked)
+		return;
+	if(blank){
+		hdmi[0x05] = 0x03;	/* video black, audio mute */
+		hdmi[0x00] = 0x63;	/* power off */
+		coherence();
+	}else
+		txstart(curmode, curdvi);
+	blanked = blank;
+}
+
+/* the mode for a monitor that prefers w x h: edidmode's, else the table's first */
+static Mode*
+modefor(int w, int h)
 {
 	Mode *m;
-	volatile u32int *fb;
-	uvlong size;
-	char *p;
-	int i;
 
-	/* *voutmode=name: a mode of the table, else the first */
-	m = &modes[0];
+	m = edidmode(w, h);
+	return m != nil ? m : &modes[0];
+}
+
+/*
+ * the mode for the monitor: *voutmode=, else its preferred (EDID) or the
+ * largest of the table below it, else the first; nil for a *voutmode
+ * not in the table
+ */
+static Mode*
+choosemode(void)
+{
+	Mode *m;
+	char *p, name[32];
+	int i, w, h;
+
+	m = nil;
+	if(edid(name, sizeof name, &w, &h) == 0){
+		print("vout: monitor %s, preferred %dx%d\n", name, w, h);
+		m = modefor(w, h);
+	}else
+		print("vout: no edid from the monitor\n");
 	if((p = getconf("*voutmode")) != nil){
 		for(i = 0; i < nelem(modes); i++)
 			if(strncmp(modes[i].name, p, strlen(p)) == 0)
-				break;
-		if(i == nelem(modes)){
-			print("vout: *voutmode=%s: no such mode\n", p);
-			return;
-		}
-		m = &modes[i];
+				return &modes[i];
+		print("vout: *voutmode=%s: no such mode\n", p);
+		return nil;
 	}
+	if(m == nil)
+		m = &modes[0];
+	return m;
+}
+
+/* does mode m fit in *fbmem */
+static int
+fbfits(Mode *m)
+{
+	uvlong size;
+
 	size = (uvlong)m->ha*m->va*4;
 	if(fbmemsize < size){
 		print("vout: *fbmem: %llud bytes kept, %s needs %llud\n",
 			(uvlong)fbmemsize, m->name, size);
-		return;
+		return 0;
 	}
-	if(fbmempa + size > 1ULL<<32 || fbmempa % BY2PG != 0){
+	return 1;
+}
+
+/*
+ * mode m for a monitor that came: the screen at its size (screen.c's
+ * screenresize), then the output stopped (spec 3.4's "to stop") and set
+ * up as voutpicture does: the pll for the new pixel clock, the output,
+ * the transmitter. drawlock keeps devdraw and blankscreen out
+ * meanwhile. -1 if m cannot be had (*fbmem, memory, the pll).
+ */
+static int
+newmonitor(Mode *m)
+{
+	if(!fbfits(m))
+		return -1;
+	qlock(&drawlock);
+	if(blanked){	/* blanked meanwhile: the next monitor's turn */
+		qunlock(&drawlock);
+		return 0;
+	}
+	if(screenresize(m->ha, m->va, fb) < 0){
+		qunlock(&drawlock);
+		print("vout: no memory for a %s screen\n", m->name);
+		return -1;
+	}
+	dc[Dcstart] &= ~(1<<Out | Startsync);
+	dc[Dcpanel+Out] &= ~Panelrun;
+	dc[Dcfbcfg2+Out] &= ~Fbenable;
+	coherence();
+	print("vout: %s in %s mode\n", m->name, curdvi ? "dvi" : "hdmi");
+	if(txpll(m) < 0){
+		qunlock(&drawlock);
+		voutdebug = 1;
+		txdump("after the failure");
+		return -1;
+	}
+	dcon(m, fbmempa);
+	dcrunning("output started");
+	txstart(m, curdvi);
+	dcrunning("tx on");
+	curmode = m;
+	qunlock(&drawlock);
+	return 0;
+}
+
+static int
+isplugged(void*)
+{
+	return plugged;
+}
+
+/*
+ * the kproc for the monitors that come: woken by hotplugtick; and while
+ * the hot-plug level is low, every 3 s an EDID read: some monitors keep
+ * it low with the picture on (spec 8 Q15; the ASUS VY279HGR here: its
+ * EDID answers, its hot-plug never reads 1), so a monitor swapped for
+ * one of them is seen by its EDID; a mode that differs changes it. A
+ * mode newmonitor refused is not tried again by the poll, only for
+ * another EDID's mode or a monitor that hot-plug says came.
+ */
+static void
+voutproc(void*)
+{
+	char name[32];
+	int w, h, came;
+	Mode *m, *refused;
+
+	refused = nil;
+	for(;;){
+		tsleep(&plugr, isplugged, nil, 3000);
+		came = plugged;
+		if(came){
+			plugged = 0;
+			tsleep(&up->sleep, return0, nil, 500);	/* the monitor's EDID ready */
+		}else if(sink != 0 || blanked)
+			continue;
+		if(edid(name, sizeof name, &w, &h) < 0){
+			if(came)
+				print("vout: no edid from the monitor\n");
+			continue;
+		}
+		m = modefor(w, h);
+		if(m == curmode || (m == refused && !came))
+			continue;
+		print("vout: monitor %s, preferred %dx%d\n", name, w, h);
+		refused = newmonitor(m) < 0 ? m : nil;
+	}
+}
+
+/* for init0 (addkprocinit): voutproc, once eve is set */
+static void
+voutkprocs(void)
+{
+	kproc("vout", voutproc, nil);
+}
+
+/*
+ * the picture: the test pattern in *fbmem's memory, then the console on
+ * it; dvi or hdmi, the mode choosemode's
+ */
+static void
+voutpicture(int dvi)
+{
+	Mode *m;
+	uvlong size;
+
+	m = choosemode();
+	if(m == nil || !fbfits(m))
+		return;
+	size = (uvlong)m->ha*m->va*4;
+	if(fbmempa + fbmemsize > 1ULL<<32 || fbmempa % BY2PG != 0){
 		print("vout: framebuffer at %#p: not page-aligned below 4 GB\n", fbmempa);
 		return;
 	}
-	fb = vmap(fbmempa + Sysport, size);
+	fb = vmap(fbmempa + Sysport, fbmemsize);	/* all of it: another mode later may need more */
 	if(fb == nil){
 		print("vout: no mapping for the framebuffer\n");
 		return;
@@ -709,6 +1023,7 @@ voutpicture(int dvi)
 	}
 	print("vout: %s in %s mode\n", m->name, dvi ? "dvi" : "hdmi");
 	if(txpll(m) < 0){
+		voutdebug = 1;
 		txdump("after the failure");
 		return;
 	}
@@ -719,6 +1034,14 @@ voutpicture(int dvi)
 	txstart(m, dvi);
 	txdump("on");
 	dcrunning("tx on");
+	curmode = m;
+	curdvi = dvi;
+	addclock0link(hotplugtick, 1000);
+	if(getconf("*voutmode") == nil)
+		addkprocinit(voutkprocs);	/* *voutmode= keeps its mode */
+	/* the console and devdraw on it (screen.c), over the pattern */
+	if(screeninit(m->ha, m->va, 32, fb) < 0)
+		print("vout: no memory for the screen\n");
 }
 
 void
@@ -739,6 +1062,7 @@ voutinit(void)
 		print("vout: *vout=%s: on, hdmi or dvi\n", p);
 		return;
 	}
+	voutdebug = getconf("*voutdebug") != nil;
 	pmu = vmap(Pmu, 0x1000);
 	syscrg = vmap(Syscrg, 0x1000);
 	syssyscon = vmap(Syssyscon, 0x1000);
@@ -751,6 +1075,7 @@ voutinit(void)
 	voutdump("as found");
 	if(vouton() < 0){
 		print("vout: bring-up failed\n");
+		voutdebug = 1;
 		voutdump("after the failure");
 		return;
 	}

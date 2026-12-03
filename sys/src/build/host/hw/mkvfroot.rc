@@ -5,14 +5,22 @@
 # distribution (stage-dist.sh's tree, served by the host's ufs as src9)
 # into a gefs on partition 4, the rest of the card. Partitions 1 to 3
 # (StarFive's slots, the FAT boot partition) stay. Run on the board booted
-# over the network root: rc /rc/bin/mkvfroot host!port
+# over the network root: rc /rc/bin/mkvfroot [-c] host!port
+# The installed machine boots as a terminal to rio on the HDMI screen
+# (vout.c: the mode from the monitor's EDID; DVI mode, which HDMI
+# monitors show as well); -c makes it a cpu server without the screen.
 rfork en
 fn fail { echo mkvfroot: failed: $*; exit failed }
 d='#S/sdM0'
 user=glenda
 src=/n/src9
+service=terminal
+if(~ $1 -c){
+	service=cpu
+	shift
+}
 if(~ $#* 0)
-	fail usage: mkvfroot tcp!host!port
+	fail usage: mkvfroot [-c] tcp!host!port
 srv $1 src9 && mount -nc /srv/src9 $src || fail mount src9
 test -f $src/sys/lib/sysconfig/proto/distproto || fail no distproto in src9
 
@@ -66,29 +74,28 @@ chgrp $user /n/newfs.other/usr/$user^('' /tmp)
 chgrp -u $user /n/newfs.other/usr/$user^('' /tmp)
 
 echo '###' configure the machine
-# as the installer's configether and bootsetup: a name, the ports with a
-# cable in ndb (termrc and cpurc configure the ports ndb lists for
-# $sysname), #l1 bound (lib/namespace binds #l0 only; the cable may be in
-# either port), and a plan9.ini on the FAT partition that boots the card
+# as the installer's configether and bootsetup, from the files both
+# installers use (sys/src/boot/vf: the card image's mkdisk.rc copies
+# the same): /cfg/vf2's cpurc and termrc (#l1 bound, both ports into ndb
+# on the first boot, the MCP server by mcprc once /cfg/vf2/mcptoken, a
+# secret, is put in by hand) and the FAT partition's plan9.ini
 sysname=vf2
 mkdir -p /n/newfs/cfg/$sysname
-for(f in cpurc termrc)
-	echo 'bind -qa ''#l1'' /net	# the second port' > /n/newfs/cfg/$sysname/$f
-ethers=()
-for(e in '#l0' '#l1')
-	if(test -e $e && grep -s '^link: 1' $e/ether*/stats >[2]/dev/null)
-		ethers=($ethers `{cat $e/ether*/addr})
-~ $#ethers 0 && fail no ethernet port with a link
-{echo; echo sys'='$sysname ether'='^$ethers} >> /n/newfs/lib/ndb/local
+for(f in cpurc termrc mcprc)
+	cp $src/sys/src/boot/vf/cfg/$f /n/newfs/cfg/$sysname/$f || fail cfg $f
 test -f /srv/dos || dossrv
 mount -c /srv/dos /n/9fat $d/dos || fail mount the FAT partition
+# the board's plan9.ini (sys/src/boot/vf/plan9.ini, as guest/mkdisk.rc
+# writes it too: a terminal with rio on HDMI, the card by dma); -c drops
+# the terminal's lines for service=cpu
 {
-	echo 'console=0'
-	echo 'service=cpu'
+	if(~ $service terminal)
+		cat $src/sys/src/boot/vf/plan9.ini
+	if not {
+		grep -v '^(service|user|\*vout|\*fbmem)=' $src/sys/src/boot/vf/plan9.ini
+		echo 'service='$service
+	}
 	echo 'nobootprompt=local!/dev/sdM0/fs -A'
-	echo 'nvram=#S/sdM0/nvram'
-	echo 'sysname='$sysname
-	echo '*watchdog=60'
 } > /n/9fat/plan9.ini || fail plan9.ini
 cat /n/9fat/plan9.ini
 unmount /n/9fat

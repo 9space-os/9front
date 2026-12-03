@@ -28,6 +28,7 @@
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# CLI_DIR (dist/paths.env)
+. "$ROOT/sys/src/build/host/hw/vf2-layout.sh"	# vf2layout: StarFive's partitions
 if [ "${ROOTFS:-0}" = 1 ]; then OUT=${1:-$CLI_DIR/9space-vf2-full.img}; else OUT=${1:-$CLI_DIR/9space-vf2-boot.img}; fi
 MB_SET=${MB:-}
 MB=${MB:-128}
@@ -85,8 +86,7 @@ fi
 rm -f "$OUT"
 truncate -s ${MB}M "$OUT"
 # at 1, 2 and 4 MB: 1 and 2 empty (StarFive's loader slots), 3 FAT, bootable
-printf '%s\n' 'start=2048, size=2048, type=da' 'start=4096, size=4096, type=da' \
-	'start=8192, type=c, bootable' | sfdisk -q "$OUT" > /dev/null
+vf2layout | sfdisk -q "$OUT" > /dev/null
 mformat -i "$OUT@@4M" -F -v 9SPACE :: > /dev/null
 mcopy -i "$OUT@@4M" "$TMP/vf2_uEnv.txt" "$S" "$TMP/plan9.ini" "$TMP/9vf.u" ::
 mdir -i "$OUT@@4M" -b ::

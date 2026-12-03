@@ -41,6 +41,9 @@ for f in $need; do
 done
 
 echo "stage the distribution"
+# the VisionFive 2 as the board's own install (mkvfroot over vf2dist):
+# with its native toolchains and the MCP server
+if [ "$M" = vf ]; then export DEV=${DEV-gcc,go,clang} MCP=${MCP-1}; fi
 objtype=$A bash "$ROOT/sys/src/build/host/guest/stage-dist.sh" "$CLI_DIR/src9"
 if [ $A = riscv64 ]; then
 	cp "$ROOT/sys/src/boot/${M:-virt}/boot.scr" "$CLI_DIR/src9/.boot.scr"
@@ -51,6 +54,15 @@ echo "install onto an empty disk in the guest"
 IMG=$CLI_DIR/mkdisk.raw
 rm -f "$IMG"
 truncate -s ${MB}M "$IMG"
+# the VisionFive 2: StarFive's layout to the sector, as hw/mksd-vf.sh
+# makes it (u-boot reads partition 3 only); 9front's disk/fdisk counts in
+# cylinders (8001 sectors on this image: 1M and 2M fell into one), so
+# the table is made here and mkdisk.rc keeps it
+if [ "$M" = vf ]; then
+	command -v sfdisk > /dev/null || die "sfdisk missing (util-linux)"
+	. "$ROOT/sys/src/build/host/hw/vf2-layout.sh"
+	vf2layout plan9 | sfdisk -q "$IMG" > /dev/null || die "sfdisk"
+fi
 mkdir -p "$TMP/extra/rc/bin"
 cp "$ROOT/sys/src/build/host/guest/boot/mkdisk.rc" "$TMP/extra/rc/bin/mkdisk"
 # the installer runs on amd64, as 9front makes any machine's image anywhere

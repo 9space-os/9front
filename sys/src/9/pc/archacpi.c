@@ -636,7 +636,7 @@ enumgpio(void *dot, void *)
  * controller's children whose _CRS has an I2cSerialBus to it (their
  * _STA is aux/i2chid's to ask, after _INI)
  */
-extern void i2cdwinit(char*, uvlong, ulong, int);
+extern void i2cdwinit(char*, uvlong, ulong, int, int);
 extern void i2cdwdev(char*, int, int);
 
 typedef struct I2cbus I2cbus;
@@ -705,7 +705,7 @@ enumi2c(void *dot, void *)
 
 		bus.path = path;
 		bus.name = s != nil ? s+1 : path;
-		i2cdwinit(bus.name, pa, len, irq);
+		i2cdwinit(bus.name, pa, len, irq, 400000);
 		amlenum(dev, "_CRS", enumi2cdev, &bus);
 	}
 	return 1;

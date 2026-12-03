@@ -419,6 +419,12 @@ vcycles:
 	rdtime	a0
 	ret
 
+/* the hart's cycle counter (OpenSBI lets supervisor mode read it: mcounteren) */
+.globl cpucycles
+cpucycles:
+	rdcycle	a0
+	ret
+
 .globl setsatp
 setsatp:
 	sfence.vma

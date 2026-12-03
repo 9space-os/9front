@@ -23,6 +23,10 @@ dev
 	usb
 #	9space: segment(3), #g (as pc64's)
 	segment
+	arch
+	i2c
+	draw	screen swcursor
+	mouse	screen swcursor
 
 link
 	etherdwmac	ethermii
@@ -45,6 +49,7 @@ ip
 	ipmux
 misc
 	socvf
+	i2cdw
 	vout
 	plic
 	uarti8250

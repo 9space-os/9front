@@ -138,8 +138,15 @@ syscall(Ureg *ureg)
 
 	ureg->pc += 4;		/* past the ecall */
 	scallnr = ureg->ret;
-	if(dosyscall(scallnr, (Sargs*)(ureg->sp+BY2WD), &ureg->ret))
-		return;		/* noted changed the ureg */
+	/*
+	 * 9space: after noted too (dosyscall's 1: it changed the ureg, which
+	 * the return loads whole), as pc64 and arm64: the notes held back
+	 * while the handler ran (popnote cleared notepending) are delivered
+	 * now. Returning here left them queued with notepending 0: the next
+	 * sleep (a Go proc's semacquire) never woke, and Go's "go: exit"
+	 * note was lost (toolchain/go NOTES, the exit hang's mechanism 2).
+	 */
+	dosyscall(scallnr, (Sargs*)(ureg->sp+BY2WD), &ureg->ret);
 
 	if(up->procctl || up->nnote)
 		donotify(ureg);

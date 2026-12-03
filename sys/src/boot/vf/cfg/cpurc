@@ -1,0 +1,14 @@
+# the VisionFive 2's /cfg/vf2/cpurc (and termrc), from sys/src/boot/vf/cfg,
+# copied there by both installers (the card image, mkvfroot); before
+# cpurc's and termrc's network setup
+bind -qa '#l1' /net	# the second port (lib/namespace binds #l0 only; the cable may be in either)
+# both ports in ndb, once (cpurc and termrc configure only the ports ndb
+# lists for $sysname): from their addresses on the first boot
+if(! grep -s '^sys='^$sysname^' ' /lib/ndb/local){
+	e=()
+	for(a in /net/ether*/addr)
+		e=($e `{cat $a})
+	if(! ~ $#e 0)
+		{echo; echo 'sys='^$sysname 'ether='^$e} >>/lib/ndb/local
+}
+. /cfg/$sysname/mcprc

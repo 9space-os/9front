@@ -10,6 +10,7 @@ extern int cas(int*, int, int);	/* GCC port: 32 bits; cmpswap is 64 bits with gc
 extern void coherence(void);
 extern void idlehands(void);
 extern uvlong vcycles(void);
+extern uvlong cpucycles(void);	/* l.S: the cycle csr */
 #define cycles(ip) *(ip) = vcycles()
 extern void touser(uintptr sp);
 extern void forkret(void);
@@ -119,6 +120,7 @@ extern int pcicfgrw32(int tbdf, int rno, int data, int read);
 extern void pciintrenable(int tbdf, void (*f)(Ureg*, void*), void *a);
 extern void pciintrdisable(int tbdf, void (*f)(Ureg*, void*), void *a);
 /* soc*.c */
+Dirtab*	addarchfile(char*, int, long(*)(Chan*,void*,long,vlong), long(*)(Chan*,void*,long,vlong));	/* ../port/devarch.c */
 extern void socinit(void);	/* the board's late setup, after the devices (main.c) */
 extern void socreset(int);	/* arm the board's own reset in ms, if it has one */
 extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */
@@ -128,6 +130,9 @@ extern void socpcieperst(int, int);
 extern void clkon(uintptr, int);	/* a jh7110 crg's clock gate on (socvf.c) */
 extern int rstoff(uintptr, int, int, int);	/* its reset released: crg, assert, status, id */
 extern void voutinit(void);	/* vout.c: *vout= in plan9.ini, from socinit */
+extern void voutblank(int);	/* vout.c: the HDMI output off or on, for screen.c's blankscreen */
+extern void addkprocinit(void (*)(void));	/* main.c's init0 calls them: the board's kprocs (vout.c, socvf.c) */
+extern void i2cdwinit(char*, uvlong, ulong, int, int);	/* ../pc/i2cdw.c: DesignWare i2c, a bus of i2c(3) */
 
 /* bootargs */
 extern void bootargsinit(void);

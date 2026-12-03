@@ -197,6 +197,17 @@ devtreeprop(char *path, char *key, void *val, int len)
 				soc.dwmmcirq[i] = beget4(p);
 		return;
 	}
+	/*
+	 * the sd hosts' fifo depth (dwmmc): Fifoth's reset value tells it
+	 * too, but u-boot has changed Fifoth by then
+	 */
+	if(strcmp(key, "fifo-depth") == 0 && len == 4 && (q = strrchr(path, '@')) != nil){
+		addr = strtoull(q+1, nil, 16);
+		for(i = 0; i < nelem(soc.dwmmc); i++)
+			if(addr != 0 && addr == soc.dwmmc[i])
+				soc.dwmmcfifo[i] = beget4(p);
+		return;
+	}
 	/* the ethernets' addresses u-boot puts in at bootm (its ethaddr, eth1addr) */
 	if(strcmp(key, "local-mac-address") == 0 && len == 6 && (q = strrchr(path, '@')) != nil){
 		addr = strtoull(q+1, nil, 16);

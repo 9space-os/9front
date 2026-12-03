@@ -282,10 +282,19 @@ if [ -n "$CLANG_OUT" ]; then
 	done
 	echo "stage-dist: clang for $A${others:+, and objtype=${others# }}" >&2
 fi
+# ofarch FILE: FILE is an ELF program for $A (e_machine). The test suites'
+# roots below are not per architecture: they hold the programs of their last
+# run (amd64's), which no other architecture's tree may carry
+ofarch(){
+	local m
+	m=$(od -An -tu2 -j18 -N2 "$1" 2>/dev/null | tr -d ' ')
+	case $A:$m in amd64:62|386:3|arm64:183|riscv64:243) return 0 ;; esac
+	return 1
+}
 # the Vulkan programs sys/src/build/host/tests/gpu/build-vktest.sh built (vulkaninfo, vkcube,
 # vktri; statically linked with Mesa's drivers) and drawspeed as /$objtype/vk
 VK=$ROOT/sys/src/build/host/tests/gpu/root/tests
-if has gpu && [ -x "$VK/vulkaninfo" ]; then
+if has gpu && [ -x "$VK/vulkaninfo" ] && ofarch "$VK/vulkaninfo"; then
 	mkdir -p "$VIEW/$A/vk"
 	for p in vulkaninfo vkcube vktri drawspeed; do
 		[ -x "$VK/$p" ] && ln -s "$VK/$p" "$VIEW/$A/vk/$p"
@@ -296,7 +305,7 @@ fi
 # weston's examples, the Wayland tests) as /tests, for rc/bin/wlrun on a
 # machine booted from the CD
 WLT=$ROOT/sys/src/build/host/tests/wayland/root/tests
-if has ui && [ -x "$WLT/wlsys" ]; then
+if has ui && [ -x "$WLT/wlsys" ] && ofarch "$WLT/wlsys"; then
 	rm -f "$VIEW/tests"
 	mkdir "$VIEW/tests"
 	for p in "$WLT"/*; do
@@ -305,7 +314,7 @@ if has ui && [ -x "$WLT/wlsys" ]; then
 	# the system's wsys, not the copy of the last sys/src/build/host/tests/wayland run; uipeek
 	# (sys/src/build/host/tests/ui) for rc/bin/deskrun
 	[ -x "$ROOT/$A/bin/wsys" ] && ln -sf "$ROOT/$A/bin/wsys" "$VIEW/tests/wsys"
-	[ -x "$ROOT/sys/src/build/host/tests/ui/root/tests/uipeek" ] && ln -s "$ROOT/sys/src/build/host/tests/ui/root/tests/uipeek" "$VIEW/tests/uipeek"
+	[ -x "$ROOT/sys/src/build/host/tests/ui/root/tests/uipeek" ] && ofarch "$ROOT/sys/src/build/host/tests/ui/root/tests/uipeek" && ln -s "$ROOT/sys/src/build/host/tests/ui/root/tests/uipeek" "$VIEW/tests/uipeek"
 	PROTOS+=("$ROOT/sys/src/build/host/guest/boot/wlproto")
 fi
 
