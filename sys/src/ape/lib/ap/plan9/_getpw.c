@@ -31,6 +31,34 @@ typedef struct Memo {
 static Memo *memo[MEMOMAX];
 static int nmemo = 0;
 
+/*
+ * 9space: no /adm/users in the name space (gefs keeps its users in a tree
+ * of its own, not mounted on /adm): the logged-in user alone is known, with
+ * the uid getuid gives then (1), home /usr/NAME and /bin/rc as the callers
+ * make them. Before, every lookup failed (foot: "failed to lookup user:
+ * falling back to 'sh'").
+ */
+enum { Selfuid = 1 };
+
+static int
+_getpwself(int *pnum, char **pname, char **plist)
+{
+	static char self[NAMEMAX];
+	char *l;
+
+	if((l = getlogin()) == NULL)
+		return 0;
+	if(*pname == NULL ? *pnum != Selfuid : strcmp(*pname, l) != 0)
+		return 0;
+	strncpy(self, l, sizeof self - 1);
+	self[sizeof self - 1] = 0;
+	*pname = self;
+	*pnum = Selfuid;
+	if(plist)
+		*plist = NULL;
+	return 1;
+}
+
 int
 _getpw(int *pnum, char **pname, char **plist)
 {
@@ -46,14 +74,17 @@ _getpw(int *pnum, char **pname, char **plist)
 	if(au == NULL){
 		d = _dirstat(admusers);
 		if(d == nil)
-			return 0;
+			return _getpwself(pnum, pname, plist);
 		length = d->length;
 		free(d);
 		if((au = (char *)malloc(length+2)) == NULL)
 			return 0;
 		f = open(admusers, O_RDONLY);
-		if(f < 0)
-			return 0;
+		if(f < 0){
+			free(au);
+			au = NULL;
+			return _getpwself(pnum, pname, plist);
+		}
 		n = read(f, au, length);
 		if(n < 0)
 			return 0;

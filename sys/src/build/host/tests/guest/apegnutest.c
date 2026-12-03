@@ -47,6 +47,7 @@
 #include <syslog.h>
 #include <byteswap.h>
 #include <regex.h>
+#include <pwd.h>
 #include <signal.h>
 #include <termios.h>
 #include <sys/ioctl.h>
@@ -439,6 +440,36 @@ testshminherit(char *argv0)
 	munmap(p, 4096);
 	close(fd);
 	shm_unlink("/apegnutest.inherit");
+}
+
+/*
+ * 9space: the logged-in user is known to getpwuid and getpwnam, with
+ * /adm/users or without it (gefs: run.rc runs "-pw" with /adm hidden), as
+ * foot and others look up their own user for the shell and home
+ */
+static void
+testgetpw(void)
+{
+	struct passwd *p;
+	char *l, name[64];
+	uid_t uid;
+
+	l = getlogin();
+	check("getlogin", l != NULL, "null");
+	if(l == NULL)
+		return;
+	snprintf(name, sizeof name, "%s", l);
+	uid = getuid();
+	p = getpwuid(uid);
+	check("getpwuid(getuid()) is the logged-in user", p != NULL && strcmp(p->pw_name, name) == 0,
+		"%s", p ? p->pw_name : "null");
+	if(p != NULL)
+		check("with its home and rc", strncmp(p->pw_dir, "/usr/", 5) == 0 &&
+			strcmp(p->pw_dir+5, name) == 0 && strcmp(p->pw_shell, "/bin/rc") == 0,
+			"%s %s", p->pw_dir, p->pw_shell);
+	p = getpwnam(name);
+	check("getpwnam(getlogin()) has getuid's uid", p != NULL && p->pw_uid == uid,
+		"%d", p ? (int)p->pw_uid : -1);
 }
 
 /*
@@ -1700,6 +1731,12 @@ main(int argc, char **argv)
 		strcpy(p, "child");
 		exit(0);
 	}
+	/* run.rc: the user lookups with /adm hidden (no /adm/users) */
+	if(argc == 2 && strcmp(argv[1], "-pw") == 0){
+		testgetpw();
+		printf("apegnutest -pw: %d ok, %d failed\n", nok, nfail);
+		exit(nfail != 0);
+	}
 	teststdio();
 	testalloc();
 	testmmap();
@@ -1725,6 +1762,7 @@ main(int argc, char **argv)
 	testdupfile();
 	testmanyfds(argv[0]);
 	testat();
+	testgetpw();
 	/* exit goes with a thread and a copy proc still there (run.rc: ps) */
 	pthread_create(&s, NULL, sleeper, NULL);
 	printf("apegnutest: %d ok, %d failed\n", nok, nfail);

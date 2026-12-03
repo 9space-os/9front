@@ -338,9 +338,20 @@ mkkeymap(char *path, char **text)
 		key[c].r[2] = tab[Laltgr][sc];
 		key[c].r[3] = tab[Lshiftaltgr][sc];
 	}
+	/*
+	 * the keys with the prefix: all their levels from the prefix's tables,
+	 * as kbdfs takes them ("shiftesc" with shift, nothing with altgr);
+	 * before, only the base came from "esc" and the other levels stayed
+	 * what a key without the prefix of the same code had left (foot:
+	 * "Shift+Up: ... replacing with Down")
+	 */
 	for(sc = 0; sc < Nscan; sc++)
-		if((c = esccode[sc]) != 0 && tab[Lesc1][sc] != 0)
+		if((c = esccode[sc]) != 0 && tab[Lesc1][sc] != 0){
 			key[c].r[0] = tab[Lesc1][sc];
+			key[c].r[1] = tab[Lshiftesc1][sc];
+			key[c].r[2] = 0;
+			key[c].r[3] = 0;
+		}
 	/*
 	 * a rune of several keys is the first one's: the main block, then
 	 * those with the prefix (arrows before henkan's Kup and Kdown)

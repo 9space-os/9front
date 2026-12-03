@@ -20,6 +20,15 @@ for(t in $tests){
 		}
 		if not
 			echo 'ok apegnutest: no procs left after exit'
+		# the user lookups without /adm/users, as on gefs
+		@{
+			rfork n
+			mkdir -p /tmp/noadm
+			bind /tmp/noadm /adm
+			/tests/apegnutest -pw
+		}
+		if(! ~ $status '')
+			failed=($failed apegnutest-pw)
 	}
 }
 if(~ $#failed 0)
