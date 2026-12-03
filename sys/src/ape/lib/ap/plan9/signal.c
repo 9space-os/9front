@@ -229,6 +229,36 @@ sigaction(int sig, const struct sigaction *act, struct sigaction *oact)	/* GCC p
 /* GCC port: handlers run, ever (gnu/epoll.c: epoll_pwait's window between mask and wait) */
 int _sigdelivered;
 
+/*
+ * 9space: APE in a native program (gnu/native.c: Rust's std on the native
+ * libc) takes no notes, the program's handler stays; a trap there never
+ * reached APE's handlers, so SpiderMonkey's wasm traps (sigaction, SIGILL
+ * and SIGSEGV with the Ureg as the context) killed the program.  native.c
+ * registers this with the native libc's atnotify: a trap's note (sys: trap,
+ * sys: fp) for which APE has a handler runs it here, in the note handler,
+ * with the Ureg (what it changes, noted(NCONT) resumes with); any other note
+ * is left to the program's handlers.
+ */
+int
+_apetrapnote(void *u, char *msg)
+{
+	void (*f)(int, char*, Ureg*);
+	int i;
+
+	if(strncmp(msg, "sys: trap:", 10) != 0 && strncmp(msg, "sys: fp:", 8) != 0)
+		return 0;
+	for(i = 0; i < NSIGTAB; i++)
+		if(strncmp(msg, sigtab[i].msg, strlen(sigtab[i].msg)) == 0){
+			f = _sighdlr[sigtab[i].num];
+			if(f == SIG_DFL || f == SIG_ERR || f == SIG_IGN)
+				return 0;
+			savenotemsg(msg);
+			(*f)(sigtab[i].num, msg, (Ureg*)u);
+			return 1;
+		}
+	return 0;
+}
+
 /* this is registered in _envsetup */
 int
 _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc ignored the difference */

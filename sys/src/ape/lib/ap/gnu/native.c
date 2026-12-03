@@ -4,7 +4,8 @@
  * libc, the C in a Rust program on APE). APE's _main does not run there:
  * this does what main9.S, _callmain and _envsetup do, from a constructor
  * before every other one (C++'s, the C's), except taking the notes: the
- * program's handler stays. Per proc, as _callmain's locals are: errno and
+ * program's handler stays; only a trap's note goes to an APE handler for its
+ * signal, through the native libc's atnotify (signal.c _apetrapnote). Per proc, as _callmain's locals are: errno and
  * _privates are slots of libc's privalloc (on the proc's stack segment).
  *
  * The program refers to __ape_attach (linking this object) and calls
@@ -26,6 +27,8 @@ extern char *_plan9err;
 extern int _envnotify;
 extern void _envsetup(void);
 extern void _doatexits(void);
+extern int _apetrapnote(void*, char*);	/* plan9/signal.c */
+extern int __p9_atnotify(int (*)(void*, char*), int);	/* the native libc's atnotify */
 
 int __ape_attached;
 
@@ -44,6 +47,8 @@ __ape_attach(void)
 	_plan9err = err;
 	_envnotify = 0;
 	_envsetup();
+	/* a trap APE has a handler for (sigaction) goes to it (signal.c) */
+	__p9_atnotify(_apetrapnote, 1);
 }
 
 void
