@@ -25,6 +25,10 @@ static struct {
 	{"sys: trap: reserved instruction",	SIGILL},
 	{"sys: trap: reserved",			SIGILL},
 	{"sys: trap: arithmetic overflow",	SIGFPE},
+	/* 9space: the names amd64's and 386's kernels give (pc64/trap.c excname): ud2, a division by zero, a general protection fault */
+	{"sys: trap: invalid opcode",		SIGILL},
+	{"sys: trap: divide error",		SIGFPE},
+	{"sys: trap: general protection violation",	SIGSEGV},
 	{"abort",				SIGABRT},
 	{"sys: fp:",				SIGFPE},
 	{"exit",				SIGKILL},
@@ -55,15 +59,52 @@ void	(*_sighdlr[MAXSIG+1])(int, char*, Ureg*); /* 0 initialized: SIG_DFL */
  */
 static void	(*sigaction3[MAXSIG+1])(int, siginfo_t*, void*);
 
+/*
+ * 9space: the note's text for the handler.  notetramp resumes the handler
+ * by noted(NSAVE), which passes no message: the one notecont gets is what
+ * lay on the stack.  _notehandler keeps each proc's last note here (by
+ * its pid; procs of a program may take notes at once), siginfotramp reads
+ * it before anything in the handler can trap again.
+ */
+enum { Nnotemsg = 64 };
+static struct {
+	int	pid;
+	char	msg[ERRMAX];
+} notemsg[Nnotemsg];
+
+static void
+savenotemsg(char *msg)
+{
+	int pid, i;
+
+	pid = getpid();
+	i = (unsigned)pid % Nnotemsg;
+	notemsg[i].pid = 0;
+	strncpy(notemsg[i].msg, msg, ERRMAX-1);
+	notemsg[i].msg[ERRMAX-1] = 0;
+	notemsg[i].pid = pid;
+}
+
+static char*
+lastnotemsg(void)
+{
+	int pid, i;
+
+	pid = getpid();
+	i = (unsigned)pid % Nnotemsg;
+	return notemsg[i].pid == pid ? notemsg[i].msg : 0;
+}
+
 static void
 siginfotramp(int sig, char *msg, Ureg *u)
 {
 	siginfo_t si;
 	char *a;
 
+	(void)msg;	/* not the note's: see savenotemsg */
 	memset(&si, 0, sizeof si);
 	si.si_signo = sig;
-	if(msg != 0 && (a = strstr(msg, "addr=")) != 0)
+	if((msg = lastnotemsg()) != 0 && (a = strstr(msg, "addr=")) != 0)
 		si.si_addr = (void*)strtoull(a+5, 0, 0);
 	(*sigaction3[sig])(sig, &si, u);
 }
@@ -218,6 +259,7 @@ _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc i
 				break;
 			if(f != SIG_IGN) {
 				_sigdelivered++;	/* GCC port: gnu/epoll.c's epoll_pwait looks */
+				savenotemsg(msg);
 				_notetramp(sigtab[i].num, f, u);
 				/* notetramp is machine-dependent; doesn't return to here */
 			}
