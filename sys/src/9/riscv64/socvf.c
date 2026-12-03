@@ -464,6 +464,23 @@ pmctlwrite(Chan*, void *a, long n, vlong)
 	return n;
 }
 
+/*
+ * i2c2 (the device tree's i2c@10050000, DesignWare: ../pc/i2cdw.c), the
+ * bus of the DSI connector (the device tree names a panel at 0x45 on
+ * it): its clock i2c2_apb (syscrg 140) on, its reset (78) released, its
+ * interrupt 37, the device tree's 100kHz; its pins (GPIO 2 and 3) are
+ * u-boot's and never gpio(3)'s (bootargs.c). i2c(3)'s i2c2, without a
+ * scan of its addresses.
+ */
+static void
+i2c2init(void)
+{
+	jhclkon(Crgsys, 140);
+	if(jhrstoff(Crgsys, 78) < 0)
+		return;
+	i2cdwinit("i2c2", 0x10050000, 0x10000, 37, 100000);
+}
+
 /* a dcdc's millivolts from its register's value */
 static int
 dcdcmv(int v)
@@ -864,6 +881,7 @@ socinit(void)
 	}
 	jhpininit(Crgsys, 112, 2);	/* the sys pin controller's clock and reset */
 	i2c5init();
+	i2c2init();
 	if(getconf("*vfopp") != nil)
 		vfopp();
 	trnginit();
