@@ -138,6 +138,13 @@ extern u32int jhrststatus(int, int);
 extern uintptr jhcrgpa(int);
 extern u32int jhcrgword(int, int);
 extern void jhpininit(int, int, int);
+typedef struct Dmachan Dmachan;	/* the jh7110's AXI DMA controller (dwaxidma.c) */
+extern Dmachan* dmaalloc(int, ulong, ulong);
+extern uchar* dmabuf(Dmachan*);
+extern int dmacyclic(Dmachan*, uintptr, int, void (*)(void*, int), void*);
+extern void dmastop(Dmachan*);
+extern void dmafree(Dmachan*);
+extern char* dmadump(Dmachan*, char*, char*);
 extern int jhpinfree(int);	/* the jh7110 sys pin controller (jh7110pin.c) */
 extern void jhpinout(int, int);
 extern void jhpinpadin(int, int);

@@ -51,6 +51,7 @@ ip
 	ipmux
 misc
 	socvf		jh7110pin jh7110crg
+	dwaxidma
 	i2cdw
 	vout
 	plic

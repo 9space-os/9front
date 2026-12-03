@@ -748,6 +748,7 @@
 				],
 				"Misc": [
 					"socvf jh7110pin jh7110crg",
+					"dwaxidma",
 					"i2cdw",
 					"vout",
 					"plic",
@@ -801,6 +802,7 @@
 			"../port/devtls.c",
 			"../port/devuart.c",
 			"../port/devusb.c",
+			"dwaxidma.c",
 			"etherdwmac.c",
 			"../ip/ethermedium.c",
 			"../port/ethermii.c",
