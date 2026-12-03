@@ -182,6 +182,49 @@ would die of a note it does not know.
 The default action of
 .B SIGWINCH
 is to ignore it.
+.SS "The size for native programs"
+Native programs learn the size as in
+.IR vt (1).
+After
+.B TIOCSCTTY
+APE leaves a process in the terminal's environment group that reads
+.BI pwinch n\f1:
+.IP
+.I gen rows cols xpixels ypixels winchon
+.PP
+at once and again each time the size changes (a read waits; it reads
+end of file once the master is gone).
+It puts
+.B WINCH
+(the generation, from 1),
+.BR LINES ,
+.BR COLS ,
+.B XPIXELS
+and
+.B YPIXELS
+in
+.BR /env ;
+while a program has written
+.B winchon
+to the slave's
+.I consctl
+(until
+.B winchoff
+or until it closes that file), it then posts the note
+.B interrupt
+to the terminal's note group, as
+.IR vt (1)
+does:
+.IR ssh (1)
+sends the new size to the remote side.
+.B TIOCSCTTY
+also opens the descriptor again through
+.BR /dev/cons ,
+so that
+.IR fd2path (2)
+names it so:
+.IR rc (1)
+is interactive (a prompt) only on a file of that name.
 .PP
 The
 .B -D

@@ -27,6 +27,14 @@
  * SIGWINCH write it): only those get it, never the note group (a native
  * program, rc, would die of a note it does not know).
  *
+ * The size for native programs, as vt(1) gives it: pwinchN, read by a
+ * proc APE's TIOCSCTTY leaves in the terminal's environment group, gives
+ * "gen rows cols xpixels ypixels winchon" at once and then each time the
+ * size changes (a read waits; end of file once the master is gone); that
+ * proc puts WINCH, LINES, COLS, XPIXELS, YPIXELS in /env and, while a
+ * program has written winchon to the consctl (ssh(1) does), posts it the
+ * note interrupt, as vt(1) does.
+ *
  * Non-canonical reads keep termios' VMIN and VTIME (tenths of a second):
  * VMIN > 0, VTIME 0: until VMIN bytes (or as many as asked for); VMIN > 0,
  * VTIME > 0: until VMIN, or VTIME after the last byte once one came;
@@ -101,6 +109,7 @@ enum {
 	Qslave,
 	Qctl,
 	Qptyctl,
+	Qwinch,
 };
 
 typedef struct Rec Rec;
@@ -121,7 +130,7 @@ struct Rec {
 
 struct Pty {
 	int	n;
-	File	*master, *slave, *ctl, *ptyctl;
+	File	*master, *slave, *ctl, *ptyctl, *winchf;
 	int	nmaster, nslave;	/* open fids */
 	int	hadslave;
 	ulong	iflag, oflag, cflag, lflag;
@@ -129,6 +138,9 @@ struct Pty {
 	int	pgrp;
 	int	row, col, xpix, ypix;
 	int	raw;	/* consctl rawon */
+	int	vtwinch;	/* consctl winchon (vt(1)'s): fids that set it */
+	int	wgen;	/* the size's generation, for pwinchN */
+	Req	*wreads;	/* pwinchN's reads waiting for a change */
 	ulong	cookedl;	/* lflag before rawon */
 	char	line[Maxline];
 	int	nline;
@@ -565,6 +577,22 @@ rawdue(Pty *p, Req *r, vlong *due)
 	return 0;
 }
 
+/* pwinchN: the size now; the fid remembers its generation (+1, 0 for none) */
+static void
+winchread(Pty *p, Req *r)
+{
+	char buf[128];
+
+	snprint(buf, sizeof buf, "%d %d %d %d %d %d\n", p->wgen, p->row, p->col, p->xpix, p->ypix, p->vtwinch > 0);
+	r->fid->aux = (void*)(uintptr)(p->wgen + 1);
+	r->ofcall.count = 0;
+	if(r->ifcall.count > 0){
+		r->ofcall.count = strlen(buf) < r->ifcall.count ? strlen(buf) : r->ifcall.count;
+		memmove(r->ofcall.data, buf, r->ofcall.count);
+	}
+	respond(r, nil);
+}
+
 /* answer what waits and can be answered now */
 static void
 kick(Pty *p)
@@ -606,6 +634,20 @@ kick(Pty *p)
 				continue;
 			}
 			slavewrite(p, dequeue(&p->swrites));
+			again = 1;
+		}
+		while((r = p->wreads) != nil){
+			if(p->nmaster == 0){
+				/* hung up: end of file */
+				dequeue(&p->wreads);
+				r->ofcall.count = 0;
+				respond(r, nil);
+			}else if((vlong)(uintptr)r->fid->aux != (vlong)p->wgen + 1){
+				/* the fid's last generation + 1 in its aux (0: none read yet) */
+				dequeue(&p->wreads);
+				winchread(p, r);
+			}else
+				break;
 			again = 1;
 		}
 		while(p->mreads != nil){
@@ -690,8 +732,10 @@ ctlwrite(Pty *p, char *s)
 		p->col = atoi(f[3]);
 		p->xpix = atoi(f[4]);
 		p->ypix = atoi(f[5]);
-		if(changed)
+		if(changed){
 			winchnote(p);
+			p->wgen++;
+		}
 		return nil;
 	}
 	if(n == 4 && strcmp(f[1], "winch") == 0){
@@ -710,26 +754,49 @@ ctlwrite(Pty *p, char *s)
 	return nil;
 }
 
-/* consctl: rawon, rawoff (as cons(3)); others are taken and ignored */
+/* a consctl fid's settings (fid->aux) */
+enum {
+	Fraw = 1,
+	Fwinch = 2,
+};
+
+/*
+ * consctl: rawon, rawoff (as cons(3)), winchon, winchoff (as vt(1)'s:
+ * the note interrupt when the size changes); others are taken and ignored
+ */
 static void
 consctl(Pty *p, Fid *fid, char *s)
 {
+	uintptr fl;
+
+	fl = (uintptr)fid->aux;
 	if(strncmp(s, "rawon", 5) == 0){
 		if(!p->raw){
 			p->cookedl = p->lflag;
 			setlflag(p, p->lflag & ~(ICANON|ECHO));
 		}
-		if(fid->aux == nil){
-			fid->aux = (void*)1;
+		if((fl & Fraw) == 0){
+			fl |= Fraw;
 			p->raw++;
 		}
 	}else if(strncmp(s, "rawoff", 6) == 0){
-		if(fid->aux != nil){
-			fid->aux = nil;
+		if(fl & Fraw){
+			fl &= ~Fraw;
 			if(--p->raw == 0)
 				setlflag(p, p->cookedl);
 		}
+	}else if(strncmp(s, "winchon", 7) == 0){
+		if((fl & Fwinch) == 0){
+			fl |= Fwinch;
+			p->vtwinch++;
+		}
+	}else if(strncmp(s, "winchoff", 8) == 0){
+		if(fl & Fwinch){
+			fl &= ~Fwinch;
+			p->vtwinch--;
+		}
 	}
+	fid->aux = (void*)fl;
 }
 
 /* ---- the file tree ---- */
@@ -752,12 +819,15 @@ newpty(char *uid)
 	p->ctl = createfile(tree->root, name, uid, 0220, p);
 	snprint(name, sizeof name, "ptyctl%d", n);
 	p->ptyctl = createfile(tree->root, name, uid, 0660, p);
-	if(p->master == nil || p->slave == nil || p->ctl == nil || p->ptyctl == nil)
+	snprint(name, sizeof name, "pwinch%d", n);
+	p->winchf = createfile(tree->root, name, uid, 0440, p);
+	if(p->master == nil || p->slave == nil || p->ctl == nil || p->ptyctl == nil || p->winchf == nil)
 		sysfatal("createfile: %r");
 	p->ptyctl->qid.path = ptyqid(n, Qptyctl);
 	p->master->qid.path = ptyqid(n, Qmaster);
 	p->slave->qid.path = ptyqid(n, Qslave);
 	p->ctl->qid.path = ptyqid(n, Qctl);
+	p->winchf->qid.path = ptyqid(n, Qwinch);
 	p->link = ptys;
 	ptys = p;
 	return p;
@@ -782,6 +852,7 @@ gone(Pty *p)
 	removefile(p->slave);
 	removefile(p->ctl);
 	removefile(p->ptyctl);
+	removefile(p->winchf);
 	p->dead = 1;
 }
 
@@ -838,6 +909,9 @@ fsread(Req *r)
 		return;
 	}
 	switch(qtype(f)){
+	case Qwinch:
+		enqueue(&p->wreads, r);
+		break;
 	case Qmaster:
 		enqueue(&p->mreads, r);
 		break;
@@ -903,7 +977,7 @@ fsflush(Req *r)
 	f = o->fid->file;
 	if(f != nil && f != tree->root && qtype(f) != Qclone){
 		p = f->aux;
-		if(unqueue(&p->sreads, o) || unqueue(&p->mreads, o) || unqueue(&p->swrites, o) || unqueue(&p->mwrites, o))
+		if(unqueue(&p->sreads, o) || unqueue(&p->mreads, o) || unqueue(&p->swrites, o) || unqueue(&p->mwrites, o) || unqueue(&p->wreads, o))
 			respond(o, "interrupted");
 	}
 	respond(r, nil);
@@ -932,11 +1006,13 @@ fsdestroyfid(Fid *fid)
 			kick(p);
 		break;
 	case Qctl:
-		if(fid->aux != nil){
-			fid->aux = nil;
+		if((uintptr)fid->aux & Fraw){
 			if(--p->raw == 0)
 				setlflag(p, p->cookedl);
 		}
+		if((uintptr)fid->aux & Fwinch)
+			p->vtwinch--;
+		fid->aux = nil;
 		break;
 	}
 	gone(p);

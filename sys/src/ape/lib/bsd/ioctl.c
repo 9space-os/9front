@@ -99,6 +99,67 @@ reopencons(int fd)
 	fcntl(fd, F_SETFD, fdfl);
 }
 
+/*
+ * 9space: the size for native programs, as vt(1) gives it.  A proc of the
+ * terminal's environment group (rfork without RFENVG; its own note group
+ * and no files of the caller's) reads ptyfs' pwinchN, "gen rows cols
+ * xpixels ypixels winchon", at once and at each change of the size: puts
+ * WINCH (the generation), LINES, COLS, XPIXELS, YPIXELS in /env and, when a
+ * program wrote winchon to the consctl (ssh(1)), posts interrupt to the
+ * terminal's note group, as vt(1) does.  It ends with the master (end of
+ * file).
+ */
+static void
+putenvint(char *name, long v)
+{
+	char path[64], buf[24];
+	int f;
+
+	snprintf(path, sizeof path, "/env/%s", name);
+	if((f = _CREATE(path, OWRITE, 0666)) < 0)
+		return;
+	snprintf(buf, sizeof buf, "%ld", v);
+	_WRITE(f, buf, strlen(buf));
+	_CLOSE(f);
+}
+
+static void
+winchproc(int n, int pgrp)
+{
+	char path[64], buf[128], *s;
+	long v[6];
+	int fd, k, i;
+
+	switch(_RFORK(RFPROC|RFCFDG|RFNOTEG|RFNOWAIT)){
+	case 0:
+		break;
+	default:
+		return;	/* the caller; -1: no sizes in the environment */
+	}
+	snprintf(path, sizeof path, "/dev/pwinch%d", n);
+	if((fd = _OPEN(path, OREAD)) < 0)
+		_EXITS(0);
+	while((k = _READ(fd, buf, sizeof buf - 1)) > 0){
+		buf[k] = 0;
+		s = buf;
+		for(i = 0; i < 6; i++)
+			v[i] = strtol(s, &s, 10);
+		putenvint("XPIXELS", v[3]);
+		putenvint("YPIXELS", v[4]);
+		putenvint("LINES", v[1]);
+		putenvint("COLS", v[2]);
+		putenvint("WINCH", v[0] + 1);	/* from 1, as vt(1): ssh(1) takes the size only when it differs from 0 */
+		if(v[5] && v[0] > 0){
+			snprintf(path, sizeof path, "/proc/%d/notepg", pgrp);
+			if((k = _OPEN(path, OWRITE)) >= 0){
+				_WRITE(k, "interrupt", 9);
+				_CLOSE(k);
+			}
+		}
+	}
+	_EXITS(0);
+}
+
 static int
 setctty(int fd)
 {
@@ -119,6 +180,7 @@ setctty(int fd)
 	if(ptyctl(fd, buf) < 0)
 		return -1;
 	reopencons(fd);
+	winchproc(n, getpid());
 	return 0;
 }
 

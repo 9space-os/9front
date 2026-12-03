@@ -1142,6 +1142,23 @@ ptysay(char *fmt, ...)
 	write(1, buf, strlen(buf));
 }
 
+/* /env/name as the kernel has it (APE's getenv has its copy from the start) */
+static char*
+ptyenv(char *name, char *buf, int n)
+{
+	char path[64];
+	int f, k;
+
+	snprintf(path, sizeof path, "/env/%s", name);
+	buf[0] = 0;
+	if((f = open(path, O_RDONLY)) >= 0){
+		k = read(f, buf, n - 1);
+		buf[k > 0 ? k : 0] = 0;
+		close(f);
+	}
+	return buf;
+}
+
 /* the programs in the pty: an APE one, then rc */
 static void
 ptychild(char *name)
@@ -1241,6 +1258,25 @@ ptychild(char *name)
 	memset(&w, 0, sizeof w);
 	ioctl(0, TIOCGWINSZ, &w);
 	ptysay("winch %d ws %d %d\n", ptywinch, w.ws_row, w.ws_col);
+	/* vt(1)'s way for native programs (ssh): winchon, then interrupt and the size in /env */
+	ptyint = 0;
+	signal(SIGINT, ptyonint);
+	if((c = open("/dev/consctl", O_WRONLY)) >= 0)
+		write(c, "winchon", 7);
+	ptysay("vt on\n");
+	{
+		long t0 = ptyms();
+
+		while(ptyint == 0 && ptyms() - t0 < 5000)
+			usleep(10000);
+	}
+	{
+		char l[16], k[16];
+
+		ptysay("vt %d lines %s cols %s\n", ptyint, ptyenv("LINES", l, sizeof l), ptyenv("COLS", k, sizeof k));
+	}
+	if(c >= 0)
+		close(c);
 	/* rc after this exec: it must not get "winch" (it would die of it) */
 	/* then an rc of its own: interactive on the slave (TIOCSCTTY: fd 0 is /dev/cons), its prompt (set: the guest's own is in the environment) */
 	execl("/bin/rc", "rc", "-c", "echo native; x=`{read}; echo rc got $x; prompt=('ptyrc% ' '') exec rc", NULL);
@@ -1295,6 +1331,11 @@ testpty(void)
 	w.ws_col = 120;
 	ioctl(m, TIOCSWINSZ, &w);
 	check("a new size: SIGWINCH to the program that catches it", ptyexpect(m, "winch 1 ws 40 120", got, sizeof got), "%s", got);
+	check("vt(1)'s winchon written to the pty's consctl", ptyexpect(m, "vt on\r\n", got, sizeof got), "%s", got);
+	w.ws_row = 33;
+	w.ws_col = 99;
+	ioctl(m, TIOCSWINSZ, &w);
+	check("winchon: a new size posts interrupt, LINES and COLS in /env (vt(1), ssh)", ptyexpect(m, "vt 1 lines 33 cols 99", got, sizeof got), "%s", got);
 	check("rc in the pty", ptyexpect(m, "native\r\n", got, sizeof got), "%s", got);
 	/* rc took the process over by exec: a new size must not kill it */
 	w.ws_row = 50;
