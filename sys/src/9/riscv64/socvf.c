@@ -548,7 +548,10 @@ enum {
  * watch; until then the cpu stays at 750 MHz): 1500 MHz at 1.04V when a
  * hart is busy (above half of the last second), 375 MHz (cpu_core ÷4)
  * at 0.8V when every hart has been mostly idle (below a fifth) for 3 s;
- * both points of the device tree's table. The voltage goes up before
+ * both points of the device tree's table; the mouse's events too take
+ * it to 1500 MHz at once and keep it there until 3 s after the last
+ * (devmouse's inputactive: a drag is short bursts a second's average
+ * never sees, and at 375 MHz they lag). The voltage goes up before
  * the clock, the clock down before the voltage; a pmic write that does
  * not read back keeps the higher voltage (allowed at every point). At
  * 85C the slow point until below 75C, said on the console.
@@ -559,6 +562,9 @@ enum {
 };
 
 static int cpumhz;		/* the measured clock (#P/cputype) */
+static int oppfast;		/* at the fast point */
+static ulong inputticks;	/* the mouse's last event */
+static Rendez opprendez;
 static int measuremhz(void);
 
 static void
@@ -602,6 +608,28 @@ busiest(void)
 	return max;
 }
 
+/* devmouse's inputactive, maybe at interrupt level: records, and wakes the kproc when not fast already */
+static void
+oppinput(void)
+{
+	inputticks = MACHP(0)->ticks;
+	if(!oppfast)
+		wakeup(&opprendez);
+}
+
+/* the mouse's event within ms */
+static int
+inputwithin(int ms)
+{
+	return TK2MS(MACHP(0)->ticks - inputticks) < ms;
+}
+
+static int
+oppwake(void*)
+{
+	return !oppfast && inputwithin(1000);
+}
+
 /* the first change each way says the clock and the voltage read back */
 static void
 oppsay(int fast)
@@ -634,8 +662,12 @@ oppproc(void*)
 	}
 	print("vfopp: cpu clock %d MHz, by load from now\n", cpumhz);
 	hot = quiet = 0;
+	oppfast = fast;
+	inputticks = MACHP(0)->ticks - 10*HZ;
+	inputactive = oppinput;
 	for(;;){
-		tsleep(&up->sleep, return0, nil, 1000);
+		oppfast = fast;
+		tsleep(&opprendez, oppwake, nil, 1000);
 		t = tempsensor != nil? tempmc(): 0;
 		if(!hot && t >= 85000){
 			hot = 1;
@@ -654,7 +686,7 @@ oppproc(void*)
 			print("vfopp: %ld.%ldC: the clock by load again\n", t/1000, t%1000/100);
 		}
 		busy = busiest();
-		if(busy >= 50){
+		if(busy >= 50 || inputwithin(3000)){
 			quiet = 0;
 			if(!fast && setvdd(Vfast) == 0){
 				coreclock(1);

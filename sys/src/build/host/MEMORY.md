@@ -2312,3 +2312,9 @@ Plan in ../9front-ui PLAN §12 (Entscheidung: eigener Server `wlsys` in C auf AP
 - Dazu upstream 0125 (ein Block per CMD17/CMD24 ohne Stopp, gemeinsame 3 Versuche): Referenzverhalten, nicht die Ursache.
 - Beide Ether-Ports je 100 MB in beide Richtungen bei 1000 Mbit md5 gleich (ether1s frühere 100 Mbit/kein DHCP: Kabel/Port).
 
+
+### VF2: Takt bei Mauseingabe (2026-12-03)
+- Fensterrand ziehen ruckelte: vfopp blieb bei 375 MHz (Ziehen = kurze Lastspitzen, der Sekundenschnitt erreicht die 50 % nie); fest 1500 MHz → flüssig (Nutzer).
+- Abweichung von 9front: port/devmouse.c hat `void (*inputactive)(void)` (nil), aufgerufen in absmousetrack nach mouseredraw, evtl. auf Interruptebene; socvf.c's vfopp setzt es: 1500 MHz sofort bei Mauseingabe, bis 3 s danach.
+- Tasten nicht: auf dem VF2 (USB-Tastatur) gehen sie nie durch den Kernel (nusb/kb → /dev/kbin von kbdfs → rio); der einzige Kernelpfad ist pc/devkbd.c (i8042), nicht port.
+- 8c/6c (auf dem Board) und gcc für pc/pc64 übersetzen devmouse.c ohne Fehler.
