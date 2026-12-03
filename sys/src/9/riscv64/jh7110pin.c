@@ -26,13 +26,17 @@
  *	0x120	pin n's pad at 0x120 + 4n: input enable bit 0, drive
  *		strength 2:1, pull up 3, pull down 4, slew 5, schmitt 6
  *
- * A pin is the user's (gpio(3)) only when nothing else has it: its
- * output a level and its output enable 0 or 1 (no peripheral's), no
- * peripheral's input on it, and not in soc.pinbusy, whatever its
- * registers say: the board's own lines (socvf.c), the device tree's pin
- * groups of this controller and the pins its gpios properties name
- * (bootargs.c: u-boot's uart0, the sd card and emmc, PCI Express,
- * hdmi, i2c, the board's restart).
+ * A pin is the user's (gpio(3)) only when nothing drives it: not in
+ * soc.pinbusy, whatever its registers say (the board's own lines,
+ * socvf.c; the device tree's pin groups of this controller and the pins
+ * its gpios properties name, bootargs.c: u-boot's uart0, the sd card
+ * and emmc, PCI Express, hdmi, i2c, the board's restart; audiovf.c's
+ * pins), its output enable not a peripheral's, and when driven (enable
+ * 0) its output a level, not a peripheral's signal. The crossbar's
+ * state after reset routes peripherals' signals to most pins (the
+ * header's among them: GPIO60 output 94, enable 1, two inputs taken
+ * from it, seen on the board): a pin not driven whose output select or
+ * inputs name a peripheral that the device tree does not use is free.
  *
  * Checked against a specification of the controller written from the
  * reference drivers in a clean room (9space-3b's, outside the tree):
@@ -120,18 +124,14 @@ setfield(int base, int pin, int mask, int v)
 int
 jhpinfree(int pin)
 {
-	int i, j, x;
+	int oe, x;
 
 	if(pin < 0 || pin >= Npin || soc.pinbusy & 1ULL<<pin)
 		return 0;
 	pinregs();
 	ilock(&pinlk);
-	x = field(Doen, pin, Doenmask) > 1 || field(Dout, pin, Doutmask) > 1;
-	/* the words of the inputs' selects (regs is u32int*: 0x80/4 to 0xdc/4), four a word */
-	for(i = Gpi; !x && i < Gpiend; i++)
-		for(j = 0; j < 4; j++)
-			if((regs[i]>>8*j & Gpimask) == pin+2)
-				x = 1;
+	oe = field(Doen, pin, Doenmask);
+	x = oe > 1 || oe == 0 && field(Dout, pin, Doutmask) > 1;
 	iunlock(&pinlk);
 	return !x;
 }
