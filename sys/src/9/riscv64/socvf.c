@@ -35,6 +35,13 @@ Soc soc = {
 	{ 0 },			/* etherea: the device tree's */
 	{ 0, 0 },		/* dwmmcfifo: the device tree's */
 	0x13040000,		/* the sys pin controller (jh7110pin.c) */
+	/*
+	 * its board lines, never gpio(3)'s, whether or not the device tree
+	 * names them (bootargs.c adds its pin groups and gpios): PCI Express's
+	 * PERST# 26 and 28 and port 0's CLKREQ 27, the board's restart 35,
+	 * the sd card's card detect 41, the emmc's reset 62
+	 */
+	1ULL<<26 | 1ULL<<27 | 1ULL<<28 | 1ULL<<35 | 1ULL<<41 | 1ULL<<62,
 };
 
 
@@ -916,6 +923,7 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
+	jhpininit(Syscrg, 112, Sysrst, Sysrststat, 2);	/* the sys pin controller's clock and reset */
 	i2c5init();
 	if(getconf("*vfopp") != nil)
 		vfopp();

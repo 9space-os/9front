@@ -30,7 +30,12 @@ the JH7110's 64 GPIO pins, those of the 40-pin header among them,
 can be driven and read, without interrupts.
 A pin the board's devices use is not given out:
 one in a pin group of the device tree
-(the console's uart, the SD card, I²C, HDMI, PCI Express's resets),
+or named by a node's
+.B gpios
+(the console's uart, the SD card, I²C, HDMI),
+and always the board's own lines: 26 and 28 (PCI Express's resets),
+27 (its clock request), 35 (the board's restart), 41 (the SD card's
+card detect) and 62 (the eMMC's reset);
 one whose output or output enable is a peripheral's,
 and one a peripheral's input is taken from.
 Writing such a pin's number fails with

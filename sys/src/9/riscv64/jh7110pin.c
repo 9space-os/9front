@@ -27,10 +27,15 @@
  *
  * A pin is the user's (gpio(3)) only when nothing else has it: its
  * output a level and its output enable 0 or 1 (no peripheral's), no
- * peripheral's input on it, and not in one of the device tree's pin
- * groups of this controller (bootargs.c: soc.pinbusy; u-boot's uart0,
- * the sd card and emmc, PCI Express's PERST# and others, hdmi, i2c),
- * whatever their registers say.
+ * peripheral's input on it, and not in soc.pinbusy, whatever its
+ * registers say: the board's own lines (socvf.c), the device tree's pin
+ * groups of this controller and the pins its gpios properties name
+ * (bootargs.c: u-boot's uart0, the sd card and emmc, PCI Express,
+ * hdmi, i2c, the board's restart).
+ *
+ * Checked against a specification of the controller written from the
+ * reference drivers in a clean room (9space-3b's, outside the tree):
+ * the same layout; clock 112 and reset 2 of syscrg; the board's lines.
  */
 #include	"u.h"
 #include	"../port/lib.h"
@@ -69,6 +74,26 @@ pinregs(void)
 	if(regs == nil)
 		regs = vmap(soc.syspin, 0x1000);	/* below 1 GB: no allocation */
 	return regs;
+}
+
+/*
+ * from socinit: the controller's reset released, then its clock on
+ * (crg's clock clk, its reset rst: the device tree's 112 and 2), read
+ * first and written only when not so already (u-boot leaves both so).
+ * Never asserted: a reset would undo u-boot's pin setup, the console's
+ * pins among it.
+ */
+void
+jhpininit(uintptr crg, int clk, int assert, int status, int rst)
+{
+	volatile u32int *r;	/* volatile: device registers */
+
+	r = vmap(crg, 0x400);	/* below 1 GB: no allocation */
+	if(r[assert/4 + rst/32] & 1u<<(rst%32))
+		rstoff(crg, assert, status, rst);
+	if((r[clk] & 1u<<31) == 0)
+		clkon(crg, clk);
+	pinregs();
 }
 
 static int
@@ -122,7 +147,7 @@ jhpinout(int pin, int v)
 
 /*
  * pin's pad: its input (the level readable, a driven pin's too) on or
- * off, no pull up or down when on
+ * off, no pull up or down and no schmitt trigger when on
  */
 void
 jhpinpadin(int pin, int on)
@@ -131,8 +156,8 @@ jhpinpadin(int pin, int on)
 		return;
 	pinregs();
 	ilock(&pinlk);
-	if(on)
-		regs[Pad + pin] = (regs[Pad + pin] & ~(Padpu|Padpd)) | Padie;
+	if(on)	/* as FreeBSD's output: no bias, no schmitt; the input kept */
+		regs[Pad + pin] = (regs[Pad + pin] & ~(Padpu|Padpd|Padsmt)) | Padie;
 	else
 		regs[Pad + pin] &= ~Padie;
 	coherence();

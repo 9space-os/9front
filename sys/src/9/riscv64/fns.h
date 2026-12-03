@@ -128,6 +128,7 @@ extern void socmmcon(int);	/* sddwmmc: the board's (socvf.c) */
 extern void socpcieon(int);	/* pcivf: the board's (socvf.c) */
 extern void socpcieperst(int, int);
 extern void clkon(uintptr, int);	/* a jh7110 crg's clock gate on (socvf.c) */
+extern void jhpininit(uintptr, int, int, int, int);
 extern int jhpinfree(int);	/* the jh7110 sys pin controller (jh7110pin.c) */
 extern void jhpinout(int, int);
 extern void jhpinpadin(int, int);

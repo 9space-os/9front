@@ -136,6 +136,24 @@ plan9iniinit(char *s, int cmdline)
 	}
 }
 
+/* the sys pin controller's phandle and the gpios references to pins (devtreeprop) */
+static u32int syspinph;
+static struct {
+	u32int	ph;
+	u32int	pin;
+} pinref[32];
+static int npinref;
+
+static void
+pinrefsend(void)
+{
+	int i;
+
+	for(i = 0; i < npinref; i++)
+		if(syspinph != 0 && pinref[i].ph == syspinph && pinref[i].pin < 64)
+			soc.pinbusy |= 1ULL << pinref[i].pin;
+}
+
 typedef struct Devtree Devtree;
 struct Devtree
 {
@@ -221,11 +239,26 @@ devtreeprop(char *path, char *key, void *val, int len)
 	 * gpio(3)'s): pinmux cells of its nodes, the pin in bits 7:0
 	 * (FreeBSD's jh7110_gpio.c)
 	 */
-	if(soc.syspin != 0 && strcmp(key, "pinmux") == 0
-	&& strncmp(path, "/soc/gpio@", 10) == 0 && strtoull(path+10, &q, 16) == soc.syspin && *q == '/'){
-		for(i = 0; i+4 <= len; i += 4)
-			if(p[i+3] < 64)
-				soc.pinbusy |= 1ULL << p[i+3];
+	if(soc.syspin != 0 && strncmp(path, "/soc/gpio@", 10) == 0 && strtoull(path+10, &q, 16) == soc.syspin){
+		if(*q == '/' && strcmp(key, "pinmux") == 0){
+			for(i = 0; i+4 <= len; i += 4)
+				if(p[i+3] < 64)
+					soc.pinbusy |= 1ULL << p[i+3];
+		} else if(*q == 0 && strcmp(key, "phandle") == 0 && len == 4)
+			syspinph = beget4(p);
+		return;
+	}
+	/*
+	 * the pins other nodes name in their gpios properties (gpio-restart,
+	 * a card detect): phandle, pin, flags; taken once the controller's
+	 * phandle is known (pinrefsend), as a reference may come first
+	 */
+	if(soc.syspin != 0 && (strcmp(key, "gpios") == 0 || (q = strstr(key, "-gpios")) != nil && q[6] == 0)){
+		for(i = 0; i+12 <= len && npinref < nelem(pinref); i += 12){
+			pinref[npinref].ph = beget4(p+i);
+			pinref[npinref].pin = beget4(p+i+4);
+			npinref++;
+		}
 		return;
 	}
 	/* the plic's sources (plic.c): FU540 53, FU740 69, the icicle 186 */
@@ -327,6 +360,7 @@ parsedevtree(uchar *base, uintptr len)
 		return -1;
 	devtreenode(t, base + beget4(base+8), t->path);
 	cpunodeend();
+	pinrefsend();
 	cpus = nharts;
 	return  0;
 }
