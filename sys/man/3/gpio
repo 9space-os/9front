@@ -37,6 +37,8 @@ or named by a node's
 and always the board's own lines: 26 and 28 (PCI Express's resets),
 27 (its clock request), 35 (the board's restart), 41 (the SD card's
 card detect) and 62 (the eMMC's reset);
+33 and 34 once the audio jack's driver has them
+.RI ( audio (3));
 one whose output or output enable is a peripheral's,
 and one a peripheral's input is taken from.
 Writing such a pin's number fails with

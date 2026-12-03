@@ -95,7 +95,33 @@ and
 can be abbreviated to a single
 .I value
 if both should be set the same.
+.PP
+On the VisionFive 2 (riscv64,
+.BR 9vf ,
+9space) the device is the SoC's PWM-DAC, alone, on the board's
+audio jack.
+It has no volume in the hardware:
+.B master
+and
+.B audio
+scale the samples, 0 plays silence.
+The rates are 8000, 11025, 16000, 22050, 32000, 44100 and 48000;
+its clock is divided from the audio clock as the boot loader leaves
+it (neither that nor its PLL is changed), so a rate is that near
+(on the board the boot loader leaves the audio clock at 594 MHz:
+44100 plays at 43779, 48000 at 48339, up to 0.73% off),
+and a rate more than 1% off is refused.
+.B audiostat
+shows the rate asked for and the rate made, the clocks and the DMA
+channel.
+Its pins, GPIO 33 and 34, are not
+.IR gpio (3)'s
+once it is there; when something else has them there is no audio.
 .SH SOURCE
 .B /sys/src/9/port/devaudio.c
+.br
+.B /sys/src/9/riscv64/audiovf.c
+(VisionFive 2),
+.B dwaxidma.c
 .SH SEE ALSO
 .IR nusb (4)

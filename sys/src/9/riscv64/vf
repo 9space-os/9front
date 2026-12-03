@@ -28,6 +28,7 @@ dev
 	draw	screen swcursor
 	mouse	screen swcursor
 	pin
+	audio
 
 link
 	etherdwmac	ethermii
@@ -39,6 +40,7 @@ link
 	pcivf		pci
 	usbxhcipci	pci usbxhci
 	gpiovf
+	audiovf
 
 ip
 	tcp
