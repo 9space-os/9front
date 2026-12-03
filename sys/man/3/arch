@@ -12,6 +12,7 @@ arch \- architecture-specific information and control
 .B /dev/archctl
 .B /dev/cputype
 .B /dev/cputemp
+.B /dev/pmctl
 .B /dev/ec
 .br
 .B /dev/ecquery
@@ -40,7 +41,16 @@ may be appended to the line in case critical temperature levels are detected.
 On the VisionFive 2 (riscv64,
 .BR 9vf )
 .I cputemp
-is the only file: one line, the JH7110's sensor.
+is one line, the JH7110's sensor, and there is a
+.IR pmctl :
+reading it gives the board's power management chip (the AXP15060)
+and its id; writing
+.L power off
+halts the other processors and switches the board's power off (as
+.IR scram (8)
+does after
+.IR fshalt (8));
+it stays off until its power comes back.
 .PP
 Reads from
 .I cputype

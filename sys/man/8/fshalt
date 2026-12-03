@@ -55,6 +55,8 @@ shuts down the machine it is invoked on by writing
 .I power off
 to
 .BR /dev/pmctl .
+On the VisionFive 2 that file is the kernel's
+(\fIarch\fR(3)): the board's power goes off.
 .SH SOURCE
 .B /rc/bin/fshalt
 .br
