@@ -723,7 +723,8 @@
 					"i2c",
 					"draw screen swcursor",
 					"mouse screen swcursor",
-					"pin"
+					"pin",
+					"audio"
 				],
 				"Link": [
 					"etherdwmac ethermii",
@@ -734,7 +735,8 @@
 					"sddwmmc",
 					"pcivf pci",
 					"usbxhcipci pci usbxhci",
-					"gpiovf"
+					"gpiovf",
+					"audiovf"
 				],
 				"Ip": [
 					"tcp",
@@ -747,7 +749,8 @@
 					"ipmux"
 				],
 				"Misc": [
-					"socvf jh7110pin",
+					"socvf jh7110pin jh7110crg",
+					"dwaxidma",
 					"i2cdw",
 					"vout",
 					"plic",
@@ -774,8 +777,10 @@
 			"trap.c",
 			"bootargs.c",
 			"../ip/arp.c",
+			"audiovf.c",
 			"../ip/chandial.c",
 			"../port/devarch.c",
+			"../port/devaudio.c",
 			"../port/devbridge.c",
 			"../port/devcap.c",
 			"../port/devcons.c",
@@ -801,6 +806,7 @@
 			"../port/devtls.c",
 			"../port/devuart.c",
 			"../port/devusb.c",
+			"dwaxidma.c",
 			"etherdwmac.c",
 			"../ip/ethermedium.c",
 			"../port/ethermii.c",
@@ -818,6 +824,7 @@
 			"../ip/ipmux.c",
 			"../ip/iproute.c",
 			"../ip/ipv6.c",
+			"jh7110crg.c",
 			"jh7110pin.c",
 			"../port/log.c",
 			"../ip/loopbackmedium.c",

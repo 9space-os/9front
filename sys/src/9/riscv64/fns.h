@@ -127,20 +127,38 @@ extern void socetheron(int);	/* etherdwmac: the board's (socvf.c) */
 extern void socmmcon(int);	/* sddwmmc: the board's (socvf.c) */
 extern void socpcieon(int);	/* pcivf: the board's (socvf.c) */
 extern void socpcieperst(int, int);
-extern void clkon(uintptr, int);	/* a jh7110 crg's clock gate on (socvf.c) */
-extern void jhpininit(uintptr, int, int, int, int);
+extern void jhclkon(int, int);	/* the jh7110's clocks and resets: crg (Crgsys...), id (jh7110crg.c) */
+extern int jhclkison(int, int);
+extern u32int jhclkget(int, int);
+extern void jhclkset(int, int, u32int, u32int);
+extern int jhrstoff(int, int);
+extern int jhrstisoff(int, int);
+extern int jhrstison(int, int);
+extern u32int jhrststatus(int, int);
+extern uintptr jhcrgpa(int);
+extern u32int jhcrgword(int, int);
+extern void jhpininit(int, int, int);
+typedef struct Dmachan Dmachan;	/* the jh7110's AXI DMA controller (dwaxidma.c) */
+extern Dmachan* dmaalloc(int, ulong, ulong);
+extern uchar* dmabuf(Dmachan*);
+extern int dmacyclic(Dmachan*, uintptr, int, void (*)(void*, int), void*);
+extern void dmastop(Dmachan*);
+extern void dmafree(Dmachan*);
+extern char* dmadump(Dmachan*, char*, char*);
 extern int jhpinfree(int);	/* the jh7110 sys pin controller (jh7110pin.c) */
 extern void jhpinout(int, int);
 extern void jhpinpadin(int, int);
 extern void jhpinin(int);
 extern int jhpinget(int);
 extern u32int jhpinreg(int);
+extern int jhpinmux(int, int, int, int, int, int);
+extern uintptr jhpinpa(void);
+extern u32int jhpinword(int);
 extern void jhpinintrinit(void);
 extern void jhpinintron(void);
 extern int jhpintrigger(int, int, int);
 extern void jhpinmask(int, int);
 extern uvlong jhpinpending(void);
-extern int rstoff(uintptr, int, int, int);	/* its reset released: crg, assert, status, id */
 extern void voutinit(void);	/* vout.c: *vout= in plan9.ini, from socinit */
 extern void voutblank(int);	/* vout.c: the HDMI output off or on, for screen.c's blankscreen */
 extern void addkprocinit(void (*)(void));	/* main.c's init0 calls them: the board's kprocs (vout.c, socvf.c) */

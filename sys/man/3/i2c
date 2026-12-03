@@ -47,6 +47,14 @@ directory.
 On a PC, the busses of ACPI's I²C controllers (AMD's DesignWare,
 9space) are not enumerated: they hold the devices ACPI names
 (their I2cSerialBus).
+On the VisionFive 2 (riscv64,
+.BR 9vf )
+the busses
+.B i2c5
+(the board's power management chip, the kernel's own)
+and
+.B i2c2
+(the DSI connector's) are not enumerated either.
 .PP
 Platform specific code can also register individual devices,
 supplying a meaningful device configuration.
