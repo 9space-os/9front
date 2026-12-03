@@ -15,25 +15,11 @@
  *			read: "N\n" per pin whose interrupt came; it is masked
  *			until acked (a level stays until its cause is handled)
  *
- * Each open of event hears of its own pins.  The controller: AMD's
- * (AMDI0030, AMD0030, the FCH's), found in ACPI at boot (archacpi.c:
- * enumgpio calls amdgpioinit), 184 pins, the registers and the interrupt
- * as OpenBSD's amdgpio drives them (sys/dev/acpi/amdgpio.c,v 1.12):
- *
- * Copyright (c) 2016 Mark Kettenis
- * Copyright (c) 2019 James Hastings
- *
- * Permission to use, copy, modify, and distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice appear in all copies.
- *
- * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
- * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
- * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
- * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
- * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
- * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
- * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ * Each open of event hears of its own pins.  The device is the same for
+ * every controller (gpio.h: the controller's functions); a machine's
+ * controller registers itself with addgpioctlr (pc's AMD controller:
+ * ../pc/gpioamd.c).  Named pin, not gpio, as bcm's #G is devgpio.c and
+ * the kernel mkfiles build a port file before a machine's of that name.
  */
 #include	"u.h"
 #include	"../port/lib.h"
@@ -42,27 +28,11 @@
 #include	"fns.h"
 #include	"io.h"
 #include	"../port/error.h"
+#include	"../port/gpio.h"
 
 enum {
-	/* a pin's register, at pin*4 */
-	ConfLevel	= 1<<8,
-	ConfActlo	= 1<<9,
-	ConfActboth	= 1<<10,
-	ConfPolmask	= 3<<9,
-	ConfIntEn	= 1<<11,
-	ConfIntMask	= 1<<12,
-	ConfRxstate	= 1<<16,
-	ConfTxstate	= 1<<22,
-	ConfTxstateEn	= 1<<23,
-	ConfIntSts	= 1<<28,
-
-	IrqMaster	= 0xfc,		/* pin 63's place */
-	IrqMasterEoi	= 1<<29,
-	IrqSts		= 0x2f8,	/* a bit for four pins, 46 of them */
-	IrqBits		= 46,
-
-	Npins		= 184,
-	Nbytes		= (Npins+7)/8,
+	Maxpins		= 256,
+	Nbytes		= (Maxpins+7)/8,
 
 	Qdir		= 0,
 	Qgpio,
@@ -87,10 +57,9 @@ struct Watch {
 static struct {
 	Lock;
 	QLock	wl;		/* the watchers' list, changed */
-	volatile u32int	*regs;	/* GCC port: volatile, device registers */
-	int	irq;
+	Gpioctlr	*c;
 	int	on;		/* interrupt enabled */
-	uchar	use[Npins];
+	uchar	use[Maxpins];
 	Watch	*watch;
 	ulong	nintr;
 } gpio;
@@ -100,99 +69,64 @@ static Dirtab gpiodir[] = {
 	"event",	{Qevent},	0,	0660,
 };
 
-static u32int
-rd(int pin)
-{
-	return gpio.regs[pin];
-}
-
-static void
-wr(int pin, u32int v)
-{
-	gpio.regs[pin] = v;
-}
-
 static int
 validpin(int pin)
 {
-	return pin >= 0 && pin < Npins && pin != IrqMaster/4;
+	return pin >= 0 && pin < gpio.c->npin && pin < Maxpins && (*gpio.c->valid)(gpio.c, pin);
 }
 
 /* the pin's interrupt masked or not; gpio locked */
 static void
 pinmask(int pin, int on)
 {
-	u32int v;
-
-	v = rd(pin);
-	if(on)
-		v |= ConfIntEn|ConfIntMask;
-	else
-		v &= ~(ConfIntEn|ConfIntMask);
-	wr(pin, v);
+	(*gpio.c->mask)(gpio.c, pin, on);
 }
 
 static void
 gpiointr(Ureg*, void*)
 {
-	uvlong sts;
-	u32int v;
-	int i, j, pin;
+	uchar pend[Nbytes];
+	int pin;
 	Watch *w;
 
 	ilock(&gpio);
 	gpio.nintr++;
-	sts = (uvlong)gpio.regs[(IrqSts+4)/4] << 32 | gpio.regs[IrqSts/4];
-	for(i = 0; i < IrqBits; i++){
-		if((sts & 1ULL<<i) == 0)
+	memset(pend, 0, sizeof pend);
+	(*gpio.c->pending)(gpio.c, pend);
+	for(pin = 0; pin < gpio.c->npin && pin < Maxpins; pin++){
+		if((pend[pin/8] & 1<<pin%8) == 0)
 			continue;
-		for(j = 0; j < 4; j++){
-			pin = i*4 + j;
-			if(!validpin(pin))
-				continue;
-			v = rd(pin);
-			if((v & ConfIntSts) == 0)
-				continue;
-			/*
-			 * masked until a reader acks it (its cause handled, or
-			 * nobody listens: masked as amdgpio does), the status cleared
-			 */
-			for(w = gpio.watch; w != nil; w = w->next)
-				if(w->want[pin/8] & 1<<pin%8 && (w->pend[pin/8] & 1<<pin%8) == 0){
-					w->pend[pin/8] |= 1<<pin%8;
-					w->npend++;
-				}
-			wr(pin, v & ~(ConfIntEn|ConfIntMask));
-		}
+		/*
+		 * masked until a reader acks it (its cause handled, or
+		 * nobody listens: masked as amdgpio does)
+		 */
+		for(w = gpio.watch; w != nil; w = w->next)
+			if(w->want[pin/8] & 1<<pin%8 && (w->pend[pin/8] & 1<<pin%8) == 0){
+				w->pend[pin/8] |= 1<<pin%8;
+				w->npend++;
+			}
 	}
-	v = gpio.regs[IrqMaster/4];
-	gpio.regs[IrqMaster/4] = v | IrqMasterEoi;
 	for(w = gpio.watch; w != nil; w = w->next)
 		if(w->npend > 0)
 			wakeup(&w->r);
 	iunlock(&gpio);
 }
 
-/* called by archacpi.c for AMDI0030 at boot: its registers and interrupt */
+/* a machine's controller, found at boot: the first one only */
 void
-amdgpioinit(uvlong pa, ulong len, int irq)
+addgpioctlr(Gpioctlr *c)
 {
-	if(gpio.regs != nil || len < Npins*4)
+	if(gpio.c != nil)
 		return;
-	if((gpio.regs = vmap(pa, len)) == nil){
-		print("gpio: can't map %#llux\n", pa);
-		return;
-	}
-	gpio.irq = irq;
-	print("gpio: amd %#llux irq %d, %d pins\n", pa, irq, Npins);
+	gpio.c = c;
 }
 
 static void
 gpioon(void)
 {
 	qlock(&gpio.wl);
-	if(!gpio.on){
-		intrenable(gpio.irq, gpiointr, nil, BUSUNKNOWN, "gpio");
+	if(!gpio.on && gpio.c->irq >= 0){
+		intrenable(gpio.c->irq, gpiointr, nil, gpio.c->tbdf, "gpio");
 		gpio.on = 1;
 	}
 	qunlock(&gpio.wl);
@@ -229,7 +163,7 @@ gpiogen(Chan *c, char*, Dirtab*, int, int s, Dir *dp)
 static Chan*
 gpioattach(char *spec)
 {
-	if(gpio.regs == nil)
+	if(gpio.c == nil)
 		error("no gpio controller");
 	return devattach(L'γ', spec);
 }
@@ -282,7 +216,7 @@ gpioclose(Chan *c)
 			break;
 		}
 	/* its pins nobody else hears of: masked */
-	for(pin = 0; pin < Npins; pin++){
+	for(pin = 0; pin < Maxpins; pin++){
 		if((w->want[pin/8] & 1<<pin%8) == 0)
 			continue;
 		others = 0;
@@ -309,7 +243,6 @@ gpioread(Chan *c, void *a, long n, vlong off)
 {
 	char *buf, *s, *e;
 	Watch *w;
-	u32int v;
 	int pin;
 
 	switch((ulong)c->qid.path){
@@ -324,15 +257,15 @@ gpioread(Chan *c, void *a, long n, vlong off)
 		}
 		s = buf;
 		e = buf + READSTR;
-		for(pin = 0; pin < Npins && s < e; pin++){
+		for(pin = 0; pin < Maxpins && s < e; pin++){
 			if(gpio.use[pin] == Unused)
 				continue;
-			v = rd(pin);
-			s = seprint(s, e, "pin %d %s %s %s %d %#.8ux\n", pin,
-				gpio.use[pin] == Uint ? "int" : "out",
-				v & ConfLevel ? "level" : "edge",
-				(v & ConfPolmask) == ConfActboth ? "both" : v & ConfActlo ? "low" : "high",
-				(v & ConfRxstate) != 0, v);
+			s = seprint(s, e, "pin %d %s ", pin,
+				gpio.use[pin] == Uint ? "int" : "out");
+			ilock(&gpio);
+			s = (*gpio.c->state)(gpio.c, s, e, pin);
+			iunlock(&gpio);
+			s = seprint(s, e, "\n");
 		}
 		seprint(s, e, "interrupts %lud\n", gpio.nintr);
 		n = readstr(off, a, n, buf);
@@ -345,7 +278,7 @@ gpioread(Chan *c, void *a, long n, vlong off)
 		s = buf = smalloc(READSTR);
 		e = buf + READSTR;
 		ilock(&gpio);
-		for(pin = 0; pin < Npins && e - s > 8; pin++)
+		for(pin = 0; pin < Maxpins && e - s > 8; pin++)
 			if(w->pend[pin/8] & 1<<pin%8){
 				s = seprint(s, e, "%d\n", pin);
 				w->pend[pin/8] &= ~(1<<pin%8);
@@ -367,8 +300,7 @@ gpiowrite(Chan *c, void *a, long n, vlong)
 {
 	Cmdbuf *cb;
 	Watch *w;
-	u32int v;
-	int i, pin;
+	int i, pin, trig, pol, r;
 
 	cb = parsecmd(a, n);
 	if(waserror()){
@@ -379,43 +311,41 @@ gpiowrite(Chan *c, void *a, long n, vlong)
 	case Qctl:
 		if(cb->nf < 2 || !validpin(pin = strtol(cb->f[0], nil, 0)))
 			error(Ebadarg);
-		ilock(&gpio);
-		v = rd(pin);
 		if(cb->nf == 4 && strcmp(cb->f[1], "int") == 0){
-			/* as amdgpio_intr_establish; masked until acked */
-			v &= ~(ConfPolmask|ConfLevel|ConfTxstateEn|ConfIntEn|ConfIntMask);
 			if(strcmp(cb->f[2], "level") == 0)
-				v |= ConfLevel;
-			else if(strcmp(cb->f[2], "edge") != 0){
-				iunlock(&gpio);
-				error(Ebadarg);
-			}
-			if(strcmp(cb->f[3], "low") == 0)
-				v |= ConfActlo;
-			else if(strcmp(cb->f[3], "both") == 0)
-				v |= ConfActboth;
-			else if(strcmp(cb->f[3], "high") != 0){
-				iunlock(&gpio);
-				error(Ebadarg);
-			}
-			wr(pin, v | ConfIntSts);	/* a status of before cleared */
-			gpio.use[pin] = Uint;
-		} else if(cb->nf == 3 && strcmp(cb->f[1], "out") == 0){
-			v |= ConfTxstateEn;
-			if(atoi(cb->f[2]))
-				v |= ConfTxstate;
+				trig = Gpiolevel;
+			else if(strcmp(cb->f[2], "edge") == 0)
+				trig = Gpioedge;
 			else
-				v &= ~ConfTxstate;
-			wr(pin, v);
-			gpio.use[pin] = Uout;
-		} else if(cb->nf == 2 && strcmp(cb->f[1], "off") == 0){
-			wr(pin, v & ~(ConfIntEn|ConfIntMask|ConfTxstateEn));
-			gpio.use[pin] = Unused;
-		} else {
+				error(Ebadarg);
+			if(strcmp(cb->f[3], "low") == 0)
+				pol = Gpiolow;
+			else if(strcmp(cb->f[3], "both") == 0)
+				pol = Gpioboth;
+			else if(strcmp(cb->f[3], "high") == 0)
+				pol = Gpiohigh;
+			else
+				error(Ebadarg);
+			/* masked until acked */
+			ilock(&gpio);
+			if((r = (*gpio.c->intr)(gpio.c, pin, trig, pol)) == 0)
+				gpio.use[pin] = Uint;
 			iunlock(&gpio);
+		} else if(cb->nf == 3 && strcmp(cb->f[1], "out") == 0){
+			ilock(&gpio);
+			if((r = (*gpio.c->out)(gpio.c, pin, atoi(cb->f[2]) != 0)) == 0)
+				gpio.use[pin] = Uout;
+			iunlock(&gpio);
+		} else if(cb->nf == 2 && strcmp(cb->f[1], "off") == 0){
+			ilock(&gpio);
+			(*gpio.c->off)(gpio.c, pin);
+			gpio.use[pin] = Unused;
+			iunlock(&gpio);
+			r = 0;
+		} else
 			error(Ebadarg);
-		}
-		iunlock(&gpio);
+		if(r < 0)
+			error("pin not available");
 		break;
 	case Qevent:
 		w = c->aux;
@@ -450,9 +380,9 @@ gpiowrite(Chan *c, void *a, long n, vlong)
 	return n;
 }
 
-Dev gpiodevtab = {
+Dev pindevtab = {
 	L'γ',
-	"gpio",
+	"pin",
 
 	devreset,
 	devinit,

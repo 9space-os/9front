@@ -25,6 +25,17 @@ reads a touchpad when its pin
 .RB ( GpioInt )
 signals.
 .PP
+The device is named
+.B pin
+in
+.B #c/drivers
+(the name
+.B gpio
+is the Raspberry Pi's
+.BR #G );
+its files are those of
+.BR #γ .
+.PP
 Written, the control file
 .B ctl
 takes:
@@ -77,7 +88,10 @@ A read blocks until one of its pins' interrupts has come and returns a line
 .IB n \en
 per such pin.
 .SH SOURCE
-.B /sys/src/9/pc/devgpio.c
+.B /sys/src/9/port/devpin.c
+(the device),
+.B /sys/src/9/pc/gpioamd.c
+(AMD's controller)
 .SH SEE ALSO
 .IR acpi (8),
 .IR i2chid (8)
