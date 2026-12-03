@@ -33,43 +33,6 @@ Soc soc = {
 	  { 300, 0, 2 } },
 };
 
-/*
- * the JH7110's dma is not coherent with the cpus' caches: a range
- * goes out of the L2 cache controller (SiFive ccache at 0x2010000) a
- * 64-byte line at a time, its physical address written to Flush64
- * (+0x200), which writes the line back and invalidates it (facts from
- * Linux's sifive_ccache.c); fences before and after. Below 1 GB vmap
- * maps it directly (no lock, no allocation): fine from any context.
- */
-enum {
-	Ccache	= 0x02010000,
-	Flush64	= 0x200,
-	Ccline	= 64,
-};
-
-static void
-ccacheflush(uintptr pa, ulong n)
-{
-	volatile u64int *f;	/* volatile: a device register */
-	uintptr a, e;
-
-	f = vmap(Ccache, 0x1000);
-	coherence();
-	e = pa + n;
-	for(a = pa & ~(uintptr)(Ccline-1); a < e; a += Ccline)
-		f[Flush64/8] = a;
-	coherence();
-}
-
-/*
- * before chandevreset (main.c): the devices' resets already set up
- * their dma (rings, buffers), so dmaflush must work from the first
- */
-void
-socearly(void)
-{
-	soc.dmaflush = ccacheflush;
-}
 
 /*
  * the JH7110's clock and reset generators (syscrg, aoncrg), after

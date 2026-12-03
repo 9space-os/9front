@@ -40,12 +40,6 @@ socreset(int)
 {
 }
 
-/* nothing of the board's to set up early (main.c): its dma is coherent */
-void
-socearly(void)
-{
-}
-
 /* nothing of the board's to set up late (main.c) */
 void
 socinit(void)

@@ -183,7 +183,7 @@ struct Soc {
 		int	txinv;	/* tx clock inverted at: 1<<0 10, 1<<1 100, 1<<2 1000Mb/s */
 	} etherphy[2];
 	uchar	etherea[2][6];	/* the device tree's local-mac-address (u-boot's ethaddr), bootargs.c */
-	void	(*dmaflush)(uintptr, ulong);	/* a physical range out of the caches, where dma is not coherent (dmaflush) */
+	int	dwmmcfifo[2];	/* the dwmmc hosts' fifo depth in words: the device tree's fifo-depth (bootargs.c) */
 };
 extern Soc soc;
 

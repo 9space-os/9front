@@ -15,7 +15,11 @@
  * Only whole 512-byte blocks go by dma (the small reads, scr and
  * switch, stay in the fifo). With dma the card runs at high speed's
  * 50MHz (programmed i/o: 25MHz, see dwmmcbus). The dma is coherent
- * (dmaflush).
+ * (dmaflush). The register order of a dma request, the switch between
+ * programmed i/o and dma, the fifo thresholds and the recovery after
+ * a data error follow the clean-room description of the reference
+ * drivers (9space cache/drafts/dwmmc-spec/spec.md, sections named
+ * below) and OpenBSD's dwmmc.c.
  * No card detect (the board's is a gpio): a card is assumed.
  */
 #include "u.h"
@@ -48,6 +52,8 @@ enum {					/* registers, by u32int index */
 	Rintsts	= 0x44/4,
 	Status	= 0x48/4,
 	Fifoth	= 0x4C/4,
+	Tcbcnt	= 0x5C/4,		/* bytes between card and controller */
+	Tbbcnt	= 0x60/4,		/* bytes between fifo and memory */
 	Verid	= 0x6C/4,
 	Hcon	= 0x70/4,
 	Uhsreg	= 0x74/4,
@@ -104,6 +110,7 @@ enum {
 
 	/* Status */
 	Busy		= 1<<9,		/* data[0] low: the card is busy */
+	Dmareq		= 1u<<31,	/* the dma interface's request */
 	Fifoshift	= 17,		/* fifo count, in fifo words */
 	Fifomask	= 0x1FFF,
 
@@ -166,6 +173,11 @@ struct Ctlr {
 	u32int	*dmalast;		/* its last descriptor */
 	uchar	*bounce;		/* SDmaxio below 4GB, for !dma64 */
 	uchar	*bounced;		/* the caller's buffer while bounce holds its data */
+	int	dmabsize;		/* the block size Fifoth was set for; 0 after programmed i/o */
+	int	dmaerrs;		/* dma data errors in a row */
+	int	recover;		/* a data error: recover before the next transfer */
+	int	datacmd;		/* the last data command and its argument, for errors */
+	u32int	dataarg;
 
 	/* the data of the command */
 	int	write;
@@ -350,34 +362,103 @@ setclock(Ctlr *c, uint hz)
 }
 
 /*
- * the receive interrupt comes above the watermark: one below a block
- * (64 bytes of SWITCH_FUNC) would never come
+ * the fifo thresholds for a block size (spec 2.4, the same for
+ * programmed i/o: the JH7110 has fifo-watermark-aligned, 2.5): the
+ * transmit mark at half the fifo, the largest burst of 4 to 256 words
+ * that divides both the block and the rest of the fifo, the receive
+ * mark one below it; else bursts of 1, the receive mark 1. The
+ * burst's code is its index in 1, 4, 8, 16, ... 256.
  */
 static void
-setwatermark(Ctlr *c, int bsize)
+fifoth(Ctlr *c, int bsize)
 {
-	int half, rx;
+	int i, tx, rest, words, burst, rx;
 
-	half = c->fifodepth/2;
-	rx = bsize / c->fifow;
-	if(rx > half)
-		rx = half;
-	if(rx < 1)
-		rx = 1;
-	wr(c, Fifoth, 2<<28 | (rx-1)<<16 | half);
+	tx = c->fifodepth/2;
+	rest = c->fifodepth - tx;
+	words = bsize / c->fifow;
+	burst = 0;
+	if(bsize % c->fifow == 0)
+		for(i = 7; i >= 1; i--)
+			if(words % (2<<i) == 0 && rest % (2<<i) == 0){
+				burst = i;
+				break;
+			}
+	rx = burst == 0? 1: (2<<burst) - 1;
+	wr(c, Fifoth, burst<<28 | rx<<16 | tx);
 }
 
-/* the idmac's reset; programmed i/o until the next dma setup */
+/*
+ * the idmac stopped (spec 1.5): use_internal_dmac off and the dma
+ * interface reset, the idmac reset; not waited for, the next dma
+ * setup waits for both
+ */
 static void
 dmaoff(Ctlr *c)
 {
-	wr(c, Bmod, rd(c, Bmod) | Bmodswr);
-	waitbits(c, Bmod, Bmodswr, 100);
-	wr(c, Ctrl, rd(c, Ctrl) & ~(Dmaenable|Idmacenable));
-	ctlrreset(c, Dmareset|Fiforeset);
-	wr(c, Bmod, 0);
-	wr(c, c->dma64? Idsts64: Idsts32, ~0);
+	wr(c, Ctrl, (rd(c, Ctrl) & ~Idmacenable) | Dmareset);
+	wr(c, Bmod, (rd(c, Bmod) & ~(Bmodde|Bmodfb)) | Bmodswr);
 	c->dma = 0;
+}
+
+/*
+ * programmed i/o for this transfer (spec 2.5): the idmac stopped, the
+ * fifo's interrupts on again, dma_enable off, the thresholds for this
+ * block size, the dma's block size forgotten; the fifo reset first,
+ * as OpenBSD does before each such transfer (spec 1.7)
+ */
+static void
+topio(Ctlr *c, int bsize)
+{
+	dmaoff(c);
+	ctlrreset(c, Fiforeset);
+	wr(c, Rintsts, Rxdr|Txdr);
+	wr(c, Intmask, rd(c, Intmask) | Rxdr|Txdr);
+	wr(c, Ctrl, rd(c, Ctrl) & ~Dmaenable);
+	fifoth(c, bsize);
+	c->dmabsize = 0;
+}
+
+/*
+ * after a data error (spec 1.6, 3.3), before the next transfer: so the
+ * stop command sdmmc sends after the error comes first. The controller,
+ * fifo and dma interface reset, the interrupts cleared, dma_req gone,
+ * the fifo reset again, the idmac's state cleared (dmasetup writes
+ * the ring and Dbaddr anew), the clock registers loaded again.
+ */
+static void
+recover(Ctlr *c)
+{
+	c->recover = 0;
+	ctlrreset(c, Reset|Fiforeset|Dmareset);
+	wr(c, Rintsts, ~0);
+	if(waitbits(c, Status, Dmareq, 500) < 0)
+		print("dwmmc: dma request stays on\n");
+	ctlrreset(c, Fiforeset);
+	wr(c, c->dma64? Idsts64: Idsts32, ~0);
+	c->dmabsize = 0;
+	updateclock(c);
+}
+
+/*
+ * a dma data error: the next transfer recovers first; after three in
+ * a row programmed i/o from now, said once with the registers
+ */
+static void
+dmafail(Ctlr *c, char *what, u32int sts)
+{
+	dmaoff(c);
+	c->recover = 1;
+	if(++c->dmaerrs < 3)
+		return;
+	print("dwmmc: dma %s: sts %ux status %ux idsts %ux ctrl %ux bmod %ux dscaddr %ux bufaddr %ux tcbcnt %ux tbbcnt %ux fifoth %ux: 3 errors in a row, programmed i/o from now\n",
+		what, sts, rd(c, Status), rd(c, c->dma64? Idsts64: Idsts32), rd(c, Ctrl), rd(c, Bmod),
+		rd(c, c->dma64? 0x98/4: 0x94/4), rd(c, c->dma64? 0xA0/4: 0x98/4), rd(c, Tcbcnt), rd(c, Tbbcnt), rd(c, Fifoth));
+	c->dmarw = 0;	/* the next transfers by programmed i/o, */
+	if(c->maxhz > 25000000){	/* which loses data at 50MHz (dwmmcbus) */
+		c->maxhz = 25000000;
+		setclock(c, c->maxhz);
+	}
 }
 
 /*
@@ -440,8 +521,26 @@ dmasetup(Ctlr *c, int write, uchar *buf, int bsize, int len)
 	dmaflush(1, c->desc, Ringsz);
 	dmaflush(1, buf, len);
 
+	/*
+	 * spec 2.3, steps 6 to 9: the thresholds when the block size
+	 * changed, dma_enable, the fifo's interrupts off (the idmac
+	 * serves it), the descriptors before the registers; the dma
+	 * interface reset (dma_reset, waited for: a request left from
+	 * the programmed i/o before would be served at once), the idmac
+	 * reset (waited for, as OpenBSD), use_internal_dmac, then the
+	 * idmac on and the poll demand; all before the command
+	 */
+	if(c->dmabsize != bsize){
+		fifoth(c, bsize);
+		c->dmabsize = bsize;
+	}
+	wr(c, Ctrl, rd(c, Ctrl) | Dmaenable);
+	wr(c, Intmask, rd(c, Intmask) & ~(Rxdr|Txdr));
+	coherence();
+	ctlrreset(c, Dmareset);
 	wr(c, Bmod, rd(c, Bmod) | Bmodswr);
-	waitbits(c, Bmod, Bmodswr, 100);
+	if(waitbits(c, Bmod, Bmodswr, 100) < 0)
+		print("dwmmc: idmac reset timed out\n");
 	if(c->dma64){
 		wr(c, Idsts64, ~0);
 		wr(c, Idinten64, 0);	/* polled after Dto */
@@ -452,7 +551,8 @@ dmasetup(Ctlr *c, int write, uchar *buf, int bsize, int len)
 		wr(c, Idinten32, 0);
 		wr(c, Dbaddr, ring);
 	}
-	wr(c, Ctrl, rd(c, Ctrl) | Dmaenable | Idmacenable);
+	wr(c, Ctrl, rd(c, Ctrl) | Idmacenable);
+	coherence();
 	wr(c, Bmod, Bmodfb | Bmodde);
 	wr(c, Pldmnd, 1);
 	c->dma = 1;
@@ -477,7 +577,7 @@ dmawait(Ctlr *c, int write)
 		sts = rd(c, r);
 		if(sts & Iderr)
 			break;
-		dmaflush(0, c->dmalast, 16);	/* the idmac's write, not our cached line */
+		coherence();
 		if((((volatile u32int*)c->dmalast)[0] & Desown) == 0){
 			wr(c, r, sts);
 			return 0;
@@ -489,15 +589,10 @@ dmawait(Ctlr *c, int write)
 		else
 			delay(1);
 	}
-	print("dwmmc: dma %s: idsts %ux ctrl %ux bmod %ux dbaddr %ux dscaddr %ux bufaddr %ux des %ux %ux %ux %ux status %ux intmask %ux tcbcnt %ux fifoth %ux; programmed i/o from now\n",
+	print("dwmmc: dma %s: idsts %ux ctrl %ux bmod %ux dbaddr %ux dscaddr %ux bufaddr %ux des %ux %ux %ux %ux status %ux intmask %ux tcbcnt %ux fifoth %ux\n",
 		write? "write": "read", rd(c, r), rd(c, Ctrl), rd(c, Bmod), rd(c, Dbaddr),
 		rd(c, c->dma64? 0x98/4: 0x94/4), rd(c, c->dma64? 0xA0/4: 0x98/4),
-		c->desc[0], c->desc[1], c->desc[2], c->desc[3], rd(c, Status), rd(c, Intmask), rd(c, 0x5C/4), rd(c, Fifoth));
-	c->dmarw = 0;	/* the next transfers by programmed i/o, */
-	if(c->maxhz > 25000000){	/* which loses data at 50MHz (dwmmcbus) */
-		c->maxhz = 25000000;
-		setclock(c, c->maxhz);
-	}
+		c->desc[0], c->desc[1], c->desc[2], c->desc[3], rd(c, Status), rd(c, Intmask), rd(c, Tcbcnt), rd(c, Fifoth));
 	return -1;
 }
 
@@ -528,9 +623,16 @@ dwmmcinit(SDio *io)
 	ver = rd(c, Verid) & 0xFFFF;
 	c->fifo = (ver >= 0x240A? 0x200: 0x100)/4;
 	c->fifow = ((rd(c, Hcon) >> Hdatashift) & 7) == 2? 8: 4;
-	c->fifodepth = ((rd(c, Fifoth) >> 16) & 0xFFF) + 1;
+	/*
+	 * the device tree's fifo-depth (JH7110: 32, as Linux takes it; the
+	 * physical fifo holds at least 128 words: Status' count at an
+	 * overrun, spec 7), else Fifoth's reset value, if u-boot left it
+	 */
+	c->fifodepth = soc.dwmmcfifo[n];
+	if(c->fifodepth == 0)
+		c->fifodepth = ((rd(c, Fifoth) >> 16) & 0xFFF) + 1;
 	if(c->fifodepth < 8)
-		c->fifodepth = 32;	/* the device tree's */
+		c->fifodepth = 32;
 	if((p = getconf("*dwmmcdma")) != nil && (c->desc = mallocalign(Ringsz, BY2PG, 0, 0)) != nil){
 		c->dmarw = strcmp(p, "rw") == 0? 3: 1;
 		c->dma64 = (rd(c, Hcon) & Hdma64) != 0;
@@ -575,7 +677,7 @@ dwmmcenable(SDio *io)
 	wr(c, Rstn, 1);
 	wr(c, Tmout, ~0);
 	wr(c, Rintsts, ~0);
-	setwatermark(c, 512);
+	fifoth(c, 512);
 	wr(c, Ctype, 0);
 	setclock(c, 400000);
 	wr(c, Intmask, Cmderr|Dataerr|Cdone|Dto|Txdr|Rxdr);
@@ -621,7 +723,13 @@ dwmmccmd(SDio *io, SDiocmd *iocmd, u32int arg, u32int *resp)
 	c->sts = 0;
 	if((cmd & Dataexp) == 0)
 		c->buf = nil;
+	if(cmd & Dataexp){
+		c->datacmd = iocmd->index;
+		c->dataarg = arg;
+	}
+	coherence();	/* spec 2.2 c, d: the setup before the argument, the argument before the command */
 	wr(c, Cmdarg, arg);
+	coherence();
 	wr(c, Cmd, cmd);
 	iunlock(c);
 
@@ -632,7 +740,7 @@ dwmmccmd(SDio *io, SDiocmd *iocmd, u32int arg, u32int *resp)
 		if(cmd & Dataexp){
 			if(c->dma)
 				dmaoff(c);
-			ctlrreset(c, Fiforeset);
+			c->recover = 1;
 			c->buf = nil;
 		}
 		error(Eio);
@@ -665,12 +773,14 @@ dwmmciosetup(SDio *io, int write, void *buf, int bsize, int bcount)
 		error(Egreg);
 	if(c->dma)
 		dmaoff(c);
-	ctlrreset(c, Fiforeset);
-	setwatermark(c, bsize);
-	wr(c, Blksiz, bsize);
+	if(c->recover)
+		recover(c);
 	wr(c, Bytcnt, bsize*bcount);
+	wr(c, Blksiz, bsize);
 	if(dmasetup(c, write, buf, bsize, bsize*bcount))
 		buf = nil;	/* the interrupt leaves the fifo alone */
+	else
+		topio(c, bsize);
 	ilock(c);
 	c->write = write;
 	c->buf = buf;
@@ -691,10 +801,12 @@ dwmmcio(SDio *io, int write, uchar*, int len)
 	if(c->dma){
 		sts = intrwait(c, Dto, Dataerr, 3000 + len/1024);
 		if((sts & Dto) == 0 || (sts & Dataerr) != 0 || dmawait(c, write) < 0){
-			print("%s: dma %s: sts %ux\n", io->name, write? "write": "read", sts);
-			dmaoff(c);
+			print("%s: dma %s: cmd %d arg %ux: sts %ux\n", io->name, write? "write": "read",
+				c->datacmd, c->dataarg, sts);
+			dmafail(c, write? "write": "read", sts);
 			error(Eio);
 		}
+		c->dmaerrs = 0;
 		if(!write){
 			dmaflush(0, c->dmabuf, len);
 			if(c->bounced != nil)
@@ -718,9 +830,9 @@ dwmmcio(SDio *io, int write, uchar*, int len)
 	c->buf = nil;
 	iunlock(c);
 	if((sts & Dto) == 0 || (sts & Dataerr) != 0 || len != 0){
-		print("%s: data %s: sts %ux left %d\n", io->name,
-			write? "write": "read", sts, len);
-		ctlrreset(c, Fiforeset);
+		print("%s: data %s: cmd %d arg %ux: sts %ux left %d\n", io->name,
+			write? "write": "read", c->datacmd, c->dataarg, sts, len);
+		c->recover = 1;	/* spec 1.6, before the next transfer */
 		error(Eio);
 	}
 	if(write && waitbits(c, Status, Busy, 3000) < 0)
