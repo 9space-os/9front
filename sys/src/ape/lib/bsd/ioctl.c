@@ -72,6 +72,33 @@ slaven(int fd)
 	return n;
 }
 
+/*
+ * 9space: the slave's descriptor opened again as /dev/cons (now the
+ * slave), its flags kept: native programs ask fd2path(2) whether their
+ * input is a console, and rc is interactive (a prompt) only on a file
+ * named /dev/cons; /dev/pttyN made foot's rc silent.  The terminal
+ * works either way, so a failure leaves the descriptor as it was.
+ */
+static void
+reopencons(int fd)
+{
+	int c, fl, fdfl;
+
+	if((fl = fcntl(fd, F_GETFL)) < 0 || (fdfl = fcntl(fd, F_GETFD)) < 0)
+		return;
+	if((c = open("/dev/cons", fl & O_ACCMODE)) < 0)
+		return;
+	if(c != fd){
+		if(dup2(c, fd) < 0){
+			close(c);
+			return;
+		}
+		close(c);
+	}
+	fcntl(fd, F_SETFL, fl & ~O_ACCMODE);
+	fcntl(fd, F_SETFD, fdfl);
+}
+
 static int
 setctty(int fd)
 {
@@ -89,7 +116,10 @@ setctty(int fd)
 		return -1;
 	}
 	snprintf(buf, sizeof buf, "IOW note %d", getpid());
-	return ptyctl(fd, buf);
+	if(ptyctl(fd, buf) < 0)
+		return -1;
+	reopencons(fd);
+	return 0;
 }
 
 static int

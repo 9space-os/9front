@@ -1242,7 +1242,8 @@ ptychild(char *name)
 	ioctl(0, TIOCGWINSZ, &w);
 	ptysay("winch %d ws %d %d\n", ptywinch, w.ws_row, w.ws_col);
 	/* rc after this exec: it must not get "winch" (it would die of it) */
-	execl("/bin/rc", "rc", "-c", "echo native; x=`{read}; echo rc got $x", NULL);
+	/* then an rc of its own: interactive on the slave (TIOCSCTTY: fd 0 is /dev/cons), its prompt (set: the guest's own is in the environment) */
+	execl("/bin/rc", "rc", "-c", "echo native; x=`{read}; echo rc got $x; prompt=('ptyrc% ' '') exec rc", NULL);
 	_exit(11);
 }
 
@@ -1302,6 +1303,8 @@ testpty(void)
 	usleep(300000);
 	write(m, "zz\r", 3);
 	check("rc reads a line of it", ptyexpect(m, "rc got zz\r\n", got, sizeof got), "%s", got);
+	check("rc without arguments is interactive in the pty: its prompt", ptyexpect(m, "ptyrc% ", got, sizeof got), "%s", got);
+	write(m, "exit ''\r", 8);
 	nptybuf = 0;
 	ptyalarm = 0;
 	alarm(10);

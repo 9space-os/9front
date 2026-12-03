@@ -1,7 +1,23 @@
 #!/bin/rc
 # run by wsys -x -i (sys/src/build/host/tests/wayland/run.sh): foot (/bin/foot, APE) in wlsys;
-# rc in foot's pty (ptyfs) leaves what it sees in /tmp/foot.tty and exits;
-# foot goes with it (SIGCHLD)
-rm -f /tmp/foot.tty
-/tests/wlsys -d /bin/foot -d info -o 'tweak.font-monospace-warn=no' /bin/rc -c 'echo TERM $TERM >/tmp/foot.tty; cat /dev/ptyctl* >>/tmp/foot.tty; echo in foot; sleep 2' >/tmp/foot.log >[2=1]
+# rc in foot's pty (ptyfs) runs infoot.rc: what it sees in /tmp/foot.tty; this script makes
+# foot's window (the newest of this wsys) smaller by its wctl meanwhile; the shell exits, foot goes
+# with it (SIGCHLD)
+rm -f /tmp/foot.tty /tmp/foot.resized /tmp/foot.wctl
+/tests/wlsys -d /bin/foot -d info -o 'tweak.font-monospace-warn=no' /bin/rc /tests/infoot.rc >/tmp/foot.log >[2=1] &
+# foot up, its window configured and its pty sized (infoot.rc waits up to 10 s)
+sleep 4
+# this wsys' file system (wsys(4)): its windows by number, foot's the newest
+s=`{ls -t /srv | grep '/srv/wsys\.'^$user^'\.[0-9]+$' | sed 1q}
+mount $s /mnt/wsys
+w=`{ls -p /mnt/wsys | grep '^[0-9]+$' | sort -n | tail -1}
+c=`{cat /mnt/wsys/$w/ctl}
+echo windows `{ls -p /mnt/wsys | grep '^[0-9]+$'} foot $w: $c >/tmp/foot.wctl
+# as a resize by the mouse: the window's content 600 by 400 (wsys tells its client)
+echo rect $c(2) $c(3) `{echo $c(2)+600 | hoc} `{echo $c(3)+400 | hoc} >/mnt/wsys/$w/ctl >>[2]/tmp/foot.wctl
+sleep 1
+echo after `{cat /mnt/wsys/$w/ctl} >>/tmp/foot.wctl
+unmount /mnt/wsys
+touch /tmp/foot.resized
+wait
 echo exit $status >>/tmp/foot.log

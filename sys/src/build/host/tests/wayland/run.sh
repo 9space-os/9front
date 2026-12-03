@@ -43,7 +43,7 @@ fi
 # weston's examples (sys/src/build/wayland/weston.sh: simple-shm, simple-egl)
 bash "$ROOT/sys/src/build/wayland/weston.sh" build "$HERE/root/tests" >/dev/null
 cp "$HERE/wlweston.rc" "$HERE/root/tests/wlweston.rc"
-for f in restartA.rc wsysrestart.rc restartdesk.rc restartwin.rc inwin.rc wlnest.rc wlnestwin.rc wlfoot.rc wlscale.rc; do
+for f in restartA.rc wsysrestart.rc restartdesk.rc restartwin.rc inwin.rc wlnest.rc wlnestwin.rc wlfoot.rc infoot.rc wlscale.rc; do
 	cp "$HERE/$f" "$HERE/root/tests/$f"
 	chmod +x "$HERE/root/tests/$f"
 done
@@ -79,7 +79,7 @@ if [ "${VKONLY:-0}" = 0 ]; then
 	lt=$($M rc "test ! -x /tests/libtest || /tests/libtest" 120) || true
 	echo "$lt"
 	# foot (/bin/foot, the ape step's) under wlsys: rc in its pty, foot ends with it
-	ft=$($M rc "test ! -x /bin/foot || { bind -a '#i' /dev; bind -a '#m' /dev; /tests/wsys -x -i /tests/wlfoot.rc >/tmp/wsysfoot.log >[2=1]; cat /tmp/foot.tty; grep -e goodbye -e '^exit' -e ' err:' /tmp/foot.log }" 120) || true
+	ft=$($M rc "test ! -x /bin/foot || { bind -a '#i' /dev; bind -a '#m' /dev; /tests/wsys -x -i /tests/wlfoot.rc >/tmp/wsysfoot.log >[2=1]; cat /tmp/foot.tty /tmp/foot.wctl; grep -e goodbye -e '^exit' -e ' err:' /tmp/foot.log }" 120) || true
 	echo "$ft" | sed 's/^/foot: /'
 	# the listening sockets' /srv entries (APE: UD.name) gone with their servers
 	ud=$($M rc "ls /srv | grep '^/srv/UD\.' || echo none" 30) || true
@@ -105,6 +105,13 @@ if [ "${VKONLY:-0}" = 0 ]; then
 	if [ -x "$ROOT/amd64/bin/foot" ]; then
 		echo "$ft" | grep -q '^TERM foot' && echo "$ft" | grep -q '^IOR ' && echo "ok foot: rc in its pty (TERM, the pty's modes)" ||
 			{ echo "FAIL foot: rc in its pty: $(echo "$ft" | tr '\n' ' ')"; fail=1; }
+		echo "$ft" | grep -q '^fd0 /dev/cons$' && echo "ok foot: the shell's input is /dev/cons (rc interactive, a prompt)" ||
+			{ echo "FAIL foot: the shell's input is not /dev/cons: $(echo "$ft" | grep '^fd0')"; fail=1; }
+		# IOR flags cc... pgrp rows cols xpixels ypixels: the size before and after the resize
+		sz=$(echo "$ft" | grep '^IOR ' | awk '{print $(NF-3), $(NF-2)}' | tr -d '\r')
+		[ "$(echo "$sz" | wc -l)" = 2 ] && [ "$(echo "$sz" | sed -n 1p)" != "$(echo "$sz" | sed -n 2p)" ] &&
+			echo "ok foot: a resize of its window reaches the pty ($(echo $sz))" ||
+			{ echo "FAIL foot: a resize of its window does not reach the pty: $(echo $sz)"; fail=1; }
 		echo "$ft" | grep -q 'goodbye' && echo "ok foot: gone with its shell (SIGCHLD)" ||
 			{ echo "FAIL foot: not gone with its shell: $(echo "$ft" | tr '\n' ' ')"; fail=1; }
 	fi

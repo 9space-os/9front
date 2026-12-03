@@ -1,0 +1,16 @@
+#!/bin/rc
+# wlfoot.rc's shell in foot's pty: what it sees into /tmp/foot.tty: TERM, the pty's
+# modes (its size in the last four numbers), its fd 0 (/dev/cons after TIOCSCTTY: rc
+# interactive); then, once wlfoot.rc has made foot's window smaller (/tmp/foot.resized),
+# the pty's modes again
+echo TERM $TERM >/tmp/foot.tty
+# the size once foot has its window (its first configure)
+sleep 2
+cat /dev/ptyctl* >>/tmp/foot.tty
+echo fd0 `{awk '$1 == "0" {print $NF}' /proc/$pid/fd} >>/tmp/foot.tty
+for(i in `{seq 50})
+	if(! test -e /tmp/foot.resized)
+		sleep 0.2
+sleep 1
+cat /dev/ptyctl* >>/tmp/foot.tty
+echo in foot
