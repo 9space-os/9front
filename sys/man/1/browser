@@ -147,10 +147,18 @@ says where)
 .IR wsys (4),
 .IR ipconfig (8)
 .SH BUGS
-Memory grows with each page visited (in 9space's first long test about 57 MB a
-page, kept in the program's heap): restart
-.I browser
-after long sessions.
+A tab keeps its last three pages alive for
+.I back
+and
+.I forward
+(Servo's own default keeps 20); older ones are loaded again when reached.
+The setting is
+.B session_history_max_length
+in
+.BR $home/lib/servo/prefs.json .
+Even so the program's heap does not shrink: memory freed stays with
+.I servoshell
+for its next pages (in 9space's tests 0.3\-1 GB after twenty minutes of busy sites).
 .PP
 One process: Servo's content runs in
 .IR servoshell 's
