@@ -46,55 +46,12 @@ Soc soc = {
 
 
 /*
- * the JH7110's clock and reset generators (syscrg, aoncrg), after
- * NetBSD's jh7110_clkc.c: a clock's register at 4*id, its gate bit 31
- * (the dividers and muxes stay as u-boot set them); resets as bits of
- * assert words (released at 0), syscrg's from 0x2f8, aoncrg's from
- * 0x38, and of status words (1 once released), syscrg's from 0x308,
- * aoncrg's at 0x3c. The ids are the device tree's (dt-bindings starfive,jh7110-crg.h).
- * Both blocks are below 1 GB: vmap maps them directly (no lock, no
- * allocation), so this is safe on exit's path too.
+ * the JH7110's clocks and resets: jh7110crg.c (ids the device tree's,
+ * dt-bindings starfive,jh7110-crg.h)
  */
 enum {
-	Syscrg		= 0x13020000,
-	Sysrst		= 0x2f8,
-	Sysrststat	= 0x308,
-	Aoncrg		= 0x17000000,
-	Aonrst		= 0x38,
-	Aonrststat	= 0x3c,
-	Clken		= 1u<<31,
 	Clkmux		= 0x3F<<24,	/* a mux clock's parent */
 };
-
-void
-clkon(uintptr crg, int id)
-{
-	volatile u32int *r;	/* volatile: device registers */
-
-	r = vmap(crg, 0x400);
-	r[id] |= Clken;
-	coherence();
-}
-
-/* release reset id; -1 if its status word does not say so within 1ms */
-int
-rstoff(uintptr crg, int assert, int status, int id)
-{
-	volatile u32int *r;	/* volatile: device registers */
-	int i;
-
-	r = vmap(crg, 0x400);
-	r[assert/4 + id/32] &= ~(1u<<(id%32));
-	coherence();
-	for(i = 0; i < 1000 && (r[status/4 + id/32] & 1u<<(id%32)) == 0; i++)
-		microdelay(1);
-	if(i == 1000){
-		if(!active.exiting)	/* not on exit's path (socreset) */
-			print("jh7110: reset %d of %#p not released (its clock off?)\n", id, crg);
-		return -1;
-	}
-	return 0;
-}
 
 /*
  * the gmacs' clocks and resets (the device tree's ethernet nodes),
@@ -109,13 +66,9 @@ rstoff(uintptr crg, int assert, int status, int id)
  */
 /* a gmac's tx clock (id in crg) from rmii_rtx, its mux's parent 1 */
 static void
-txparent(uintptr crg, int id)
+txparent(int crg, int id)
 {
-	volatile u32int *r;	/* volatile: device registers */
-
-	r = vmap(crg, 0x400);
-	r[id] = (r[id] & ~Clkmux) | 1<<24;
-	coherence();
+	jhclkset(crg, id, Clkmux, 1<<24);
 }
 
 void
@@ -123,26 +76,26 @@ socetheron(int ctlrno)
 {
 	switch(ctlrno){
 	case 0:
-		clkon(Aoncrg, 2);	/* gmac0_ahb */
-		clkon(Aoncrg, 3);	/* gmac0_axi */
-		clkon(Aoncrg, 5);	/* gmac0_tx */
-		clkon(Syscrg, 108);	/* gmac0_gtxclk */
-		clkon(Syscrg, 109);	/* gmac0_ptp */
-		clkon(Syscrg, 110);	/* gmac_phy */
-		clkon(Syscrg, 111);	/* gmac0_gtxc */
-		txparent(Aoncrg, 5);	/* gmac0_tx */
-		rstoff(Aoncrg, Aonrst, Aonrststat, 0);	/* gmac0 axi */
-		rstoff(Aoncrg, Aonrst, Aonrststat, 1);	/* gmac0 ahb */
+		jhclkon(Crgaon, 2);	/* gmac0_ahb */
+		jhclkon(Crgaon, 3);	/* gmac0_axi */
+		jhclkon(Crgaon, 5);	/* gmac0_tx */
+		jhclkon(Crgsys, 108);	/* gmac0_gtxclk */
+		jhclkon(Crgsys, 109);	/* gmac0_ptp */
+		jhclkon(Crgsys, 110);	/* gmac_phy */
+		jhclkon(Crgsys, 111);	/* gmac0_gtxc */
+		txparent(Crgaon, 5);	/* gmac0_tx */
+		jhrstoff(Crgaon, 0);	/* gmac0 axi */
+		jhrstoff(Crgaon, 1);	/* gmac0 ahb */
 		break;
 	case 1:
-		clkon(Syscrg, 97);	/* gmac1_ahb */
-		clkon(Syscrg, 98);	/* gmac1_axi */
-		clkon(Syscrg, 102);	/* gmac1_ptp */
-		clkon(Syscrg, 105);	/* gmac1_tx */
-		clkon(Syscrg, 107);	/* gmac1_gtxc */
-		txparent(Syscrg, 105);	/* gmac1_tx */
-		rstoff(Syscrg, Sysrst, Sysrststat, 66);	/* gmac1 axi */
-		rstoff(Syscrg, Sysrst, Sysrststat, 67);	/* gmac1 ahb */
+		jhclkon(Crgsys, 97);	/* gmac1_ahb */
+		jhclkon(Crgsys, 98);	/* gmac1_axi */
+		jhclkon(Crgsys, 102);	/* gmac1_ptp */
+		jhclkon(Crgsys, 105);	/* gmac1_tx */
+		jhclkon(Crgsys, 107);	/* gmac1_gtxc */
+		txparent(Crgsys, 105);	/* gmac1_tx */
+		jhrstoff(Crgsys, 66);	/* gmac1 axi */
+		jhrstoff(Crgsys, 67);	/* gmac1 ahb */
 		break;
 	}
 }
@@ -156,14 +109,14 @@ socmmcon(int n)
 {
 	switch(n){
 	case 0:
-		clkon(Syscrg, 92);	/* sdio1_ahb */
-		clkon(Syscrg, 94);	/* sdio1_sdcard */
-		rstoff(Syscrg, Sysrst, Sysrststat, 65);	/* sdio1 ahb */
+		jhclkon(Crgsys, 92);	/* sdio1_ahb */
+		jhclkon(Crgsys, 94);	/* sdio1_sdcard */
+		jhrstoff(Crgsys, 65);	/* sdio1 ahb */
 		break;
 	case 1:
-		clkon(Syscrg, 91);	/* sdio0_ahb */
-		clkon(Syscrg, 93);	/* sdio0_sdcard */
-		rstoff(Syscrg, Sysrst, Sysrststat, 64);	/* sdio0 ahb */
+		jhclkon(Crgsys, 91);	/* sdio0_ahb */
+		jhclkon(Crgsys, 93);	/* sdio0_sdcard */
+		jhrstoff(Crgsys, 64);	/* sdio0 ahb */
 		break;
 	}
 }
@@ -176,12 +129,6 @@ socmmcon(int n)
  * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low),
  * driven by jh7110pin.c.
  */
-enum {
-	Stgcrg		= 0x10230000,
-	Stgrst		= 0x74,
-	Stgrststat	= 0x78,
-};
-
 static uintptr pciephy[] = { 0x10210000, 0x10220000 };	/* pciephy0, pciephy1 (jh7110.dtsi) */
 static int perstpin[] = { 26, 28 };
 
@@ -202,12 +149,12 @@ socpcieon(int n)
 	volatile u32int *phy;	/* volatile: device registers */
 	int i;
 
-	clkon(Syscrg, 96);		/* noc_bus_stg_axi */
-	clkon(Stgcrg, 10 + 3*n);	/* pcieN_tl */
-	clkon(Stgcrg, 8 + 3*n);		/* pcieN_axi_mst0 */
-	clkon(Stgcrg, 9 + 3*n);		/* pcieN_apb */
+	jhclkon(Crgsys, 96);		/* noc_bus_stg_axi */
+	jhclkon(Crgstg, 10 + 3*n);	/* pcieN_tl */
+	jhclkon(Crgstg, 8 + 3*n);		/* pcieN_axi_mst0 */
+	jhclkon(Crgstg, 9 + 3*n);		/* pcieN_apb */
 	for(i = 0; i < 6; i++)		/* mst0, slv0, slv, brg, core, apb */
-		rstoff(Stgcrg, Stgrst, Stgrststat, 11 + 6*n + i);
+		jhrstoff(Crgstg, 11 + 6*n + i);
 
 	phy = vmap(pciephy[n], 0x1000);
 	phy[0x28/4] = 0x91;		/* kvco level: fine tune */
@@ -307,10 +254,10 @@ trnginit(void)
 {
 	u32int w[2];
 
-	clkon(Syscrg, 96);	/* noc_bus_stg_axi: the stg domain's bus */
-	clkon(Stgcrg, 15);	/* sec_ahb */
-	clkon(Stgcrg, 16);	/* sec_misc_ahb */
-	if(rstoff(Stgcrg, Stgrst, Stgrststat, 3) < 0)
+	jhclkon(Crgsys, 96);	/* noc_bus_stg_axi: the stg domain's bus */
+	jhclkon(Crgstg, 15);	/* sec_ahb */
+	jhclkon(Crgstg, 16);	/* sec_misc_ahb */
+	if(jhrstoff(Crgstg, 3) < 0)
 		return;
 	trng = vmap(Trng, 0x1000);
 	trng[Trngien] = 0;
@@ -370,10 +317,10 @@ cputempread(Chan*, void *a, long n, vlong off)
 static void
 tempinit(void)
 {
-	clkon(Syscrg, 129);	/* temp_apb */
-	clkon(Syscrg, 130);	/* temp_core */
-	if(rstoff(Syscrg, Sysrst, Sysrststat, 123) < 0
-	|| rstoff(Syscrg, Sysrst, Sysrststat, 124) < 0)
+	jhclkon(Crgsys, 129);	/* temp_apb */
+	jhclkon(Crgsys, 130);	/* temp_core */
+	if(jhrstoff(Crgsys, 123) < 0
+	|| jhrstoff(Crgsys, 124) < 0)
 		return;
 	tempsensor = vmap(Tempsensor, 0x1000);
 	tempsensor[0] = Temppd;
@@ -530,8 +477,8 @@ i2c5init(void)
 {
 	int v;
 
-	clkon(Syscrg, 143);
-	if(rstoff(Syscrg, Sysrst, Sysrststat, 81) < 0)
+	jhclkon(Crgsys, 143);
+	if(jhrstoff(Crgsys, 81) < 0)
 		return;
 	i2cdwinit("i2c5", 0x12050000, 0x10000, 50, 100000);
 	if((pmic.bus = i2cbus("i2c5")) == nil)
@@ -600,11 +547,7 @@ static int measuremhz(void);
 static void
 coreclock(int div)
 {
-	volatile u32int *crg;	/* volatile: device registers */
-
-	crg = vmap(Syscrg, 0x400);
-	crg[1] = (crg[1] & ~Clkdiv) | div;
-	coherence();
+	jhclkset(Crgsys, 1, Clkdiv, div);
 	cpumhz = measuremhz();
 }
 
@@ -754,37 +697,33 @@ vddcpu(void)
 static void
 vfopp(void)
 {
-	volatile u32int *ss, *crg;	/* volatile: device registers */
+	volatile u32int *ss;	/* volatile: device registers */
 	int i;
 
 	ss = vmap(Syssyscon, 0x1000);
-	crg = vmap(Syscrg, 0x400);
 	if((ss[0x24/4] & 0x3F) != 3 || (ss[0x1C/4] & 0xFFF) != 125 || (ss[0x18/4]>>24 & 3) != 3
-	|| (ss[0x20/4]>>28 & 3) != 0 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 1
-	|| (crg[4] & Clkmux) != 1<<24){
+	|| (ss[0x20/4]>>28 & 3) != 0 || (jhclkget(Crgsys, 0) & Clkmux) != 1<<24 || (jhclkget(Crgsys, 1) & Clkdiv) != 1
+	|| (jhclkget(Crgsys, 4) & Clkmux) != 1<<24){
 		print("vfopp: clocks not as u-boot leaves them: left alone\n");
 		return;
 	}
 	for(i = 0; i < nelem(pll0users); i++)
-		if((crg[pll0users[i].id] & Clkdiv) != pll0users[i].div){
+		if((jhclkget(Crgsys, pll0users[i].id) & Clkdiv) != pll0users[i].div){
 			print("vfopp: clock %d divides by %d, not %d: left alone\n",
-				pll0users[i].id, crg[pll0users[i].id] & Clkdiv, pll0users[i].div);
+				pll0users[i].id, jhclkget(Crgsys, pll0users[i].id) & Clkdiv, pll0users[i].div);
 			return;
 		}
-	crg[1] = (crg[1] & ~Clkdiv) | 2;	/* cpu_core ÷2: 500 MHz */
+	jhclkset(Crgsys, 1, Clkdiv, 2);		/* cpu_core ÷2: 500 MHz */
 	for(i = 0; i < nelem(pll0users); i++)
-		crg[pll0users[i].id] = (crg[pll0users[i].id] & ~Clkdiv) | pll0users[i].div*3/2;
-	coherence();
-	crg[0] &= ~Clkmux;			/* cpu_root: the oscillator */
-	coherence();
+		jhclkset(Crgsys, pll0users[i].id, Clkdiv, pll0users[i].div*3/2);
+	jhclkset(Crgsys, 0, Clkmux, 0);		/* cpu_root: the oscillator */
 	ss[0x24/4] = (ss[0x24/4] & ~0x3F) | 2;	/* pll0: 24 MHz × 125 / 2 */
 	coherence();
 	microdelay(1000);
-	crg[0] = (crg[0] & ~Clkmux) | 1<<24;	/* cpu_root: pll0 */
-	coherence();
-	if((ss[0x24/4] & 0x3F) != 2 || (crg[0] & Clkmux) != 1<<24 || (crg[1] & Clkdiv) != 2){
+	jhclkset(Crgsys, 0, Clkmux, 1<<24);	/* cpu_root: pll0 */
+	if((ss[0x24/4] & 0x3F) != 2 || (jhclkget(Crgsys, 0) & Clkmux) != 1<<24 || (jhclkget(Crgsys, 1) & Clkdiv) != 2){
 		print("vfopp: pll0 %#ux cpu_root %#ux cpu_core %#ux after the change\n",
-			ss[0x24/4], crg[0], crg[1]);
+			ss[0x24/4], jhclkget(Crgsys, 0), jhclkget(Crgsys, 1));
 		return;
 	}
 	vddcpu();
@@ -858,10 +797,10 @@ static volatile u32int *wdt;	/* volatile: device registers */
 static void
 wdtarm(int ms)
 {
-	clkon(Syscrg, 122);
-	clkon(Syscrg, 123);
-	rstoff(Syscrg, Sysrst, Sysrststat, 109);
-	rstoff(Syscrg, Sysrst, Sysrststat, 110);
+	jhclkon(Crgsys, 122);
+	jhclkon(Crgsys, 123);
+	jhrstoff(Crgsys, 109);
+	jhrstoff(Crgsys, 110);
 	wdt = vmap(Wdt, 0x1000);
 	wdt[Wdtlock] = Wdtunlock;
 	wdt[Wdtctl] = Wdtresen;
@@ -923,7 +862,7 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
-	jhpininit(Syscrg, 112, Sysrst, Sysrststat, 2);	/* the sys pin controller's clock and reset */
+	jhpininit(Crgsys, 112, 2);	/* the sys pin controller's clock and reset */
 	i2c5init();
 	if(getconf("*vfopp") != nil)
 		vfopp();

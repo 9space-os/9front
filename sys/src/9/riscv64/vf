@@ -50,7 +50,7 @@ ip
 	igmp
 	ipmux
 misc
-	socvf		jh7110pin
+	socvf		jh7110pin jh7110crg
 	i2cdw
 	vout
 	plic

@@ -3,9 +3,8 @@
  * device tree's gpio@13040000), its 64 gpio pins: each pin's output
  * (a signal or a level) and output enable, the peripherals' inputs'
  * pins, the pads' settings and the pins' levels.  Used by socvf.c
- * (PCI Express's PERST#) and gpiovf.c (gpio(3)); the other drivers set
- * their pins here too once the clock, reset and pin driver comes
- * (visionfive2.md, step 4; vout.c's hdmi pins are still its own).
+ * (PCI Express's PERST#), gpiovf.c (gpio(3)) and vout.c (the hdmi
+ * pins, jhpinmux); the clocks and resets are jh7110crg.c's.
  *
  * The layout as FreeBSD's sys/riscv/starfive/jh7110_gpio.c (BSD-2,
  * Copyright (c) 2023 Jari Sihvola, 2025-2026 The FreeBSD Foundation),
@@ -93,15 +92,12 @@ pinregs(void)
  * pins among it.
  */
 void
-jhpininit(uintptr crg, int clk, int assert, int status, int rst)
+jhpininit(int crg, int clk, int rst)
 {
-	volatile u32int *r;	/* volatile: device registers */
-
-	r = vmap(crg, 0x400);	/* below 1 GB: no allocation */
-	if(r[assert/4 + rst/32] & 1u<<(rst%32))
-		rstoff(crg, assert, status, rst);
-	if((r[clk] & 1u<<31) == 0)
-		clkon(crg, clk);
+	if(jhrstison(crg, rst))
+		jhrstoff(crg, rst);
+	if(!jhclkison(crg, clk))
+		jhclkon(crg, clk);
 	pinregs();
 }
 
@@ -322,4 +318,44 @@ jhpinpending(void)
 	coherence();
 	iunlock(&pinlk);
 	return sts;
+}
+
+/*
+ * pin's output select, output-enable select and pad (the bits of padmask
+ * to pad), and when sig >= 0 the peripheral's input sig from it, in that
+ * order; -1 if they do not read back so
+ */
+int
+jhpinmux(int pin, int dout, int doen, int padmask, int pad, int sig)
+{
+	int r;
+
+	if(pin < 0 || pin >= Npin)
+		return -1;
+	pinregs();
+	ilock(&pinlk);
+	setfield(Dout, pin, Doutmask, dout);
+	setfield(Doen, pin, Doenmask, doen);
+	regs[Pad + pin] = (regs[Pad + pin] & ~padmask) | pad;
+	if(sig >= 0)
+		setfield(Gpi, sig, Gpimask, pin+2);
+	coherence();
+	r = field(Dout, pin, Doutmask) == dout && field(Doen, pin, Doenmask) == doen
+		&& (regs[Pad + pin] & padmask) == pad
+		&& (sig < 0 || field(Gpi, sig, Gpimask) == pin+2)? 0: -1;
+	iunlock(&pinlk);
+	return r;
+}
+
+/* for register dumps: the controller's address, and its word at byte offset off */
+uintptr
+jhpinpa(void)
+{
+	return soc.syspin;
+}
+
+u32int
+jhpinword(int off)
+{
+	return pinregs()[off/4];
 }

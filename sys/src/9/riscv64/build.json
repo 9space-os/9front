@@ -747,7 +747,7 @@
 					"ipmux"
 				],
 				"Misc": [
-					"socvf jh7110pin",
+					"socvf jh7110pin jh7110crg",
 					"i2cdw",
 					"vout",
 					"plic",
@@ -818,6 +818,7 @@
 			"../ip/ipmux.c",
 			"../ip/iproute.c",
 			"../ip/ipv6.c",
+			"jh7110crg.c",
 			"jh7110pin.c",
 			"../port/log.c",
 			"../ip/loopbackmedium.c",

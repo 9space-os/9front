@@ -51,9 +51,8 @@ enum {
 	 Pmustate	= 0x80/4,	/* current power state */
 	 Pdvout		= 1<<4,
 
-	/* system clock and reset generator */
-	Syscrg		= 0x13020000,
-	 Sysrst		= 0x2F8,	/* reset assert words; status from 0x308 */
+	/* system clock and reset generator (jh7110crg.c's Crgsys) */
+	 Sysrst		= 0x2F8,	/* reset assert words; status from 0x308 (for the dumps) */
 	 Sysrststat	= 0x308,
 	 Ckvoutsrc	= 58,		/* clocks, by id */
 	 Ckvoutaxi	= 59,
@@ -70,13 +69,7 @@ enum {
 	/* sys syscon: pll2, the vout domain's source */
 	Syssyscon	= 0x13030000,
 
-	/* sys iomux and gpio */
-	Sysiomux	= 0x13040000,
-	 Doen		= 0x000/4,	/* output-enable select, a byte a pin */
-	 Dout		= 0x040/4,	/* output select, a byte a pin */
-	 Din		= 0x080/4,	/* input signal's pin, a byte a signal */
-	 Gpioin		= 0x118/4,	/* input levels, a bit a pin */
-	 Pad		= 0x120/4,	/* pad of pin n */
+	/* sys iomux and gpio (jh7110pin.c): a pad's bits */
 	  Padie		= 1<<0,
 	  Padup		= 1<<3,
 	  Paddown	= 1<<4,
@@ -85,9 +78,8 @@ enum {
 	Voutsys		= 0x295B0000,	/* vout syscon */
 	 Panelmux0	= 1<<20,	/* in word 0x04: output 1 */
 	 Panelmux1	= 1<<3,		/* in word 0x08: output 1 */
-	Voutcrg		= 0x295C0000,
-	 Voutrst	= 0x48,		/* reset assert; status 0x4C */
-	 Voutrststat	= 0x4C,
+	/* vout clock and reset generator (jh7110crg.c's Crgvout) */
+	 Voutrst	= 0x48,		/* reset assert; status 0x4C (for the dumps) */
 	 Ckdcaxi	= 0x10/4,	/* clocks, by id (register offset/4) */
 	 Ckdccore	= 0x14/4,
 	 Ckdcahb	= 0x18/4,
@@ -209,7 +201,7 @@ static struct {
 	15,	0,	1,	8,	Padie,		/* hot-plug detect, pulled up on the board */
 };
 
-static volatile u32int *pmu, *syscrg, *syssyscon, *iomux, *voutsys, *voutcrg, *dc, *hdmi;	/* volatile: device registers */
+static volatile u32int *pmu, *syssyscon, *voutsys, *dc, *hdmi;	/* volatile: device registers */
 static int voutdebug;	/* *voutdebug=: the register dumps */
 static Mode *curmode;	/* the mode shown, nil before the picture */
 static int curdvi;
@@ -219,25 +211,13 @@ static Rendez plugr;	/* the hot-plug kproc waits here */
 static int plugged;	/* for it: a monitor came */
 static int sink = -1;	/* the hot-plug level hotplugtick saw last, -1 before */
 
-static int
-isclkon(volatile u32int *crg, int id)
-{
-	return (crg[id] & Clken) != 0;
-}
-
-static int
-isrstoff(volatile u32int *crg, int status, int id)
-{
-	return (crg[status/4 + id/32] & 1u<<(id%32)) != 0;
-}
-
 /* may the vout crg be touched: the domain powered, its clocks running, its reset released */
 static int
 crgreach(void)
 {
 	return (pmu[Pmustate] & Pdvout) != 0
-		&& isclkon(syscrg, Ckvoutsrc) && isclkon(syscrg, Ckvoutahb)
-		&& isrstoff(syscrg, Sysrststat, Rsvouttop);
+		&& jhclkison(Crgsys, Ckvoutsrc) && jhclkison(Crgsys, Ckvoutahb)
+		&& jhrstisoff(Crgsys, Rsvouttop);
 }
 
 /* may the dc8200's (0) or the transmitter's (1) registers be touched */
@@ -247,14 +227,14 @@ blockreach(int tx)
 	if(!crgreach())
 		return 0;
 	if(tx)
-		return isclkon(voutcrg, Cktxsys) && isclkon(voutcrg, Cktxmclk)
-			&& isclkon(voutcrg, Cktxbclk)
-			&& isrstoff(voutcrg, Voutrststat, Rshdmitx);
-	return isclkon(voutcrg, Ckdcaxi) && isclkon(voutcrg, Ckdccore)
-		&& isclkon(voutcrg, Ckdcahb)
-		&& isrstoff(voutcrg, Voutrststat, Rsdcaxi)
-		&& isrstoff(voutcrg, Voutrststat, Rsdcahb)
-		&& isrstoff(voutcrg, Voutrststat, Rsdccore);
+		return jhclkison(Crgvout, Cktxsys) && jhclkison(Crgvout, Cktxmclk)
+			&& jhclkison(Crgvout, Cktxbclk)
+			&& jhrstisoff(Crgvout, Rshdmitx);
+	return jhclkison(Crgvout, Ckdcaxi) && jhclkison(Crgvout, Ckdccore)
+		&& jhclkison(Crgvout, Ckdcahb)
+		&& jhrstisoff(Crgvout, Rsdcaxi)
+		&& jhrstisoff(Crgvout, Rsdcahb)
+		&& jhrstisoff(Crgvout, Rsdccore);
 }
 
 /* n words from w on, as one line */
@@ -269,6 +249,21 @@ dumpwords(char *what, uintptr base, volatile u32int *r, int off, int n)
 	p = seprint(p, e, "vout: %s %#.8llux:", what, (uvlong)base + off);
 	for(i = 0; i < n; i++)
 		p = seprint(p, e, " %#.8ux", r[off/4 + i]);
+	print("%s\n", buf);
+}
+
+/* the same, of a clock and reset generator's (jh7110crg.c), or (c < 0) the pin controller's */
+static void
+dumpblock(char *what, int c, int off, int n)
+{
+	char buf[256], *p, *e;
+	int i;
+
+	p = buf;
+	e = buf + sizeof buf;
+	p = seprint(p, e, "vout: %s %#.8llux:", what, (uvlong)(c < 0? jhpinpa(): jhcrgpa(c)) + off);
+	for(i = 0; i < n; i++)
+		p = seprint(p, e, " %#.8ux", c < 0? jhpinword(off + 4*i): jhcrgword(c, off + 4*i));
 	print("%s\n", buf);
 }
 
@@ -303,26 +298,26 @@ voutdump(char *when)
 		return;
 	print("vout: --- %s ---\n", when);
 	dumpwords("pmu state", Pmu, pmu, 0x80, 1);
-	dumpwords("syscrg clocks 58-64", Syscrg, syscrg, 4*Ckvoutsrc, 7);
-	dumpwords("syscrg reset assert", Syscrg, syscrg, Sysrst, 2);
-	dumpwords("syscrg reset status", Syscrg, syscrg, Sysrststat, 2);
-	dumpwords("syscrg clocks 16-18 (mclk)", Syscrg, syscrg, 4*16, 3);
+	dumpblock("syscrg clocks 58-64", Crgsys, 4*Ckvoutsrc, 7);
+	dumpblock("syscrg reset assert", Crgsys, Sysrst, 2);
+	dumpblock("syscrg reset status", Crgsys, Sysrststat, 2);
+	dumpblock("syscrg clocks 16-18 (mclk)", Crgsys, 4*16, 3);
 	dumpwords("pll2", Syssyscon, syssyscon, 0x2C, 3);
-	dumpwords("iomux doen 0-3", Sysiomux, iomux, 0x000, 1);
-	dumpwords("iomux doen 12-15", Sysiomux, iomux, 0x00C, 1);
-	dumpwords("iomux dout 0-3", Sysiomux, iomux, 0x040, 1);
-	dumpwords("iomux dout 12-15", Sysiomux, iomux, 0x04C, 1);
-	dumpwords("iomux din 0-11", Sysiomux, iomux, 0x080, 3);
+	dumpblock("iomux doen 0-3", -1, 0x000, 1);
+	dumpblock("iomux doen 12-15", -1, 0x00C, 1);
+	dumpblock("iomux dout 0-3", -1, 0x040, 1);
+	dumpblock("iomux dout 12-15", -1, 0x04C, 1);
+	dumpblock("iomux din 0-11", -1, 0x080, 3);
 	print("vout: pads gpio 0 1 14 15: %#.2ux %#.2ux %#.2ux %#.2ux; gpio 15 level %d\n",
-		iomux[Pad+0], iomux[Pad+1], iomux[Pad+14], iomux[Pad+15],
-		(iomux[Gpioin] >> 15) & 1);
+		jhpinreg(0) & 0xFF, jhpinreg(1) & 0xFF, jhpinreg(14) & 0xFF, jhpinreg(15) & 0xFF,
+		jhpinget(15));
 	if(!crgreach()){
 		print("vout: vout domain not reachable: crg, syscon, dc8200, hdmitx not read\n");
 		return;
 	}
-	dumpwords("voutcrg clocks", Voutcrg, voutcrg, 0x00, 9);
-	dumpwords("voutcrg clocks", Voutcrg, voutcrg, 0x24, 9);
-	dumpwords("voutcrg reset assert/status", Voutcrg, voutcrg, Voutrst, 2);
+	dumpblock("voutcrg clocks", Crgvout, 0x00, 9);
+	dumpblock("voutcrg clocks", Crgvout, 0x24, 9);
+	dumpblock("voutcrg reset assert/status", Crgvout, Voutrst, 2);
 	dumpwords("voutsys", Voutsys, voutsys, 0x0, 3);
 	if(blockreach(0)){
 		dumpwords("dc8200 model", Dc, dc, 0x20, 2);
@@ -360,9 +355,9 @@ pmuvouton(void)
 static int
 sysclk(int id)
 {
-	clkon(Syscrg, id);
-	if(!isclkon(syscrg, id)){
-		print("vout: syscrg clock %d stays off: %#.8ux\n", id, syscrg[id]);
+	jhclkon(Crgsys, id);
+	if(!jhclkison(Crgsys, id)){
+		print("vout: syscrg clock %d stays off: %#.8ux\n", id, jhclkget(Crgsys, id));
 		return -1;
 	}
 	return 0;
@@ -371,7 +366,7 @@ sysclk(int id)
 static int
 sysrst(int id)
 {
-	if(rstoff(Syscrg, Sysrst, Sysrststat, id) < 0){
+	if(jhrstoff(Crgsys, id) < 0){
 		print("vout: syscrg reset %d not released\n", id);
 		return -1;
 	}
@@ -383,7 +378,7 @@ static int
 vouton(void)
 {
 	u32int v;
-	int i, s, sh;
+	int i, s;
 
 	/* power */
 	if(pmuvouton() < 0)
@@ -398,12 +393,12 @@ vouton(void)
 
 	/* the vout crg's clocks; the pixel divider stays as found until a mode is set */
 	for(i = 0; i < nelem(voutclk); i++){
-		v = voutcrg[voutclk[i].id];
+		/* one write: the parent (if given) and the gate */
 		if(voutclk[i].sel >= 0)
-			v = (v & ~Clksel) | voutclk[i].sel<<24;
-		voutcrg[voutclk[i].id] = v | Clken;
-		coherence();
-		v = voutcrg[voutclk[i].id];
+			jhclkset(Crgvout, voutclk[i].id, Clksel|Clken, voutclk[i].sel<<24 | Clken);
+		else
+			jhclkset(Crgvout, voutclk[i].id, Clken, Clken);
+		v = jhclkget(Crgvout, voutclk[i].id);
 		if((v & Clken) == 0
 		|| voutclk[i].sel >= 0 && (v & Clksel) != voutclk[i].sel<<24){
 			print("vout: voutcrg clock %#ux reads %#.8ux\n", 4*voutclk[i].id, v);
@@ -413,9 +408,9 @@ vouton(void)
 
 	/* the dc8200's resets, then the transmitter's */
 	for(i = 0; i < nelem(voutrst); i++){
-		if(rstoff(Voutcrg, Voutrst, Voutrststat, voutrst[i]) < 0){
+		if(jhrstoff(Crgvout, voutrst[i]) < 0){
 			print("vout: voutcrg reset %d not released: status %#.8ux\n",
-				voutrst[i], voutcrg[Voutrststat/4]);
+				voutrst[i], jhrststatus(Crgvout, voutrst[i]));
 			return -1;
 		}
 	}
@@ -432,17 +427,8 @@ vouton(void)
 	/* the pins: ddc, cec, hot-plug detect */
 	for(i = 0; i < nelem(hdmipin); i++){
 		s = hdmipin[i].pin;
-		sh = 8*(s%4);
-		iomux[Dout + s/4] = (iomux[Dout + s/4] & ~(0x7F<<sh)) | hdmipin[i].dout<<sh;
-		iomux[Doen + s/4] = (iomux[Doen + s/4] & ~(0x3F<<sh)) | hdmipin[i].doen<<sh;
-		iomux[Pad + s] = (iomux[Pad + s] & ~(Padie|Padup|Paddown)) | hdmipin[i].pad;
-		sh = 8*(hdmipin[i].sig%4);
-		iomux[Din + hdmipin[i].sig/4] = (iomux[Din + hdmipin[i].sig/4] & ~(0x7F<<sh)) | (s+2)<<sh;
-		coherence();
-		if((iomux[Dout + s/4]>>8*(s%4) & 0x7F) != hdmipin[i].dout
-		|| (iomux[Doen + s/4]>>8*(s%4) & 0x3F) != hdmipin[i].doen
-		|| (iomux[Pad + s] & (Padie|Padup|Paddown)) != hdmipin[i].pad
-		|| (iomux[Din + hdmipin[i].sig/4]>>sh & 0x7F) != s+2){
+		if(jhpinmux(s, hdmipin[i].dout, hdmipin[i].doen, Padie|Padup|Paddown,
+		  hdmipin[i].pad, hdmipin[i].sig) < 0){
 			print("vout: gpio %d's setup does not read back\n", s);
 			return -1;
 		}
@@ -466,7 +452,7 @@ dcdump(char *when)
 	print("vout: fb addr %#.8ux stride %#.8ux cfg %#.8ux cfg2 %#.8ux size %#.8ux\n",
 		dc[Dcfbaddr+Out], dc[Dcfbstride+Out], dc[Dcfbcfg+Out], dc[Dcfbcfg2+Out], dc[Dcfbsize+Out]);
 	print("vout: topleft %#.8ux botright %#.8ux blend %#.8ux pixclk0 %#.8ux\n",
-		dc[Dctopleft+Out], dc[Dcbotright+Out], dc[Dcblend+Out], voutcrg[Ckdcpix0]);
+		dc[Dctopleft+Out], dc[Dcbotright+Out], dc[Dcblend+Out], jhclkget(Crgvout, Ckdcpix0));
 }
 
 /*
@@ -688,7 +674,7 @@ txdump(char *when)
 	dumptx(0x00, 0xFF);
 	dumptx(0x1A0, 0x1FF);
 	print("vout: hot-plug: tx status %#.2ux (sink %d), gpio 15 level %d\n",
-		hdmi[0xC8], (hdmi[0xC8]>>7) & 1, (iomux[Gpioin] >> 15) & 1);
+		hdmi[0xC8], (hdmi[0xC8]>>7) & 1, jhpinget(15));
 }
 
 /*
@@ -1064,11 +1050,8 @@ voutinit(void)
 	}
 	voutdebug = getconf("*voutdebug") != nil;
 	pmu = vmap(Pmu, 0x1000);
-	syscrg = vmap(Syscrg, 0x1000);
 	syssyscon = vmap(Syssyscon, 0x1000);
-	iomux = vmap(Sysiomux, 0x1000);
 	voutsys = vmap(Voutsys, 0x1000);
-	voutcrg = vmap(Voutcrg, 0x1000);
 	dc = vmap(Dc, 0x3000);
 	hdmi = vmap(Hdmitx, 0x1000);
 
