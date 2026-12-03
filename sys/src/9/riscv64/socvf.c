@@ -9,6 +9,7 @@
  */
 #include "u.h"
 #include "../port/lib.h"
+#include "../port/error.h"
 #include "mem.h"
 #include "dat.h"
 #include "fns.h"
@@ -31,6 +32,16 @@ Soc soc = {
 	50000000,		/* their card clock (the device tree's assigned rate) */
 	{ { 1500, 1500, 6 },	/* phy0, phy1: visionfive-2-v1.3b.dts */
 	  { 300, 0, 2 } },
+	{ 0 },			/* etherea: the device tree's */
+	{ 0, 0 },		/* dwmmcfifo: the device tree's */
+	0x13040000,		/* the sys pin controller (jh7110pin.c) */
+	/*
+	 * its board lines, never gpio(3)'s, whether or not the device tree
+	 * names them (bootargs.c adds its pin groups and gpios): PCI Express's
+	 * PERST# 26 and 28 and port 0's CLKREQ 27, the board's restart 35,
+	 * the sd card's card detect 41, the emmc's reset 62
+	 */
+	1ULL<<26 | 1ULL<<27 | 1ULL<<28 | 1ULL<<35 | 1ULL<<41 | 1ULL<<62,
 };
 
 
@@ -161,42 +172,24 @@ socmmcon(int n)
  * PCI Express (pcivf.c): its clocks, resets, the phy's tuning and PERST#.
  * The ids from dt-bindings starfive,jh7110-crg.h, stgcrg's reset words
  * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word), the phy's two tuning words from
- * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, the gpio's layout
- * from NetBSD's jh7110_pinctrl.c (a byte a pin, four a word: output
- * enable from 0x00, 0 = driven; output value from 0x40), PERST#'s pins
- * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low).
+ * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, PERST#'s pins
+ * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low),
+ * driven by jh7110pin.c.
  */
 enum {
 	Stgcrg		= 0x10230000,
 	Stgrst		= 0x74,
 	Stgrststat	= 0x78,
-	Sysgpio		= 0x13040000,
-		Doen		= 0x00,
-		Dout		= 0x40,
 };
 
 static uintptr pciephy[] = { 0x10210000, 0x10220000 };	/* pciephy0, pciephy1 (jh7110.dtsi) */
 static int perstpin[] = { 26, 28 };
 
-/* drive a sys gpio pin low or high */
-static void
-gpioout(int pin, int v)
-{
-	volatile u32int *r;	/* volatile: device registers */
-	int s;
-
-	r = vmap(Sysgpio, 0x1000);
-	s = 8*(pin%4);
-	r[Dout/4 + pin/4] = (r[Dout/4 + pin/4] & ~(0x7F<<s)) | (v != 0)<<s;
-	r[Doen/4 + pin/4] &= ~(0x3F<<s);
-	coherence();
-}
-
 /* PERST# of port n: asserted is low */
 void
 socpcieperst(int n, int assert)
 {
-	gpioout(perstpin[n], !assert);
+	jhpinout(perstpin[n], !assert);
 }
 
 /*
@@ -413,9 +406,10 @@ tempinit(void)
 static I2Cdev pmic;
 
 /*
- * pmic register r, -1 on an error: the bus's io itself (i2cdw.c's
- * returns -1 rather than error()), as socinit runs before userinit,
- * without up for waserror or qlock
+ * pmic register r, -1 on an error: through i2cbusio, which holds the
+ * bus against i2c(3)'s users of i2c5 and the other callers here (vfopp's
+ * kproc, pmctl) and spins for it before userinit (socinit runs without
+ * up); i2cdw.c's io returns -1 rather than error()
  */
 static int
 pmicread(int r)
@@ -426,7 +420,7 @@ pmicread(int r)
 		return -1;
 	pkt[0] = pmic.addr<<1;
 	pkt[1] = r;
-	if((*pmic.bus->io)(&pmic, pkt, 2, 1) != 3)
+	if(i2cbusio(&pmic, pkt, 2, 1) != 3)
 		return -1;
 	return pkt[2];
 }
@@ -442,9 +436,85 @@ pmicwrite(int r, int v)
 	pkt[0] = pmic.addr<<1;
 	pkt[1] = r;
 	pkt[2] = v;
-	if((*pmic.bus->io)(&pmic, pkt, 3, 0) != 3)
+	if(i2cbusio(&pmic, pkt, 3, 0) != 3)
 		return -1;
 	return 0;
+}
+
+/*
+ * #P/pmctl, 9front's interface for it (fshalt halts the file servers,
+ * then scram writes "power off"): the pmic switches its outputs off and
+ * the board stays off until its power comes back. The power-disable
+ * bit (bit 7 of register 0x32: NetBSD's and OpenBSD's axppmic.c) set by
+ * reading the register and writing it back, its other bits kept. From
+ * cpu0 once the other harts have stopped (cpushutdown, as reboot does:
+ * on cpu0 the clock does not exit, which would reset the board instead);
+ * the bus is polled (i2cdw.c), no interrupt needed. Should the board
+ * still run, a reset. Reading: the pmic's chip id (register 3).
+ */
+enum {
+	Pmicid		= 0x03,
+	Pmicpower	= 0x32,
+	Pmicoff		= 1<<7,
+};
+
+static long
+pmctlread(Chan*, void *a, long n, vlong off)
+{
+	char buf[48];
+	int v;
+
+	if((v = pmicread(Pmicid)) < 0)
+		snprint(buf, sizeof buf, "pmic AXP15060: no answer\n");
+	else
+		snprint(buf, sizeof buf, "pmic AXP15060 id %#.2ux\n", v);
+	return readstr(off, a, n, buf);
+}
+
+static long
+pmctlwrite(Chan*, void *a, long n, vlong)
+{
+	Cmdbuf *cb;
+	uchar pkt[3];
+	int v;
+
+	cb = parsecmd(a, n);
+	if(cb->nf != 2 || strcmp(cb->f[0], "power") != 0 || strcmp(cb->f[1], "off") != 0){
+		free(cb);
+		error(Ebadctl);
+	}
+	free(cb);
+	if((v = pmicread(Pmicpower)) < 0)
+		error("pmic: no answer");
+	while(m->machno != 0){
+		procwired(up, 0);
+		sched();
+	}
+	print("pmctl: power off\n");
+	cpushutdown();
+	/*
+	 * the other harts are gone, maybe one in the middle of a transfer
+	 * with the bus's qlock (vfopp's kproc): the bus's io itself, at
+	 * splhi, as nothing else runs now. Should the qlock be held, the
+	 * controller first set up anew by the bus's init (i2cdw.c's disables
+	 * it, which ends what was left; its io with no packet does nothing),
+	 * so that the write does not run into a half-finished transfer; once
+	 * more so should the write fail.
+	 */
+	splhi();
+	if(!canqlock(&pmic.bus->QLock))
+		(*pmic.bus->init)(pmic.bus);
+	pkt[0] = pmic.addr<<1;
+	pkt[1] = Pmicpower;
+	pkt[2] = v | Pmicoff;
+	if((*pmic.bus->io)(&pmic, pkt, 3, 0) != 3){
+		(*pmic.bus->init)(pmic.bus);
+		(*pmic.bus->io)(&pmic, pkt, 3, 0);
+	}
+	delay(1000);
+	print("pmctl: still on: reset\n");
+	exit(0);
+	return n;
 }
 
 /* a dcdc's millivolts from its register's value */
@@ -467,10 +537,12 @@ i2c5init(void)
 	if((pmic.bus = i2cbus("i2c5")) == nil)
 		return;
 	pmic.addr = 0x36;
-	if((v = pmicread(0x14)) < 0)
+	if((v = pmicread(0x14)) < 0){
 		print("pmic: no answer\n");
-	else
-		print("pmic: vdd_cpu %d mV\n", dcdcmv(v));
+		return;
+	}
+	print("pmic: vdd_cpu %d mV\n", dcdcmv(v));
+	addarchfile("pmctl", 0664, pmctlread, pmctlwrite);
 }
 
 /*
@@ -851,6 +923,7 @@ socinit(void)
 		addclock0link(wdtkick, 1000);
 		print("watchdog: resets after %d s without the clock\n", s);
 	}
+	jhpininit(Syscrg, 112, Sysrst, Sysrststat, 2);	/* the sys pin controller's clock and reset */
 	i2c5init();
 	if(getconf("*vfopp") != nil)
 		vfopp();

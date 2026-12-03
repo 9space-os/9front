@@ -24,6 +24,34 @@ runs the firmware's methods for the pins of
 reads a touchpad when its pin
 .RB ( GpioInt )
 signals.
+On the VisionFive 2 (riscv64,
+.BR 9vf )
+the JH7110's 64 GPIO pins, those of the 40-pin header among them,
+can be driven, read, and interrupt by an edge or a level
+(a level both ways is refused).
+A pin the board's devices use is not given out:
+one in a pin group of the device tree
+or named by a node's
+.B gpios
+(the console's uart, the SD card, I²C, HDMI),
+and always the board's own lines: 26 and 28 (PCI Express's resets),
+27 (its clock request), 35 (the board's restart), 41 (the SD card's
+card detect) and 62 (the eMMC's reset);
+one whose output or output enable is a peripheral's,
+and one a peripheral's input is taken from.
+Writing such a pin's number fails with
+.LR "pin not available" .
+.PP
+The device is named
+.B pin
+in
+.B #c/drivers
+(the name
+.B gpio
+is the Raspberry Pi's
+.BR #G );
+its files are those of
+.BR #γ .
 .PP
 Written, the control file
 .B ctl
@@ -42,8 +70,13 @@ acknowledges it.
 drive pin
 .IR n .
 .TP
+.IB n " in"
+read pin
+.IR n :
+its level in the line below (the VisionFive 2 only).
+.TP
 .IB n " off"
-neither.
+none of these; on the VisionFive 2 the pin is not driven.
 .PD
 .PP
 Read, it gives a line
@@ -52,13 +85,24 @@ Read, it gives a line
 .PP
 per pin in use
 .RI ( use :
-.B int
+.BR int ,
+.B out
 or
-.BR out ;
+.BR in ;
 .IR level :
 the pin's input, 0 or 1;
 .IR register :
-the pin's register as it is, in hex)
+the pin's register as it is, in hex;
+on the VisionFive 2
+.I mode
+and
+.I polarity
+are
+.B none
+for a pin without an interrupt, and
+.I register
+holds the pin's pad in bits 7\-0, its output enable in 13\-8 and its output in
+22\-16)
 and the number of interrupts in a last line,
 .BI interrupts " n" \fR.
 .PP
@@ -77,7 +121,14 @@ A read blocks until one of its pins' interrupts has come and returns a line
 .IB n \en
 per such pin.
 .SH SOURCE
-.B /sys/src/9/pc/devgpio.c
+.B /sys/src/9/port/devpin.c
+(the device),
+.B /sys/src/9/pc/gpioamd.c
+(AMD's controller),
+.B /sys/src/9/riscv64/gpiovf.c
+and
+.B jh7110pin.c
+(the VisionFive 2's)
 .SH SEE ALSO
 .IR acpi (8),
 .IR i2chid (8)

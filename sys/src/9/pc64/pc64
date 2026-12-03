@@ -26,7 +26,7 @@ dev
 	mouse		mouse
 	vga		pci
 	gpu		pci
-	gpio
+	pin		gpioamd
 	i2c
 	wlan
 

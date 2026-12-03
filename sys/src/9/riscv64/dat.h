@@ -184,6 +184,9 @@ struct Soc {
 	} etherphy[2];
 	uchar	etherea[2][6];	/* the device tree's local-mac-address (u-boot's ethaddr), bootargs.c */
 	int	dwmmcfifo[2];	/* the dwmmc hosts' fifo depth in words: the device tree's fifo-depth (bootargs.c) */
+	uintptr	syspin;		/* the sys pin controller (jh7110pin.c) */
+	uvlong	pinbusy;	/* its pins in the device tree's pin groups (bootargs.c) */
+	int	syspinirq;	/* its interrupt: the device tree's (bootargs.c) */
 };
 extern Soc soc;
 
