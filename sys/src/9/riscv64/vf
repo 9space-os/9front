@@ -27,6 +27,7 @@ dev
 	i2c
 	draw	screen swcursor
 	mouse	screen swcursor
+	pin
 
 link
 	etherdwmac	ethermii
@@ -37,6 +38,7 @@ link
 	sddwmmc
 	pcivf		pci
 	usbxhcipci	pci usbxhci
+	gpiovf
 
 ip
 	tcp
@@ -48,7 +50,7 @@ ip
 	igmp
 	ipmux
 misc
-	socvf
+	socvf		jh7110pin
 	i2cdw
 	vout
 	plic

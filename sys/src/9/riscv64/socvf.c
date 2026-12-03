@@ -32,6 +32,9 @@ Soc soc = {
 	50000000,		/* their card clock (the device tree's assigned rate) */
 	{ { 1500, 1500, 6 },	/* phy0, phy1: visionfive-2-v1.3b.dts */
 	  { 300, 0, 2 } },
+	{ 0 },			/* etherea: the device tree's */
+	{ 0, 0 },		/* dwmmcfifo: the device tree's */
+	0x13040000,		/* the sys pin controller (jh7110pin.c) */
 };
 
 
@@ -162,42 +165,24 @@ socmmcon(int n)
  * PCI Express (pcivf.c): its clocks, resets, the phy's tuning and PERST#.
  * The ids from dt-bindings starfive,jh7110-crg.h, stgcrg's reset words
  * from NetBSD's jh7110_clkc.c (assert 0x74, status the next word), the phy's two tuning words from
- * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, the gpio's layout
- * from NetBSD's jh7110_pinctrl.c (a byte a pin, four a word: output
- * enable from 0x00, 0 = driven; output value from 0x40), PERST#'s pins
- * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low).
+ * NetBSD's jh7110_pciephy.c and OpenBSD's stfpciephy.c, PERST#'s pins
+ * from jh7110-common.dtsi (perst-gpios sysgpio 26 and 28, active low),
+ * driven by jh7110pin.c.
  */
 enum {
 	Stgcrg		= 0x10230000,
 	Stgrst		= 0x74,
 	Stgrststat	= 0x78,
-	Sysgpio		= 0x13040000,
-		Doen		= 0x00,
-		Dout		= 0x40,
 };
 
 static uintptr pciephy[] = { 0x10210000, 0x10220000 };	/* pciephy0, pciephy1 (jh7110.dtsi) */
 static int perstpin[] = { 26, 28 };
 
-/* drive a sys gpio pin low or high */
-static void
-gpioout(int pin, int v)
-{
-	volatile u32int *r;	/* volatile: device registers */
-	int s;
-
-	r = vmap(Sysgpio, 0x1000);
-	s = 8*(pin%4);
-	r[Dout/4 + pin/4] = (r[Dout/4 + pin/4] & ~(0x7F<<s)) | (v != 0)<<s;
-	r[Doen/4 + pin/4] &= ~(0x3F<<s);
-	coherence();
-}
-
 /* PERST# of port n: asserted is low */
 void
 socpcieperst(int n, int assert)
 {
-	gpioout(perstpin[n], !assert);
+	jhpinout(perstpin[n], !assert);
 }
 
 /*

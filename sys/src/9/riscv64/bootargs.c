@@ -216,6 +216,18 @@ devtreeprop(char *path, char *key, void *val, int len)
 				memmove(soc.etherea[i], p, 6);
 		return;
 	}
+	/*
+	 * the pins of the sys pin controller's groups (jh7110pin.c: not
+	 * gpio(3)'s): pinmux cells of its nodes, the pin in bits 7:0
+	 * (FreeBSD's jh7110_gpio.c)
+	 */
+	if(soc.syspin != 0 && strcmp(key, "pinmux") == 0
+	&& strncmp(path, "/soc/gpio@", 10) == 0 && strtoull(path+10, &q, 16) == soc.syspin && *q == '/'){
+		for(i = 0; i+4 <= len; i += 4)
+			if(p[i+3] < 64)
+				soc.pinbusy |= 1ULL << p[i+3];
+		return;
+	}
 	/* the plic's sources (plic.c): FU540 53, FU740 69, the icicle 186 */
 	if(strcmp(key, "riscv,ndev") == 0 && len == 4){
 		soc.nirq = beget4(p) + 1;

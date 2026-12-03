@@ -24,6 +24,17 @@ runs the firmware's methods for the pins of
 reads a touchpad when its pin
 .RB ( GpioInt )
 signals.
+On the VisionFive 2 (riscv64,
+.BR 9vf )
+the JH7110's 64 GPIO pins, those of the 40-pin header among them,
+can be driven and read, without interrupts.
+A pin the board's devices use is not given out:
+one in a pin group of the device tree
+(the console's uart, the SD card, I²C, HDMI, PCI Express's resets),
+one whose output or output enable is a peripheral's,
+and one a peripheral's input is taken from.
+Writing such a pin's number fails with
+.LR "pin not available" .
 .PP
 The device is named
 .B pin
@@ -53,8 +64,13 @@ acknowledges it.
 drive pin
 .IR n .
 .TP
+.IB n " in"
+read pin
+.IR n :
+its level in the line below (the VisionFive 2 only).
+.TP
 .IB n " off"
-neither.
+none of these; on the VisionFive 2 the pin is not driven.
 .PD
 .PP
 Read, it gives a line
@@ -63,13 +79,24 @@ Read, it gives a line
 .PP
 per pin in use
 .RI ( use :
-.B int
+.BR int ,
+.B out
 or
-.BR out ;
+.BR in ;
 .IR level :
 the pin's input, 0 or 1;
 .IR register :
-the pin's register as it is, in hex)
+the pin's register as it is, in hex;
+on the VisionFive 2
+.I mode
+and
+.I polarity
+are
+.BR none ,
+and
+.I register
+holds the pin's pad in bits 7\-0, its output enable in 13\-8 and its output in
+22\-16)
 and the number of interrupts in a last line,
 .BI interrupts " n" \fR.
 .PP
@@ -91,7 +118,11 @@ per such pin.
 .B /sys/src/9/port/devpin.c
 (the device),
 .B /sys/src/9/pc/gpioamd.c
-(AMD's controller)
+(AMD's controller),
+.B /sys/src/9/riscv64/gpiovf.c
+and
+.B jh7110pin.c
+(the VisionFive 2's)
 .SH SEE ALSO
 .IR acpi (8),
 .IR i2chid (8)
@@ -104,3 +135,7 @@ The Raspberry Pi's
 has the same files with other messages:
 its event file is one reader's, a mask of 32 pins;
 this controller has 184 and interrupts by level, acknowledged.
+.SH BUGS
+The VisionFive 2's pins have no interrupts:
+the JH7110's GPIO interrupt registers are not in the BSD drivers
+its controller's layout is taken from.

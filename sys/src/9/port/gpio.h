@@ -24,9 +24,10 @@ struct Gpioctlr {
 	int	tbdf;		/* intrenable's */
 
 	int	(*valid)(Gpioctlr*, int pin);
-	/* the pin as an interrupt (masked until watched), driven, neither: 0, or -1 */
+	/* the pin as an interrupt (masked until watched), driven, an input, neither: 0, or -1 */
 	int	(*intr)(Gpioctlr*, int pin, int trigger, int polarity);
 	int	(*out)(Gpioctlr*, int pin, int v);
+	int	(*in)(Gpioctlr*, int pin);	/* read only; nil: none */
 	void	(*off)(Gpioctlr*, int pin);
 	void	(*mask)(Gpioctlr*, int pin, int on);
 	/*

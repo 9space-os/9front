@@ -128,6 +128,12 @@ extern void socmmcon(int);	/* sddwmmc: the board's (socvf.c) */
 extern void socpcieon(int);	/* pcivf: the board's (socvf.c) */
 extern void socpcieperst(int, int);
 extern void clkon(uintptr, int);	/* a jh7110 crg's clock gate on (socvf.c) */
+extern int jhpinfree(int);	/* the jh7110 sys pin controller (jh7110pin.c) */
+extern void jhpinout(int, int);
+extern void jhpinpadin(int, int);
+extern void jhpinin(int);
+extern int jhpinget(int);
+extern u32int jhpinreg(int);
 extern int rstoff(uintptr, int, int, int);	/* its reset released: crg, assert, status, id */
 extern void voutinit(void);	/* vout.c: *vout= in plan9.ini, from socinit */
 extern void voutblank(int);	/* vout.c: the HDMI output off or on, for screen.c's blankscreen */

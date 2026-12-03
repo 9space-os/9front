@@ -8,6 +8,7 @@
  *			write: N int level|edge high|low|both	(its interrupt, masked
  *						until a reader of event acks it)
  *			       N out 0|1	(drive it)
+ *			       N in		(read it: its level in ctl's line)
  *			       N off		(no interrupt, not driven)
  *	#γ/gpio/event	write: watch N...	(the pins this open file hears of,
  *						their interrupts unmasked)
@@ -43,6 +44,7 @@ enum {
 	Unused		= 0,
 	Uint,
 	Uout,
+	Uin,
 };
 
 typedef struct Watch Watch;
@@ -261,7 +263,7 @@ gpioread(Chan *c, void *a, long n, vlong off)
 			if(gpio.use[pin] == Unused)
 				continue;
 			s = seprint(s, e, "pin %d %s ", pin,
-				gpio.use[pin] == Uint ? "int" : "out");
+				gpio.use[pin] == Uint ? "int" : gpio.use[pin] == Uin ? "in" : "out");
 			ilock(&gpio);
 			s = (*gpio.c->state)(gpio.c, s, e, pin);
 			iunlock(&gpio);
@@ -335,6 +337,11 @@ gpiowrite(Chan *c, void *a, long n, vlong)
 			ilock(&gpio);
 			if((r = (*gpio.c->out)(gpio.c, pin, atoi(cb->f[2]) != 0)) == 0)
 				gpio.use[pin] = Uout;
+			iunlock(&gpio);
+		} else if(cb->nf == 2 && strcmp(cb->f[1], "in") == 0){
+			ilock(&gpio);
+			if((r = gpio.c->in == nil? -1: (*gpio.c->in)(gpio.c, pin)) == 0)
+				gpio.use[pin] = Uin;
 			iunlock(&gpio);
 		} else if(cb->nf == 2 && strcmp(cb->f[1], "off") == 0){
 			ilock(&gpio);

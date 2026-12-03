@@ -722,7 +722,8 @@
 					"arch",
 					"i2c",
 					"draw screen swcursor",
-					"mouse screen swcursor"
+					"mouse screen swcursor",
+					"pin"
 				],
 				"Link": [
 					"etherdwmac ethermii",
@@ -732,7 +733,8 @@
 					"netdevmedium",
 					"sddwmmc",
 					"pcivf pci",
-					"usbxhcipci pci usbxhci"
+					"usbxhcipci pci usbxhci",
+					"gpiovf"
 				],
 				"Ip": [
 					"tcp",
@@ -745,7 +747,7 @@
 					"ipmux"
 				],
 				"Misc": [
-					"socvf",
+					"socvf jh7110pin",
 					"i2cdw",
 					"vout",
 					"plic",
@@ -787,6 +789,7 @@
 			"../port/devmnt.c",
 			"../port/devmouse.c",
 			"../port/devpci.c",
+			"../port/devpin.c",
 			"../port/devpipe.c",
 			"../port/devproc.c",
 			"../port/devroot.c",
@@ -802,6 +805,7 @@
 			"../ip/ethermedium.c",
 			"../port/ethermii.c",
 			"../port/ethersink.c",
+			"gpiovf.c",
 			"i2cdw.c",
 			"../ip/icmp.c",
 			"../ip/icmp6.c",
@@ -814,6 +818,7 @@
 			"../ip/ipmux.c",
 			"../ip/iproute.c",
 			"../ip/ipv6.c",
+			"jh7110pin.c",
 			"../port/log.c",
 			"../ip/loopbackmedium.c",
 			"../ip/netdevmedium.c",
