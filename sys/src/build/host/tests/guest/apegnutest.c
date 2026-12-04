@@ -1500,6 +1500,44 @@ static void testtrapcontext(void) {}
 static void testtrapthread(void) {}
 #endif
 
+/*
+ * 9space: mkdir of one name from two threads at once: each gets 0 or EEXIST,
+ * never EPERM (the create turned into an OTRUNC open of the other's
+ * directory: SQLite's dotfile locks, plan9/mkdir.c)
+ */
+static volatile int mkdirbad, mkdirerr;
+
+static void*
+mkdirloop(void *a)
+{
+	char *name = a;
+	int i;
+
+	for(i = 0; i < 200; i++){
+		if(mkdir(name, 0777) < 0 && errno != EEXIST){
+			mkdirbad++;
+			mkdirerr = errno;
+		}
+		rmdir(name);
+	}
+	return NULL;
+}
+
+static void
+testmkdirrace(void)
+{
+	pthread_t t;
+	char name[64];
+
+	snprintf(name, sizeof name, "/tmp/apegnu.mkdir.%d", (int)getpid());
+	mkdirbad = 0;
+	pthread_create(&t, NULL, mkdirloop, name);
+	mkdirloop(name);
+	pthread_join(t, NULL);
+	rmdir(name);
+	check("mkdir of one name from two threads: 0 or EEXIST", mkdirbad == 0, "%d failures, errno %d", mkdirbad, mkdirerr);
+}
+
 static void
 testsigchld(void)
 {
@@ -1873,6 +1911,7 @@ main(int argc, char **argv)
 	testpty();
 	testtrapcontext();
 	testtrapthread();
+	testmkdirrace();
 	testsigchld();
 	testsigchldearly();
 	testnosignal();

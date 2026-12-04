@@ -80,6 +80,8 @@ static struct errmap {
 	{ENOTDIR,	"create -- in a non-directory"},
 	{EIO,		"phase error -- cannot happen"},
 	{EEXIST,	"create -- file exists"},
+	{EEXIST,	"file already exists"},	/* 9space: the kernel's Eexist (a create with OEXCL: mkdir) */
+	{EEXIST,	"file exists"},	/* 9space: gefs's "create/wstat -- file exists" */
 	{EINVAL,	"create -- . and .. illegal names"},
 	{ENOTEMPTY,	"directory not empty"},
 	{EINVAL,	"attach -- privileged user"},

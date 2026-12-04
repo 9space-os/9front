@@ -73,6 +73,16 @@ posts itself as
 too;
 .B -s
 alone only posts it.
+Its
+.I timeout
+.RB ( -T ,
+the
+.B ctl
+message; default 10000 ms) limits a connection's connect and TLS
+handshake, not the wait for the answer, as in a browser: a long poll
+(a Matrix client's sync) answers late.
+.IR Webfs (4)
+also limits a GET's wait for its answer.
 .I Browser
 starts it so, in a name space of its own, mounts the post and removes it:
 .I webfs-rs
