@@ -1,9 +1,9 @@
 /*
- * #P, arch(3), for a machine with no architecture files of its own to
- * serve but those its drivers add (riscv64: socvf.c's cputemp). The
- * generic part of 9front's ../bcm/devarch.c (addarchfile, the device),
- * without bcm's own files; a machine directory with its own devarch.c
- * (pc, bcm, zynq, ...) leaves this one out.
+ * #P, arch(3), with no architecture files of its own to serve but
+ * those the drivers add (socvf.c's cputemp). The generic part of
+ * 9front's ../bcm/devarch.c (addarchfile, the device), without bcm's
+ * own files. In this directory, as every machine's devarch.c: in
+ * ../port, 9front's mk found two rules for pc64's devarch.6.
  */
 #include "u.h"
 #include "../port/lib.h"

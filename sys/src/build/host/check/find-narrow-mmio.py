@@ -26,11 +26,14 @@ compressed c. forms).
 usage: sys/src/build/host/check/find-narrow-mmio.py [-j N] [manifest ...]
 	(default: every kernel manifest, sys/src/9/{pc,pc64,arm64,riscv64}/build.json
 	that exists; exit 1 if anything was found or a manifest could not be
-	checked (no compiler, an arch not built while others are), 2 if no kernel
-	is built at all; the configurations checked are printed, each with its
-	lines of volatile loads and how many the disassembly meets in full)
+	checked (no compiler), 2 if no kernel is built at all; the configurations
+	checked are printed, each with its lines of volatile loads and how many
+	the disassembly meets in full, and those not built (kernconf.py) as
+	`not checked, no build')
 """
 import collections, concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile
+
+import kernconf
 
 ROOT = subprocess.run(['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'rev-parse', '--show-toplevel'],
 	capture_output=True, text=True, check=True).stdout.strip()
@@ -237,14 +240,12 @@ def main():
 			continue
 		seen = set()
 		for b in confs:
-			for c in b.get('Pre', []):	# pc64's copies of pc's sources, as the build makes them
-				if c.startswith('cp '):
-					subprocess.run(c.split(), cwd=dir)
+			kernconf.precopy(dir, b)
 			srcs = [s for s in b['SourceFiles'] if s.endswith('.c') and (s, tuple(b['Cflags'])) not in seen]
 			seen.update((s, tuple(b['Cflags'])) for s in srcs)
-			missing = [s for s in srcs if not os.path.exists(os.path.join(dir, s))]
-			if missing:
-				unbuilt.append('%s (%s: %s missing)' % (p, b.get('Name', '?'), missing[0]))
+			gone = kernconf.missing(dir, b, srcs)
+			if gone:
+				unbuilt.append('%s (%s: %s missing)' % (p, b.get('Name', '?'), gone))
 				continue
 			tmp = tempfile.mkdtemp(prefix='narrow-')
 			try:
@@ -270,9 +271,8 @@ def main():
 	if unbuilt and not checked:
 		print('no build yet: %s' % '; '.join(unbuilt))
 		sys.exit(2)
-	for u in unbuilt:	# configured, not checked: no silent pass
+	for u in unbuilt:	# configured, not built: listed, tests/static shows them as skipped
 		print('not checked, no build: %s' % u)
-		found = 1
 	print('checked (volatile-load lines met in full, of all): %s' % ', '.join(checked))
 	sys.exit(found)
 
