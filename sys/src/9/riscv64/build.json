@@ -779,7 +779,7 @@
 			"../ip/arp.c",
 			"audiovf.c",
 			"../ip/chandial.c",
-			"../port/devarch.c",
+			"devarch.c",
 			"../port/devaudio.c",
 			"../port/devbridge.c",
 			"../port/devcap.c",

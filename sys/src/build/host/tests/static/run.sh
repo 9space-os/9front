@@ -215,6 +215,9 @@ for c in find-dropped-volatile.py find-narrow-mmio.py; do
 		skip "$what" "no build yet"
 	else
 		check "$what" test $r = 0 || sed 's/^/       /' "$TMPD/$c.out" | head -20
+		# kernels of an arch the tree is not built for (build-all builds amd64 alone): shown, not failed
+		nb=$(sed -n 's/^not checked, no build: \([^ ]*\) .*/\1/p' "$TMPD/$c.out" | sed 's,.*/sys/src/9/,,; s,/build.json$,,' | sort -u | tr '\n' ' ')
+		[ -z "$nb" ] || skip "$c: kernels ${nb% }" "their arch not built"
 	fi
 done
 

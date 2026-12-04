@@ -278,8 +278,8 @@ inportb(unsigned port)
 .SH SOURCE
 .B /sys/src/9/pc/devarch.c
 .br
-.B /sys/src/9/port/devarch.c
-(machines with no files of their own: riscv64)
+.B /sys/src/9/riscv64/devarch.c
+(no files of its own, only those its drivers add)
 .br
 .B /sys/src/9/pc/archacpi.c
 .br

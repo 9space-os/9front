@@ -18,9 +18,12 @@ by); the warnings about volatile are reported.
 
 usage: sys/src/build/host/check/find-dropped-volatile.py [-j N] [kernel dir ...]
 	(default every one of pc64 pc arm64 riscv64 the tree has, sys/src/9/$dir/build.json; exit 1 if anything
-	was found, 2 if a kernel's generated files are missing: no build yet)
+	was found, 2 if no kernel is built; a kernel whose generated files are missing
+	(kernconf.py: its arch not built) is listed as not checked)
 """
-import concurrent.futures, json, os, subprocess, sys
+import concurrent.futures, os, subprocess, sys
+
+import kernconf
 
 ROOT = subprocess.run(['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'rev-parse', '--show-toplevel'],
 	capture_output=True, text=True, check=True).stdout.strip()
@@ -35,15 +38,12 @@ def main():
 	if args[:1] == ['-j']:
 		jobs = int(args[1]); args = args[2:]
 	found = 0
+	checked = []
 	for kdir in args or [k for k in ARCH if os.path.isdir(os.path.join(ROOT, 'sys/src/9', k))]:
 		d = os.path.join(ROOT, 'sys/src/9', kdir)
-		m = json.load(open(os.path.join(d, 'build.json')))
-		# every configuration of the kernel (riscv64: one per board)
-		confs = [x for x in (m if isinstance(m, list) else [m]) if 'SourceFiles' in x]
+		confs = kernconf.confs(d)
 		for b in confs:
-			for c in b.get('Pre', []):	# pc64's copies of pc's sources, as the build makes them
-				if c.startswith('cp '):
-					subprocess.run(c.split(), cwd=d)
+			kernconf.precopy(d, b)
 		arch = ARCH[kdir]
 		cc = CC.get(arch, 'gcc')
 		work = []	# (source, flags), each once
@@ -51,10 +51,11 @@ def main():
 			for src in b['SourceFiles']:
 				if src.endswith('.c') and (src, tuple(b['Cflags'])) not in work:
 					work.append((src, tuple(b['Cflags'])))
-		missing = [s for s, _ in work if not os.path.exists(os.path.join(d, s))]
-		if missing:
-			print('%s: no build yet (%s missing)' % (kdir, missing[0]))
-			sys.exit(2)
+		gone = [(b.get('Name', '?'), f) for b in confs for f in [kernconf.missing(d, b)] if f]
+		if gone:
+			print('not checked, no build: %s (%s: %s missing)' % (kdir, gone[0][0], gone[0][1]))
+			continue
+		checked.append(kdir)
 
 		def one(w):
 			src, cflags = w
@@ -76,6 +77,9 @@ def main():
 					seen.add(l)
 					print('%s: %s' % (kdir, l))
 					found = 1
+	if not checked:
+		sys.exit(2)
+	print('checked: %s' % ', '.join(checked))
 	sys.exit(found)
 
 
