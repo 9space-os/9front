@@ -38,7 +38,10 @@ nfail=0
 pass(){ echo "  PASS $*"; npass=$((npass+1)); }
 fail(){ echo "  FAIL $*"; nfail=$((nfail+1)); }
 # check name command...: PASS if the command succeeds
-check(){ local n=$1; shift; if "$@" > "$TMPD/out" 2>&1; then pass "$n"; else fail "$n"; sed 's/^/       /' "$TMPD/out" | head -15; return 1; fi; }
+# (a failure's output: all of it up to 15 lines, else its first 5 and its last 10,
+# where a build's error is: its warnings come first)
+check(){ local n=$1; shift; if "$@" > "$TMPD/out" 2>&1; then pass "$n"; else fail "$n"; failout "$TMPD/out"; return 1; fi; }
+failout(){ if [ "$(wc -l < "$1")" -le 15 ]; then sed 's/^/       /' "$1"; else head -5 "$1" | sed 's/^/       /'; echo "       ..."; tail -10 "$1" | sed 's/^/       /'; fi; }
 # skip name reason
 skip(){ echo "  SKIP $1 ($2)"; }
 # skipall name reason: the whole category skipped (a prerequisite missing,

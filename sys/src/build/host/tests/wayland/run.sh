@@ -170,7 +170,7 @@ elif [ "${NOVK:-0}" = 0 ]; then
 	guest=$!
 	timeout 660 python3 "$ROOT/sys/src/build/host/guest/mcp.py" wait 600 >/dev/null
 	t0=$(date +%s)
-	vk=$(timeout 700 python3 "$ROOT/sys/src/build/host/guest/mcp.py" rc "bind -a '#i' /dev; bind -a '#m' /dev; WSYSDEBUG=layers /tests/wsys -x -i /tests/wlvk.rc >/tmp/wsys.log >[2=1]; cat /tmp/wsys.log /tmp/wlvk.log; sed 's/^/vkcube: /' /tmp/vkcube.log; sed 's/^/wlgl: /' /tmp/wlgl.log; sed 's/^/egl: /' /tmp/weston-simple-egl.log" 660) || true
+	vk=$(timeout 700 python3 "$ROOT/sys/src/build/host/guest/mcp.py" rc "bind -a '#i' /dev; bind -a '#m' /dev; WSYSDEBUG=layers,comp /tests/wsys -x -i /tests/wlvk.rc >/tmp/wsys.log >[2=1]; cat /tmp/wsys.log /tmp/wlvk.log; sed 's/^/vkcube: /' /tmp/vkcube.log; sed 's/^/wlgl: /' /tmp/wlgl.log; sed 's/^/egl: /' /tmp/weston-simple-egl.log" 660) || true
 	echo "wlvk and vkcube: $(($(date +%s) - t0)) s"
 	echo "$vk"
 	stop
