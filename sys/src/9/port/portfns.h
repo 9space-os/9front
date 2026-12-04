@@ -220,6 +220,7 @@ Chan*		mntattach(Chan*, Chan*, char*, int);
 Chan*		mntauth(Chan*, char*);
 int		mntversion(Chan*, char*, int, int);
 void		mouseresize(void);
+extern void	(*inputactive)(void);
 void		mountfree(Mount*);
 ulong		ms2tk(ulong);
 ulong		msize(void*);

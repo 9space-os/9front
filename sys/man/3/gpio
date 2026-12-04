@@ -39,8 +39,11 @@ and always the board's own lines: 26 and 28 (PCI Express's resets),
 card detect) and 62 (the eMMC's reset);
 33 and 34 once the audio jack's driver has them
 .RI ( audio (3));
-one whose output or output enable is a peripheral's,
-and one a peripheral's input is taken from.
+one whose output enable is a peripheral's,
+and one driven with a peripheral's output.
+The selects as the chip comes out of reset route peripherals' signals to
+most pins, the header's among them; a pin no device uses and nothing drives
+is free whatever its selects name.
 Writing such a pin's number fails with
 .LR "pin not available" .
 .PP
@@ -143,3 +146,12 @@ The Raspberry Pi's
 has the same files with other messages:
 its event file is one reader's, a mask of 32 pins;
 this controller has 184 and interrupts by level, acknowledged.
+.SH BUGS
+On the VisionFive 2 a pin the device tree names neither in a pin group nor
+in a
+.B gpios
+property is free even when a peripheral's input select names it;
+a driver that enables such a peripheral without a pin group must mark its
+pins busy itself
+.RB ( soc.pinbusy ),
+or gpio(3) may drive them.

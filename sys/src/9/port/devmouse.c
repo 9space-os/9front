@@ -99,6 +99,12 @@ static int mouseswap;
 static int scrollswap;
 static ulong mousetime;
 static ulong blanktime;
+/*
+ * 9space: told of each mouse event, if set (riscv64's vfopp, to raise
+ * the cpu's clock); may be called at interrupt level: the callee only
+ * records and calls wakeup, no lock that sleeps
+ */
+void (*inputactive)(void);
 
 extern Memimage* gscreen;
 
@@ -651,6 +657,8 @@ absmousetrack(int x, int y, int b, ulong msec)
 	wakeup(&mouse.r);
 
 	mouseredraw();
+	if(inputactive != nil)
+		inputactive();
 }
 
 void
