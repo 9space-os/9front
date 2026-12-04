@@ -1475,8 +1475,29 @@ testtrapcontext(void)
 	sigaction(SIGILL, &oill, NULL);
 	sigaction(SIGSEGV, &osegv, NULL);
 }
+
+static void*
+trapthread(void *a)
+{
+	(void)a;
+	testtrapcontext();
+	return NULL;
+}
+
+/* the same in a thread (another proc of the program, pthread.c): wasm traps come there */
+static void
+testtrapthread(void)
+{
+	pthread_t t;
+
+	if(pthread_create(&t, NULL, trapthread, NULL) == 0)
+		pthread_join(t, NULL);
+	else
+		check("pthread_create for the trap test", 0, "%s", strerror(errno));
+}
 #else
 static void testtrapcontext(void) {}
+static void testtrapthread(void) {}
 #endif
 
 static void
@@ -1851,6 +1872,7 @@ main(int argc, char **argv)
 	testregex();
 	testpty();
 	testtrapcontext();
+	testtrapthread();
 	testsigchld();
 	testsigchldearly();
 	testnosignal();
