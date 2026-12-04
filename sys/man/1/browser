@@ -105,6 +105,41 @@ and
 Without them every page fails with
 .BR "bad status """"" .
 .PP
+Pages see the system's time zone and the user's language.
+Plan 9 names no time zone, it has only the table in
+.B $timezone
+(one of
+.BR /adm/timezone 's,
+copied to
+.B /adm/timezone/local
+by the installer):
+.I browser
+finds the table that is the same and sets
+.BR $TZ
+to its IANA name
+.RB ( CET ,
+.BR America/Los_Angeles ,
+\&...), which Servo's JavaScript takes (its own time zone database);
+a
+.B $TZ
+set already is kept.
+The language
+.RB ( navigator.language ,
+the
+.B Accept-Language
+of requests, the formats of dates and numbers) is
+.BR $LANG 's
+(or
+.BR $LANGUAGE 's,
+.BR $LC_ALL 's,
+.BR $LC_MESSAGES 's),
+as for APE programs, e.g.
+.B LANG=de_DE
+in
+.BR $home/lib/profile ;
+without one it is
+.BR en-US .
+.PP
 The certificates of the authorities it trusts for
 .B https
 are in
@@ -174,6 +209,9 @@ One process: Servo's content runs in
 .IR servoshell 's
 own (no
 .BR --multiprocess ).
-The system's time zone is UTC to it.
+Servo's own dates
+.RB ( document.lastModified ,
+directory listings) are in UTC; only JavaScript's follow
+.BR $TZ .
 .SH HISTORY
 9space's.
