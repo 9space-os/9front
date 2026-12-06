@@ -91,7 +91,19 @@ loadfs(char *dev)
 	bhd = (Bptr){0, -1, -1};
 	btl = (Bptr){eb, -1, -1};
 	fs->sb0 = getblk(bhd, GBnochk);
-	fs->sb1 = getblk(btl, GBnochk);
+	/*
+	 * the tail superblock is only the fallback: on a partition
+	 * grown for gefs -g its block is whatever was there before,
+	 * maybe not a block at all; read it raw then, and growfs or
+	 * the next sync writes it anew
+	 */
+	if(!waserror()){
+		fs->sb1 = getblk(btl, GBnochk);
+		poperror();
+	}else{
+		fprint(2, "unable to load tail superblock: %s\n", errmsg());
+		fs->sb1 = getblk(btl, GBnochk|GBraw);
+	}
 	if(!waserror()){
 		unpacksb(fs, fs->sb0->buf, Blksz);
 		poperror();
@@ -110,11 +122,17 @@ loadfs(char *dev)
 	for(i = 0; i < fs->narena; i++){
 		a = &fs->arenas[i];
 		loadarena(a, fs->arenabp[i]);
-		a->reserve = a->size / 1024;
+		/*
+		 * estimates: about 5% of disk size can end up
+		 * stuck in delete messages. This wasn't derived
+		 * rigorously, and probably needs adjustment.
+		 * TODO:
+		 *  1) reduce this with more eager deletion
+		 *  2) compute upper bound, don't estimate
+		 */
+		a->reserve = a->size / 20;
 		if(a->reserve < 512*KiB)
 			a->reserve = 512*KiB;
-		if(a->reserve > 8*MiB)
-			a->reserve = 8*MiB;
 	}
 	for(i = 0; i < fs->narena; i++){
 		a = &fs->arenas[i];

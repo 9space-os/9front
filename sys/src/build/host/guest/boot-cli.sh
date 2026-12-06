@@ -9,18 +9,21 @@
 # init -> newns(/lib/namespace) -> cpurc or termrc.
 #
 # Host side: builds the root tree (sys/src/build/host/guest/gen-ufs-root.sh) and a GRUB
-# multiboot ISO in $CLI_DIR, starts Harvey's ufs on :5640, runs QEMU.
+# multiboot ISO in $CLI_DIR, starts ufs (sys/src/build/host/hw/ufs: Harvey's,
+# without TCP keepalive) on :$UFS_PORT, runs QEMU.
 #
 # usage: sys/src/build/host/guest/boot-cli.sh               interactive (Ctrl-A x quits)
 #        sys/src/build/host/guest/boot-cli.sh cmd [cmd ...]  type each argument as one line
 #                                          at the rc prompt, print the
 #                                          console log, quit
 #   env:  CLI_DIR     work dir (default: CLI_DIR of dist/paths.env, 9space/cache/cli)
-#         UFS         ufs binary (default: ufs in PATH, else ~/go/bin/ufs)
+#         UFS         ufs binary (default: $CLI_DIR/ufs, built from sys/src/build/host/hw/ufs)
 #         SERVICE     cpu (default: cpurc, console rc) or terminal
 #         SCREENSHOT  PNG file: screen dump after the commands (QMP)
 #         SRC9        a directory the guest can mount: a second ufs serves
-#                     it as tcp!10.0.2.101!5641 (srv tcp!10.0.2.101!5641 src9)
+#                     it on the host's SRC9_PORT; the guest dials it through
+#                     slirp's NAT (10.0.2.2, the host), its address in the
+#                     guest's $src9 (a kernel parameter): srv $src9 src9
 #         DISK        raw disk image attached as the first IDE disk (sdC0)
 #         WAITFOR     after the commands, wait until the console shows this
 #                     (grep -E), at most WAITMAX seconds (3600)
@@ -70,21 +73,28 @@ esac
 [ "${PMU:-0}" = 0 ] || [ $objtype = arm64 ] || CPU=$CPU,pmu=on,+perfctr-core	# pmc(3) tests (sys/src/build/host/tests/pmc)
 export objtype
 KERNEL=${BOOTKERNEL:-$ROOT/$objtype/bin/$KNAME}
-UFS=${UFS:-$(command -v ufs 2>/dev/null || echo "$HOME/go/bin/ufs")}
+UFS=${UFS:-$("$ROOT/sys/src/build/host/hw/ufs/build.sh" "$CLI_DIR/ufs")}	# ours: no TCP keepalive (sys/src/build/host/hw/ufs)
 UFS_PORT=${UFS_PORT:-5640}	# host ports of the ufs servers (another boot-cli may run)
 SERVICE=${SERVICE:-cpu}
 MEM=${MEM:-256}
 NIC=${NIC:-e1000}
 # bootrc's tcp root: fs!564, which QEMU forwards to the host's ufs
 FSADDR=10.0.2.100
-SRC9ADDR=10.0.2.101
 # KVM always for x86 guests (KVM=0: emulation); same CPU model either way
 accel=()
 if [ "${KVM:-1}" != 0 ] && [ $objtype != arm64 ]; then
 	[ -w /dev/kvm ] || { echo "boot-cli: /dev/kvm not writable (KVM=0 to emulate)" >&2; exit 1; }
 	accel=(-accel kvm)
 fi
-SRC9_PORT=${SRC9_PORT:-5641}	# host port of the src9 ufs; the guest's is always 5641
+SRC9_PORT=${SRC9_PORT:-5641}	# host port of the src9 ufs
+# the guest dials SRC9 itself: slirp's gateway 10.0.2.2 is the host, a
+# connection of its own per dial. Not a guestfwd: a tcp: forward is one
+# chardev connection made at QEMU's start, shared by every connection
+# the guest makes and never made again once lost (kencc's stall of
+# 2026-11-28); a cmd: forward (socat) stopped passing on an 8 KB 9P
+# reply its command had written (mkiso's stall of 2026-11-29: socat's
+# send queue 8203 bytes, the guest waiting; libslirp 4.9.7)
+[ -z "$SRC9" ] || KARGS="$KARGS src9=tcp!10.0.2.2!$SRC9_PORT"
 
 die(){ echo "boot-cli: $*" >&2; exit 1; }
 port_open(){ timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$UFS_PORT" 2>/dev/null; }
@@ -122,7 +132,7 @@ if [ -n "$BOOTDISK$BOOTISO" ]; then
 		-cpu $CPU "${accel[@]}")
 else
 [ $objtype = arm64 ] || command -v grub-mkrescue >/dev/null || die "grub-mkrescue missing"
-[ -x "$UFS" ] || die "ufs missing (go install github.com/Harvey-OS/ninep/cmd/ufs@latest, or set UFS)"
+[ -x "$UFS" ] || die "ufs missing (sys/src/build/host/hw/ufs/build.sh needs go; or set UFS)"
 # a ufs left over from an earlier run would serve a stale root
 port_open && die "port $UFS_PORT is in use (old ufs still running?)"
 
@@ -186,9 +196,6 @@ fwd=guestfwd=tcp:$FSADDR:564-tcp:127.0.0.1:$UFS_PORT
 if [ -n "$SRC9" ]; then
 	"$UFS" -root="$SRC9" -addr=":$SRC9_PORT" > "$CLI_DIR/ufs-src9.log" 2>&1 &
 	pids+=($!)
-	# the guest always dials tcp!10.0.2.101!5641 (not 564 too: QEMU
-	# names the forwards by guest port); SRC9_PORT is the host's side
-	fwd=$fwd,guestfwd=tcp:$SRC9ADDR:5641-tcp:127.0.0.1:$SRC9_PORT
 fi
 disk=()
 # the kernel CD boots first: the BIOS would try a disk with a boot
@@ -202,11 +209,11 @@ if [ $objtype = arm64 ]; then
 		-bios "$CLI_DIR/uboot/u-boot.bin"
 		-drive "file=$FAT,format=raw,if=none,id=fat" -device virtio-blk-pci,drive=fat,disable-legacy=on
 		-display none -no-reboot -monitor none
-		-netdev user,id=net0,$fwd -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
+		-netdev "user,id=net0,$fwd" -device virtio-net-pci,netdev=net0,disable-legacy=on "${disk[@]}")	# virtio 1.0 only (ethervirtio10.c, sdvirtio10.c)
 else
 qemu=($QEMU "${fw[@]}" -cdrom "$CLI_DIR/$KNAME.iso" -m "$MEM" ${SMP:+-smp "$SMP"}
 	-display none -no-reboot -monitor none
-	-netdev user,id=net0,$fwd -device "$NIC",netdev=net0 "${disk[@]}"
+	-netdev "user,id=net0,$fwd" -device "$NIC",netdev=net0 "${disk[@]}"
 	-cpu $CPU "${accel[@]}")	# RDRAND: kernel entropy fast path, dial() needs it
 fi
 fi

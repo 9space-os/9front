@@ -229,6 +229,16 @@ parsedesc(Usbdev *d, Conf *c, uchar *b, int n)
 				return -1;
 			}
 			break;
+		case Dsscomp:
+			/*
+			 * follows its endpoint descriptor; of an in and an
+			 * out endpoint merged into one, the smaller burst.
+			 * Kept with the device-specific ones, as before.
+			 */
+			if(ep != nil && len >= 3)
+			if(ep->dir != Eboth || (b[2] & 0xF) < ep->maxburst)
+				ep->maxburst = b[2] & 0xF;
+			/* fall through */
 		default:
 			if(nd >= nelem(d->ddesc)){
 				fprint(2, "%s: parsedesc: too many "

@@ -71,6 +71,21 @@ case cmd/gs
 	case *
 		cp default.$objtype.h $objtype.h && chmod 664 $objtype.h
 	}
+	# the cache sizes those of default.$objtype.h (else fixed ones):
+	# genarch times them, so its header differed on every run and
+	# build.exe -D compiled all of gs again; gs uses neither (std.h's
+	# arch_cache1_size and arch_cache2_size are read nowhere)
+	c1=()
+	c2=()
+	if(test -r default.$objtype.h){
+		c1=`{sed -n 's/^#define ARCH_CACHE1_SIZE //p' default.$objtype.h}
+		c2=`{sed -n 's/^#define ARCH_CACHE2_SIZE //p' default.$objtype.h}
+	}
+	~ $#c1 0 && c1=4096
+	~ $#c2 0 && c2=262144
+	sed -e 's/^#define ARCH_CACHE1_SIZE .*/#define ARCH_CACHE1_SIZE '$c1'/' \
+		-e 's/^#define ARCH_CACHE2_SIZE .*/#define ARCH_CACHE2_SIZE '$c2'/' $objtype.h >$TMP/arch.h || die $objtype.h
+	cp $TMP/arch.h $objtype.h || die $objtype.h
 case *
 	die no rules for $1
 }

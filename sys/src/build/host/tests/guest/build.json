@@ -110,7 +110,8 @@
 			"--end-group"
 		],
 		"SourceFilesCmd": [
-			"apegnutest.c"
+			"apegnutest.c",
+			"ldbltest.c"
 		]
 	}
 ]

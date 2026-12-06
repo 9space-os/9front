@@ -64,6 +64,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 |---|---|
 | `mkstick.sh` | build the stick image (9fat with logs, hjfs root with the test runner and test programs) in a QEMU guest; `PACK=1`: a hand-off dir (packed image, collect.py, HOWTO.txt with the dd line). `sys/src/build/host/hw/mkstick.sh [image]` |
 | `collect.py` | copy `hwtest/` from the stick's 9fat (or the image) and print the summaries. `sys/src/build/host/hw/collect.py /dev/sdX [dir]` |
+| `ufs/` | the 9P file server for the QEMU guests' root and src9: Harvey's ufs (`github.com/Harvey-OS/ninep`, BSD-3-Clause, vendored) with a main of our own that turns TCP keepalive off, and its server reading a message's header whole; `build.sh OUT` builds it (no network) when OUT is missing or older than a source and prints OUT, the default `UFS` of `sys/src/build/host/guest/boot-cli.sh`. `sys/src/build/host/hw/ufs/build.sh $CLI_DIR/ufs` |
 
 ## host/guest/ — QEMU guest, install media, boot loaders
 
@@ -87,6 +88,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 |---|---|
 | `cmp-struct-layout.sh` | struct sizes against kencc's (long 32 bit, `#pragma pack`); no argument: all known file/wire formats. `sys/src/build/host/check/cmp-struct-layout.sh` |
 | `find-long-io.py` | candidates: `long` data written to or read from files, wire, devices. `sys/src/build/host/check/find-long-io.py sys/src/cmd/cwfs` |
+| `find-common-mismatch.py` | globals (common symbols, `-fcommon`) with two sizes: between a library's members, a program's objects, or a program's objects and its binary (a library's definition of another size took it over); arrays declared without a size pass (DWARF); only objects of `$objtype` (the arches share the source directories' objects). In `tests/build`. `objtype=arm64 sys/src/build/host/check/find-common-mismatch.py` |
 | `find-spinloops.sh` | busy-wait loops gcc made endless, in a kernel binary. `sys/src/build/host/check/find-spinloops.sh amd64/bin/9pc64` |
 | `find-dropped-volatile.py` | where a kernel drops vmap's volatile from a device register's pointer, casts too (`-Wdiscarded-qualifiers -Wcast-qual` on every kernel source); in `sys/src/build/host/tests/static`. `sys/src/build/host/check/find-dropped-volatile.py [pc64 pc arm64]` |
 | `find-narrow-mmio.py` | volatile loads gcc made narrower than their type (a register read as a byte), from the GIMPLE dump's volatile loads and the objects' reads per line; x86 kernels; in `sys/src/build/host/tests/static`. `sys/src/build/host/check/find-narrow-mmio.py [manifest...]` |

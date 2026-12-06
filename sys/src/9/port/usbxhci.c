@@ -229,6 +229,7 @@ struct Port
 {
 	char	spec[4];
 	int	proto;
+	int	ocpower;	/* powered again after an over-current (portstatus) */
 
 	volatile u32int	*reg;	/* GCC port: volatile, MMIO (see Xhci.mmio) */
 };
@@ -1192,7 +1193,7 @@ epclose(Ep *ep)
 static void
 initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
 {
-	int ival;
+	int ival, burst;
 
 	if(ep->dev->speed == Lowspeed || ep->dev->speed == Fullspeed){
 		for(ival=3; ival < 11 && (1<<ival) < ep->pollival; ival++)
@@ -1201,9 +1202,19 @@ initepctx(Ctlr *ctlr, u32int *w, Ring *r, Ep *ep)
 		for(ival=0; ival < 15 && (1<<ival) < ep->pollival; ival++)
 			;
 	}
+	/*
+	 * Max Burst Size: at high speed the additional transactions per
+	 * µframe (ntds-1, intr and iso); at SuperSpeed the endpoint
+	 * companion's bMaxBurst, as FreeBSD's xhci (usb_transfer.c's
+	 * max_packet_count) gives it for bulk endpoints too: without it
+	 * the device sends one packet per burst
+	 */
+	burst = ep->ntds-1;
+	if(ep->dev->speed == Superspeed && ep->ttype == Tbulk)
+		burst = ep->maxburst;
 	memset(w, 0, 32<<ctlr->csz);
 	w[0] = ival<<16;
-	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | (ep->ntds-1)<<8 | ep->maxpkt<<16;
+	w[1] = ((ep->ttype-Tctl) | (r->id&1)<<2)<<3 | burst<<8 | ep->maxpkt<<16;
 	if(ep->ttype != Tiso)
 		w[1] |= 3<<1;
 	*((u64int*)&w[2]) = (*ctlr->Xhci.dmaaddr)(r->base) | 1;
@@ -1588,6 +1599,27 @@ unstall(Ep *ep, Ring *r)
 	return nil;
 }
 
+/*
+ * xHCI 6.4.1: the data buffer of a Normal TRB may not cross a 64 KB
+ * boundary, and its length field holds at most 64 KB. A bulk or
+ * interrupt transfer here is one TRB: a buffer that crosses a boundary
+ * goes through one that does not (mallocalign's span), and one longer
+ * than 64 KB goes in pieces of 64 KB (OpenBSD's xhci.c splits into
+ * chained TRBs instead).
+ */
+enum {
+	Tdmax	= 64*1024,
+};
+
+static int
+crosstd(Ctlr *ctlr, void *p, long n)
+{
+	u64int a;
+
+	a = (*ctlr->Xhci.dmaaddr)(p);
+	return (a & (Tdmax-1)) + n > Tdmax;
+}
+
 static long
 epread(Ep *ep, void *va, long n)
 {
@@ -1633,6 +1665,38 @@ epread(Ep *ep, void *va, long n)
 	}
 
 	ctlr = (Ctlr*)ep->hp->Hciimpl.aux;
+	if(n > Tdmax){
+		long m, r, tot;
+
+		/* in pieces of 64 KB; a short one ends the transfer */
+		for(tot = 0; tot < n; tot += r){
+			m = n - tot;
+			if(m > Tdmax)
+				m = Tdmax;
+			r = epread(ep, p + tot, m);
+			if(r < m){
+				tot += r;
+				break;
+			}
+		}
+		return tot;
+	}
+	if(crosstd(ctlr, p, n)){
+		uchar *b;
+
+		b = mallocalign(n, 64, 0, Tdmax);
+		if(b == nil)
+			error(Enomem);
+		if(waserror()){
+			free(b);
+			nexterror();
+		}
+		n = epread(ep, b, n);
+		memmove(p, b, n);
+		poperror();
+		free(b);
+		return n;
+	}
 	io = (Epio*)ep->aux + OREAD;
 	qlock(&io->QLock);
 	if(waserror()){
@@ -1762,6 +1826,34 @@ epwrite(Ep *ep, void *va, long n)
 	}
 
 	ctlr = (Ctlr*)ep->hp->Hciimpl.aux;
+	if(n > Tdmax){
+		long m, tot;
+
+		/* in pieces of 64 KB, a multiple of every bulk packet size: no short packet before the end */
+		for(tot = 0; tot < n; tot += m){
+			m = n - tot;
+			if(m > Tdmax)
+				m = Tdmax;
+			epwrite(ep, p + tot, m);
+		}
+		return n;
+	}
+	if(crosstd(ctlr, p, n)){
+		uchar *b;
+
+		b = mallocalign(n, 64, 0, Tdmax);
+		if(b == nil)
+			error(Enomem);
+		if(waserror()){
+			free(b);
+			nexterror();
+		}
+		memmove(b, p, n);
+		n = epwrite(ep, b, n);
+		poperror();
+		free(b);
+		return n;
+	}
 	io = (Epio*)ep->aux + OWRITE;
 	qlock(&io->QLock);
 	if(waserror()){
@@ -1801,6 +1893,19 @@ portstatus(Hci *hp, int port)
 
 	ps = 0;
 	psc = ctlr->port[port-1].reg[PORTSC];
+	/*
+	 * An over-current takes the port's power (PP clear, OCC set) and
+	 * nobody gives it back: usbd powers each port once. When it has
+	 * passed (OCA clear), power the port again and acknowledge OCC.
+	 * The VL805 (VisionFive 2) latches one at power-on on two of its
+	 * ports. At most three times a port: a real short would repeat.
+	 */
+	if((psc & (OCC|PP|OCA)) == OCC && ctlr->port[port-1].ocpower < 3){
+		ctlr->port[port-1].ocpower++;
+		print("xhci: port %d: powered again after an over-current\n", port);
+		ctlr->port[port-1].reg[PORTSC] = (psc & ~(PED|CSC|PEC|WRC|OCC|PRC|PLC|CEC|PR|WPR)) | OCC | PP;
+		psc = ctlr->port[port-1].reg[PORTSC];
+	}
 	if(psc & CCS)	ps |= HPpresent;
 	if(psc & PED)	ps |= HPenable;
 	if(psc & OCA)	ps |= HPovercurrent;

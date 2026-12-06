@@ -1117,7 +1117,7 @@ void setrpt(void)
 	i = getch0();
 	copyf--;
 	raw--;
-	if ((long) i < 0 || cbits(j = getch0()) == RPT)
+	if ((s32int) i < 0 || cbits(j = getch0()) == RPT)	/* GCC port: s32int, ZBIT (bit 31) is the sign kencc's 32-bit Tchar tests */
 		return;
 	while (i > 0 && pbp < &pbbuf[NC-3]) {
 		i--;

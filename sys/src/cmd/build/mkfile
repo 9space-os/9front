@@ -17,6 +17,7 @@ install:V: all
 		cp $O.build $BIN/build.new
 		mv $BIN/build.new $BIN/build
 	}
+	status=''	# no tool built or unchanged: the if's false test is no failure
 
 clean nuke:V:
 	rm -f $O.build build.exe

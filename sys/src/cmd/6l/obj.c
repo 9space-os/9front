@@ -1077,7 +1077,7 @@ loop:
 			goto casdef;
 		if(p->from.type == D_FCONST) {
 			/* size sb 18 max */
-			snprint(literal, sizeof literal, "$%lux.%lux",
+			snprint(literal, sizeof literal, "$%ux.%ux",	/* GCC port: Ieee is s32int, %ux */
 				p->from.ieee.l, p->from.ieee.h);
 			s = lookup(literal, 0);
 			if(s->type == 0) {

@@ -17,7 +17,7 @@ fn fail{
 }
 
 if(! test -d /n/src9/sys)
-	srv tcp!10.0.2.101!5641 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -c /srv/src9 /n/src9 || fail mount src9
 bind -c /n/src9/sys/include /sys/include || fail bind include
 bind -c /n/src9/sys/src /sys/src || fail bind src
 # every arch's include (libmach includes each ureg.h)
@@ -38,6 +38,8 @@ fn mkvar{
 dirs=(`{mkvar LIBS} `{mkvar SUBSYS} `{mkvar CMDS})
 if(~ $1 kernel arm64)	# the libraries and the kernel (its bootfs: the guest's gcc-built programs)
 	dirs=(`{mkvar LIBS})
+if(! ~ $#DIRS 0)	# DIRS: only these directories of /sys/src (build-kencc.sh's DIRS)
+	dirs=($DIRS)
 if(~ $1 arm64){	# the arm64 kernel, cross: the libraries for it with 7c/7a
 	# libc's ucd builds mkrunetype for the build machine ($cputype,
 	# 6l): it needs the kencc libc of amd64 first
@@ -51,12 +53,18 @@ echo mkkencc: mk install $dirs
 bad=()
 for(i in $dirs){
 	echo mkkencc: dir $i
-	@{cd $i && mk -k install >[2=1]}
-	if(! ~ $status ''){
+	# mk -k exits '' after failed recipes too (it counts them, then
+	# exits(0)): a directory's failures are read from mk's messages
+	if(test -d $i)
+		@{cd $i && mk -k install >[2=1]} | tee /tmp/mkkencc.out
+	if not
+		echo mkkencc: no directory $i | tee /tmp/mkkencc.out
+	if(grep -s '^(mk: (.*exit status|don''t know how to make)|mkkencc: no directory)' /tmp/mkkencc.out){
 		bad=($bad $i)
-		echo mkkencc: status $i $status
+		echo mkkencc: status $i failed
 	}
 }
+rm -f /tmp/mkkencc.out
 echo mkkencc: dirs with errors: $bad
 if(~ $1 arm64){
 	# the qemu kernel and its u-boot image (arm64/mkfile's $p$CONF.u);

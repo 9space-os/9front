@@ -83,7 +83,7 @@ static Opt option[] = {
 	"timeout",	&timeout,	1,	255,
 	/* see "hack" below */
 	"blksize",	&blksize,	8,	Maxsegsize,
-	"tsize",	&tsize,		0,	~0UL >> 1,
+	"tsize",	&tsize,		0,	~0U >> 1,	/* GCC port: ~0U, 32 bits; ~0UL>>1 made the int max -1 */
 };
 
 void	sendfile(int, char*, char*, int);

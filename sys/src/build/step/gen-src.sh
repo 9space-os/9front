@@ -91,6 +91,15 @@ cmd/gs)
 		cp default.$objtype.h $objtype.h && chmod 664 $objtype.h
 		;;
 	esac
+	# the cache sizes those of default.$objtype.h (else fixed ones):
+	# genarch times them, so its header differed on every run and
+	# build.exe -D compiled all of gs again; gs uses neither (std.h's
+	# arch_cache1_size and arch_cache2_size are read nowhere)
+	o=${objtype:-amd64}
+	c1=$(sed -n 's/^#define ARCH_CACHE1_SIZE //p' default.$o.h 2>/dev/null)
+	c2=$(sed -n 's/^#define ARCH_CACHE2_SIZE //p' default.$o.h 2>/dev/null)
+	sed -i -e "s/^#define ARCH_CACHE1_SIZE .*/#define ARCH_CACHE1_SIZE ${c1:-4096}/" \
+		-e "s/^#define ARCH_CACHE2_SIZE .*/#define ARCH_CACHE2_SIZE ${c2:-262144}/" $o.h
 	;;
 *)
 	echo "gen-src.sh: no rules for $1" >&2

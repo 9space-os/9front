@@ -430,13 +430,18 @@ sdswitchfunc(Card *card, int arg)
 	}
 	(*io->iosetup)(io, 0, buf, n, 1);
 	(*io->cmd)(io, &SWITCH_FUNC, arg, r);
+	/*
+	 * the 64-byte status first, at the old clock, then the new
+	 * clock: the switch takes effect after the status (the SD
+	 * spec's CMD6), as Linux does it
+	 */
+	(*io->io)(io, 0, buf, n);
 	if((arg & 0xFFFFFFF0) == Setfunc){
 		card->busspeed = (arg & Hispeed) != 0? SDfreqhs: SDfreq;
 		tsleep(&up->sleep, return0, nil, 10);
 		(*io->bus)(io, 0, card->busspeed);
 		tsleep(&up->sleep, return0, nil, 10);
 	}
-	(*io->io)(io, 0, buf, n);
 	sdfree(buf);
 	poperror();
 }
@@ -659,14 +664,46 @@ mmcrctl(SDunit *unit, char *p, char *e)
 	return p;
 }
 
+/*
+ * one try at nb blocks from block b: several by a multi-block command
+ * and the stop; one block, or several on a host that cannot write
+ * them in one command, by the single-block commands, which need no
+ * stop (a multi-block read without a block count goes on sending the
+ * next block until the stop: the SD spec's CMD18)
+ */
+static void
+mmcxfer(Card *card, SDio *io, int write, uchar *buf, int len, long nb, uvlong b)
+{
+	u32int r[4];
+	long i;
+
+	if(Multiblock && nb > 1 && (!write || !io->nomultiwrite)){
+		(*io->iosetup)(io, write, buf, len, nb);
+		if(waserror()){
+			(*io->cmd)(io, &STOP_TRANSMISSION, 0, r);
+			nexterror();
+		}
+		(*io->cmd)(io, write? &WRITE_MULTIPLE_BLOCK: &READ_MULTIPLE_BLOCK,
+			card->ocr & Ccs? b: b * len, r);
+		(*io->io)(io, write, buf, nb * len);
+		poperror();
+		(*io->cmd)(io, &STOP_TRANSMISSION, 0, r);
+		return;
+	}
+	for(i = 0; i < nb; i++, b++, buf += len){
+		(*io->iosetup)(io, write, buf, len, 1);
+		(*io->cmd)(io, write? &WRITE_SINGLE_BLOCK: &READ_SINGLE_BLOCK,
+			card->ocr & Ccs? b: b * len, r);
+		(*io->io)(io, write, buf, len);
+	}
+}
+
 static long
 mmcbio(SDunit *unit, int lun, int write, void *data, long nb, uvlong bno)
 {
 	Card *card = unit->dev->ctlr;
 	SDio *io = card->io;
-	int len, tries;
-	u32int r[4];
-	uchar *buf;
+	volatile int tries;	/* changed after waserror: in memory, as the error return may restore a stale register (gcc) */
 	ulong b;
 
 	USED(lun);
@@ -689,41 +726,18 @@ mmcbio(SDunit *unit, int lun, int write, void *data, long nb, uvlong bno)
 		card->ext_csd[179] = b;
 	}
 
-	buf = data;
-	len = unit->secsize;
-	if(Multiblock && (!write || !io->nomultiwrite)){
-		b = bno;
-		tries = 0;
-		while(waserror())
-			if(++tries == 3)
-				nexterror();
-		(*io->iosetup)(io, write, buf, len, nb);
-		if(waserror()){
-			(*io->cmd)(io, &STOP_TRANSMISSION, 0, r);
+	tries = 0;
+	while(waserror())
+		if(++tries == 3)
 			nexterror();
-		}
-		(*io->cmd)(io, write? &WRITE_MULTIPLE_BLOCK: &READ_MULTIPLE_BLOCK,
-			card->ocr & Ccs? b: b * len, r);
-		(*io->io)(io, write, buf, nb * len);
-		poperror();
-		(*io->cmd)(io, &STOP_TRANSMISSION, 0, r);
-		poperror();
-		b += nb;
-	}else{
-		for(b = bno; b < bno + nb; b++){
-			(*io->iosetup)(io, write, buf, len, 1);
-			(*io->cmd)(io, write? &WRITE_SINGLE_BLOCK: &READ_SINGLE_BLOCK,
-				card->ocr & Ccs? b: b * len, r);
-			(*io->io)(io, write, buf, len);
-			buf += len;
-		}
-	}
+	mmcxfer(card, io, write, data, unit->secsize, nb, bno);
+	poperror();
 	if(io->led != nil)
 		(*io->led)(io, 0);
 	qunlock(&card->QLock);
 	poperror();
 
-	return (b - bno) * len;
+	return nb * unit->secsize;
 }
 
 static int

@@ -255,7 +255,7 @@ Ifabs(ulong ir)
 		break;	
 	case 4:
 		fmt = 'w';
-		if((long)reg.di[fs] < 0)
+		if((s32int)reg.di[fs] < 0)	/* GCC port: s32int, gcc's long never takes bit 31 for a sign */
 			reg.di[fd] = -reg.di[fs];
 		else
 			reg.di[fd] = reg.di[fs];

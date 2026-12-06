@@ -970,7 +970,7 @@ tasas(Adr *a, Adr *v)
 	int t;
 
 	t = a->type;
-	if(t < I_INDIR+D_A0 && t >= I_INDIR+D_A0+8)
+	if(t < I_INDIR+D_A0 || t >= I_INDIR+D_A0+8)
 		return 0;
 	if(v->type != t)
 		return 0;

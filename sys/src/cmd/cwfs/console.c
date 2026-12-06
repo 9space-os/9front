@@ -285,7 +285,7 @@ f_fstat(Chan *cp, Fcall *in, Fcall *ou)
 	print("uid = %d; gid = %d; muid = %d\n", d->uid, d->gid, d->muid);
 	print("size = %lld; qid = %llux/%lux\n", (Wideoff)d->size,
 		(Wideoff)d->qid.path, d->qid.version);
-	print("atime = %ld; mtime = %ld\n", d->atime, d->mtime);
+	print("atime = %d; mtime = %d\n", d->atime, d->mtime);	/* GCC port: s32int, %d */
 	print("dblock =");
 	for(i=0; i<NDBLOCK; i++)
 		print(" %lld", (Wideoff)d->dblock[i]);

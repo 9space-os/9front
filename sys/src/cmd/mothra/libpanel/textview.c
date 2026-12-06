@@ -130,8 +130,7 @@ void pl_scrolltextview(Panel *p, int dir, int buttons, int num, int den){
 	if(dir==VERT){
 		switch(buttons){
 		default:
-			SET(yoffs);
-			break;
+			return;
 		case 1:		/* left -- top moves to pointer */
 			yoffs=(vlong)tp->offs.y-num*size.y/den;
 			if(yoffs<0) yoffs=0;
@@ -154,8 +153,7 @@ void pl_scrolltextview(Panel *p, int dir, int buttons, int num, int den){
 	}else{ /* dir==HORIZ */
 		switch(buttons){
 		default:
-			SET(xoffs);
-			break;
+			return;
 		case 1:		/* left */
 			xoffs=(vlong)tp->offs.x-num*size.x/den;
 			if(xoffs<0) xoffs=0;

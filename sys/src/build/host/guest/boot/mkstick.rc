@@ -22,7 +22,7 @@ hw=/n/src9/hwtest
 
 test -f $d/data || fail no disk $d
 if(! test -d /n/src9/amd64)
-	srv tcp!10.0.2.101!5641 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
+	srv $src9 src9 && mount -nc /srv/src9 /n/src9 || fail mount src9
 test -f $hw/hwtest.rc || fail no $hw
 
 > /env/plan9.ini {

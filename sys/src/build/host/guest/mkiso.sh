@@ -9,9 +9,9 @@
 #      there: disk/mk9660 -c9j with 9bootiso (BIOS, El Torito) and
 #      efiboot.fat (UEFI), then the hybrid part -- an MBR with mbr and a
 #      FAT ESP (pbs, 9boothyb as 9bootfat, efi/boot/boot*.efi) appended,
-#      so the image also boots from a disk or USB stick; made in a ramfs
-#      in the guest and copied onto a scratch disk, whose first bytes
-#      are the ISO
+#      so the image also boots from a disk or USB stick; made in a file
+#      system (hjfs) on the guest's scratch disk, past its first RAW
+#      megabytes, and copied into those, whose first bytes are the ISO
 #
 # usage: [objtype=386] sys/src/build/host/guest/mkiso.sh [iso]	(default $CLI_DIR/9front.$objtype.iso).
 #        Needs the build (CC=gcc ARCH=$objtype sys/src/cmd/build/build.exe)
@@ -34,18 +34,29 @@ bash "$ROOT/sys/src/build/host/guest/stage-dist.sh" "$CLI_DIR/src9"
 echo "make the CD in the guest"
 DSK=$CLI_DIR/mkiso.raw
 rm -f "$DSK"
-# the guest writes the CD here (sparse: only what it writes takes room);
-# 4 GB: with Rust and Go (DEV) it is past 2 GB
-truncate -s 4G "$DSK"
+# the staged tree's size sets the guest's disk: the image is about that size
+# (the X1's full CD with gcc, Rust, Go, clang, MCP and the browser: 3.6 GB
+# staged, 3.4 GB ISO, past the fixed 4 GB disk of before). Its first RAW
+# megabytes take the finished image; past them mkiso.rc makes the partition
+# iso, a file system with room for the image as mk9660 writes it and the
+# ESP's 16 MB (hjfs's own blocks too). Sparse: only what is written takes room
+staged=$(du -smL "$CLI_DIR/src9" | cut -f1)
+raw=$(( staged + staged / 8 + 512 ))
+[ $raw -ge 4096 ] || raw=4096
+disk=$(( raw + raw + raw / 8 + 256 ))
+truncate -s ${disk}M "$DSK"
 mkdir -p "$TMP/extra/rc/bin"
 cp "$ROOT/sys/src/build/host/guest/boot/mkiso.rc" "$TMP/extra/rc/bin/mkiso"
-# MEM: the guest holds the whole image in its ramfs (mkiso.rc) besides the system: with
-# Rust and Go the amd64 CD is past 2 GB (2048 MB: "Bwrite: no memory"); the 386 CD is
-# smaller, and 9pc uses at most 4 GB
-[ "$objtype" = 386 ] && mem=3072 || mem=6144
-SRC9=$CLI_DIR/src9 DISK=$DSK UFS_EXTRA=$TMP/extra MEM=${MEM:-$mem} \
+# MEM: the system, mk9660 (the proto's tree) and hjfs's cache (64 MB); the
+# image is on the disk, not in memory (a ramfs needed twice the tree and 2 GB:
+# 7.9 GB for a 2.9 GB tree, more than an 8 GB X1 has)
+mem=${MEM:-2048}
+avail=$(awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo)
+[ $mem -le $(( avail - 1024 )) ] || die "the guest needs $mem MB for a ${staged} MB tree, the host has $avail MB available (MEM= to set it)"
+echo "guest: $mem MB of memory, a $disk MB disk ($raw MB for the image) for a ${staged} MB tree"
+SRC9=$CLI_DIR/src9 DISK=$DSK UFS_EXTRA=$TMP/extra MEM=$mem \
 WAITFOR='mkiso: (done|failed)' WAITMAX=${WAITMAX:-7200} CMDWAIT=5 \
-	bash "$ROOT/sys/src/build/host/guest/boot-cli.sh" "mkiso $objtype" > "$CLI_DIR/mkiso.log" 2>&1 || true
+	bash "$ROOT/sys/src/build/host/guest/boot-cli.sh" "mkiso $objtype $raw" > "$CLI_DIR/mkiso.log" 2>&1 || true
 size=$(tr -d '\r' < "$CLI_DIR/mkiso.log" | sed -n 's/^mkiso: done \([0-9][0-9]*\)$/\1/p')
 [ -n "$size" ] || { tail -30 "$CLI_DIR/mkiso.log"; die "failed (log: $CLI_DIR/mkiso.log)"; }
 head -c "$size" "$DSK" > "$OUT"
