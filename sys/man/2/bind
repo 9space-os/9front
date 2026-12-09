@@ -166,6 +166,13 @@ requests for files accessible through this mount point.
 The currency of cached data for a file is verified at each
 .IR open (5)
 of the file from this client machine.
+In 9space a
+.IR write (5)
+or truncation through any open of the file on this machine
+also drops what the other opens of it cached, so that processes
+sharing a file see each other's writes (9front updates only the
+writing open's cache: another process that opened the file at a
+different version went on reading what it had cached).
 .PP
 With
 .IR mount ,

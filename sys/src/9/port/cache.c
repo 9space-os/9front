@@ -41,6 +41,13 @@ struct Mntcache
 
 	/* read ahead state */
 	Mntrah		rah;
+
+	/*
+	 * 9space: changed by every write and invalidation: a read's reply goes
+	 * into the cache only if none came while it was on its way (cupdate)
+	 */
+	ulong		gen;
+	ulong		stamp;	/* cinvalidate's, under cache.Lock */
 };
 
 typedef struct Cache Cache;
@@ -458,14 +465,38 @@ cachedata(Mntcache *m, uchar *buf, int len, vlong off)
 	cacheunlock(m);
 }
 
+/* 9space: the cache's generation for c's file, for cupdate (nogen: none) */
+ulong
+cgen(Chan *c)
+{
+	Mntcache *m;
+	ulong g;
+
+	m = ccache(c);
+	if(m == nil)
+		return Nogen;
+	g = m->gen;
+	cacheunlock(m);
+	return g;
+}
+
+/*
+ * gen: cgen's before the read was sent; its data is older than a write or
+ * invalidation since (9space), or Nogen: no check (read ahead: cinvalidate
+ * drops those in flight)
+ */
 void
-cupdate(Chan *c, uchar *buf, int len, vlong off)
+cupdate(Chan *c, uchar *buf, int len, vlong off, ulong gen)
 {
 	Mntcache *m;
 
 	m = ccache(c);
 	if(m == nil)
 		return;
+	if(gen != Nogen && gen != m->gen){
+		cacheunlock(m);
+		return;
+	}
 	cachedata(m, buf, len, off);
 }
 
@@ -479,6 +510,7 @@ cwrite(Chan* c, uchar *buf, int len, vlong off)
 		return;
 	m->qid.vers++;
 	c->qid.vers++;
+	m->gen++;	/* 9space: reads in flight have older data */
 	if(c->qid.type&QTAPPEND){
 		cacheunlock(m);
 		return;
@@ -501,14 +533,60 @@ ctrunc(Chan *c)
 	}
 
 	m = ccache(c);
-	if(m == nil)
-		return;
-	mntrahinit(&m->rah);
-	cnodata(m);
-	cacheunlock(m);
+	if(m != nil){
+		mntrahinit(&m->rah);
+		cnodata(m);
+		cacheunlock(m);
+	}
+	cinvalidate(c);	/* 9space: the other versions' entries too */
 
 	if((c->flag&COPEN) == 0)
 		c->mcp = nil;
+}
+
+/*
+ * 9space: a write or truncation through c (done: the server has it) makes
+ * the data stale that other Mntcaches hold for the same file. The cache is
+ * per qid with its version: chans opened at another version have entries
+ * of their own, which cwrite and ctrunc on c never touched, so a process
+ * read the file as it was when it opened it, without asking the server,
+ * while another wrote it (SQLite's readers beside its writers). Their data
+ * goes; their next reads ask the server. Within this kernel the cache is
+ * now coherent; another client's writes are seen at the next open, as
+ * before. Called with no Mntcache locked.
+ */
+void
+cinvalidate(Chan *c)
+{
+	static ulong stamps;
+	Mntcache *m;
+	ulong stamp;
+
+	if(c->qid.type&QTDIR)
+		return;
+	lock(&cache.Lock);
+	stamp = ++stamps;
+Again:
+	for(m = cache.hash[c->qid.path%NHASH]; m != nil; m = m->hash){
+		if(m == c->mcp || m->stamp == stamp || c->qid.type != m->qid.type
+		|| !eqchantdqid(c, m->type, m->dev, m->qid, 1))
+			continue;
+		m->stamp = stamp;
+		/* mntrahinit may sleep: not under the cache's lock */
+		if(cancachelock(m))
+			unlock(&cache.Lock);
+		else{
+			unlock(&cache.Lock);
+			cachelock(m);
+		}
+		mntrahinit(&m->rah);
+		cnodata(m);
+		m->gen++;	/* reads in flight have older data (cupdate) */
+		cacheunlock(m);
+		lock(&cache.Lock);
+		goto Again;	/* the list may have changed meanwhile */
+	}
+	unlock(&cache.Lock);
 }
 
 void

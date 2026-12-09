@@ -692,8 +692,9 @@ mntwrite(Chan *c, void *buf, long n, vlong off)
 	return mntrdwr(Twrite, c, buf, n, off);
 }
 
+/* gen: cgen's before r was sent, Nogen: none (cupdate) */
 static void
-mntcache(Mntrpc *r)
+mntcache(Mntrpc *r, ulong gen)
 {
 	ulong n, m;
 	vlong o;
@@ -709,7 +710,7 @@ mntcache(Mntrpc *r)
 			m = BLEN(b);
 			if(n < m)
 				m = n;
-			cupdate(r->c, b->rp, m, o);
+			cupdate(r->c, b->rp, m, o, gen);
 			o += m;
 		}
 		break;
@@ -785,6 +786,9 @@ mntbwrite(Chan *c, Block *b, ulong off)
 		n = r->reply.count;
 	mntfree(r);
 	poperror();
+	/* 9space: as mntrdwr's Twrite: other versions' cache entries are stale (cache.c) */
+	if(c->flag & CCACHE)
+		cinvalidate(c);
 
 	return n;
 }
@@ -795,7 +799,7 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
 	Mnt *m;
  	Mntrpc *r;
 	uchar *uba;
-	ulong cnt, nr, nreq;
+	ulong cnt, nr, nreq, gen;
 
 	m = mntchk(c);
 	uba = buf;
@@ -814,6 +818,7 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
 			}
 		}
 
+		gen = type == Tread && cachedchan(c) ? cgen(c) : Nogen;	/* 9space */
 		r = mntralloc(c);
 		if(waserror()) {
 			mntfree(r);
@@ -826,7 +831,10 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
 		r->request.count = nreq;
 		mountrpc(m, r);
 		if(cachedchan(c))
-			mntcache(r);
+			mntcache(r, gen);
+		/* 9space: other versions' cache entries of the file are stale now (cache.c) */
+		if(type == Twrite && (c->flag & CCACHE) != 0)
+			cinvalidate(c);
 		nr = r->reply.count;
 		if(nr > nreq)
 			nr = nreq;
@@ -1045,7 +1053,7 @@ mntrahread(Mntrah *rah, Chan *c, uchar *buf, long len, vlong off)
 		case Rread:
 			break;
 		}
-		mntcache(r);
+		mntcache(r, Nogen);	/* 9space: cinvalidate drops read ahead in flight */
 		n = r->request.count;
 		o = r->request.offset;
 		if(r->reply.count < n)
