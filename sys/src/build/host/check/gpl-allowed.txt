@@ -21,3 +21,7 @@ sys/src/linux/REJECTED	a list of rejected GPL files
 sys/src/build/host/MEMORY.md	the port's log names licences
 sys/src/build/host/check/find-gpl.py	the check's patterns
 sys/src/build/host/check/gpl-allowed.txt	this list
+
+# Arm's optimized-routines (tgamma128 in APE's ld128): MIT OR Apache-2.0 WITH LLVM-exception, MIT chosen;
+# the GPLv2 line is the LLVM exception's wording about combining with GPLv2 code, not a GPL licence
+sys/src/ape/lib/musl/ld128/LICENSE.arm-optimized-routines	dual MIT/Apache-2.0 (LLVM exception text names the GPLv2), MIT chosen
