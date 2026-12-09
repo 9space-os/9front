@@ -1422,5 +1422,7 @@ write out of the cache (without it about one read in ten stayed stale).
 bind(1) and bind(2) say it. Tested on 9space's main (the same code with
 its markers, eaa417589): the C test 10 of 10 without a stale read,
 SQLite's WAL and journal modes with writer processes and threads and a
-crashed writer, the boot and guest tests. Not compiled with 9front's own
-compilers. Written on `upstream` (dd79e64d7).
+crashed writer, the boot and guest tests. Compiled with 9front's own
+compilers: the pc64 kernel and its libraries from `upstream`'s sources with
+6c in the guest (`build-kencc.sh kernel` with `KENCC_SRC=../tree-upstream`,
+no warning). Not run as a kencc kernel. Written on `upstream` (dd79e64d7).

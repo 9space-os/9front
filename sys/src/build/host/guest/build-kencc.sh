@@ -29,6 +29,9 @@
 #        DIRS     only these directories of /sys/src (e.g. "cmd/audio cmd/aux/gpu/intel"),
 #                 not all of sys/src/mkfile's; the kernel (kencc's modes) then fails
 #                 unless the libraries are among them
+#        KENCC_SRC  a checkout whose sources are built instead of this tree's (e.g.
+#                 ../tree-upstream: patch-upstream's commits on 9front's front, with 9front's
+#                 own compilers); the guest is still this tree's gcc-built system
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 . "$ROOT/sys/src/build/lib/paths.sh"	# CLI_DIR, CACHE (dist/paths.env: 9space/cache/cli)
@@ -37,9 +40,10 @@ die(){ echo "build-kencc: $*" >&2; exit 1; }
 S=$CLI_DIR/kencc
 rm -rf "$S"
 mkdir -p "$S"
-git -C "$ROOT" ls-files -z sys/src sys/include sys/lib acme rc/bin \
+SRCROOT=${KENCC_SRC:-$ROOT}
+git -C "$SRCROOT" ls-files -z sys/src sys/include sys/lib acme rc/bin \
 	386/include 386/mkfile amd64/include amd64/mkfile arm64/include arm64/mkfile \
-	| (cd "$ROOT" && tar -cf - --null -T -) | tar -xf - -C "$S"
+	| (cd "$SRCROOT" && tar -cf - --null -T -) | tar -xf - -C "$S"
 mkdir -p "$S/acme/bin/amd64"
 # arm64: the kernel's bootfs takes the build's gcc-built arm64 programs
 if [ "$1" = arm64 ]; then
