@@ -56,8 +56,11 @@ void		countpagerefs(ulong*, int);
 int		cread(Chan*, uchar*, int, vlong);
 Chan*		createdir(Mhead*);
 void		ctrunc(Chan*);
+void		cinvalidate(Chan*);
 void		cunmount(Chan*, Chan*);
-void		cupdate(Chan*, uchar*, int, vlong);
+void		cupdate(Chan*, uchar*, int, vlong, ulong);
+ulong		cgen(Chan*);
+#define	Nogen	((ulong)~0)	/* cupdate without a generation check (ulong: 32 bits) */
 void		cwrite(Chan*, uchar*, int, vlong);
 uintptr		dbgpc(Proc*);
 Page*		deadpage(Page*);
