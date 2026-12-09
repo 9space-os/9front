@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -238,6 +238,7 @@ change is then front's.
 | 0122 | console: the window's kbmap is the system kbdfs's (a kbmap written in the serial console's window was lost) | bug |
 | 0123 | gefs: a tail superblock that is not a block does not stop the load (gefs -g on a partition grown over old data: "invalid block type") | bug |
 | 0124 | sdmmc: sdswitchfunc reads the switch status before changing the clock (the SD spec's CMD6 order, as Linux) | spec conformance |
+| 0125 | kernel: the mount cache is coherent within the machine: a write drops what other opens of the file cached (with mount -C a reader kept a stale copy for good) | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1403,3 +1404,23 @@ Tested on the VisionFive 2 (riscv64, dw_mmc, an SD card switched to
 speed) in every boot and the card works at 50 MHz. Compiled for pc and
 pc64. Not compiled or tested here: the other hosts that use sdmmc (bcm,
 bcm64, imx8, zynq), nor with 9front's own compilers. Written by the riscv session on `upstream` (62dc72469).
+
+### 0125 kernel: the mount cache is coherent within the machine
+
+With `mount -C` (lib/namespace mounts the root so) the cache keeps an
+entry per qid with its version, and cwrite and ctrunc changed only the
+writing chan's entry. A process that had opened the file at another
+version kept reading its own entry, without asking the server, while
+another process wrote the file. Found with SQLite (a reader beside the
+writers saw a state long gone); a C test (one writer pwrites a counter,
+then publishes it in shared memory; two readers pread) had a reader stuck
+on one value in 6 runs of 10, at millions of reads a second. cinvalidate,
+after each Twrite (mntrdwr, mntbwrite) and in ctrunc, drops the data and
+read ahead of the file's other entries; Mntcache.gen, raised by cwrite
+and cinvalidate, keeps the reply of a Tread that was under way during a
+write out of the cache (without it about one read in ten stayed stale).
+bind(1) and bind(2) say it. Tested on 9space's main (the same code with
+its markers, eaa417589): the C test 10 of 10 without a stale read,
+SQLite's WAL and journal modes with writer processes and threads and a
+crashed writer, the boot and guest tests. Not compiled with 9front's own
+compilers. Written on `upstream` (dd79e64d7).

@@ -1,0 +1,283 @@
+From dd79e64d7724af145e2d23fab1f17351def4a279 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 9 Dec 2026 15:23:33 +0100
+Subject: [PATCH] kernel: the mount cache is coherent within the machine: a
+ write drops what other opens of the file cached
+
+With mount -C (lib/namespace's root) the cache keeps an entry per qid with its
+version; cwrite and ctrunc changed only the writing chan's entry. A process that
+opened the file at another version kept reading its own entry, without asking the
+server, while another process wrote the file (found with SQLite: a reader saw a
+long gone state; a C test with one writer and two readers: a reader stuck on one
+value at millions of reads a second). cinvalidate, after each Twrite and in
+ctrunc, drops the data and read ahead of the file's other entries; Mntcache.gen,
+raised by cwrite and cinvalidate, keeps the reply of a Tread that was under way
+during a write out of the cache.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/man/1/bind           |  5 +++
+ sys/man/2/bind           |  5 +++
+ sys/src/9/port/cache.c   | 90 +++++++++++++++++++++++++++++++++++++---
+ sys/src/9/port/devmnt.c  | 18 +++++---
+ sys/src/9/port/portfns.h |  5 ++-
+ 5 files changed, 111 insertions(+), 12 deletions(-)
+
+diff --git a/sys/man/1/bind b/sys/man/1/bind
+index e4816c41e..355d92dc0 100644
+--- a/sys/man/1/bind
++++ b/sys/man/1/bind
+@@ -134,6 +134,11 @@ requests for files accessible through this mount point.
+ The currency of cached data for a file is verified at each
+ .IR open (5)
+ of the file from this client machine.
++A
++.IR write (5)
++or truncation through any open of the file on this machine
++also drops what the other opens of it cached, so that processes
++sharing a file see each other's writes.
+ .TP
+ .B -q
+ Exit silently if the
+diff --git a/sys/man/2/bind b/sys/man/2/bind
+index 5c0efeb94..76d954e92 100644
+--- a/sys/man/2/bind
++++ b/sys/man/2/bind
+@@ -166,6 +166,11 @@ requests for files accessible through this mount point.
+ The currency of cached data for a file is verified at each
+ .IR open (5)
+ of the file from this client machine.
++A
++.IR write (5)
++or truncation through any open of the file on this machine
++also drops what the other opens of it cached, so that processes
++sharing a file see each other's writes.
+ .PP
+ With
+ .IR mount ,
+diff --git a/sys/src/9/port/cache.c b/sys/src/9/port/cache.c
+index 63661499b..eb7444308 100644
+--- a/sys/src/9/port/cache.c
++++ b/sys/src/9/port/cache.c
+@@ -41,6 +41,13 @@ struct Mntcache
+ 
+ 	/* read ahead state */
+ 	Mntrah		rah;
++
++	/*
++	 * changed by every write and invalidation: a read's reply goes
++	 * into the cache only if none came while it was on its way (cupdate)
++	 */
++	ulong		gen;
++	ulong		stamp;	/* cinvalidate's, under cache.Lock */
+ };
+ 
+ typedef struct Cache Cache;
+@@ -458,14 +465,38 @@ cachedata(Mntcache *m, uchar *buf, int len, vlong off)
+ 	cacheunlock(m);
+ }
+ 
++/* the cache's generation for c's file, for cupdate (nogen: none) */
++ulong
++cgen(Chan *c)
++{
++	Mntcache *m;
++	ulong g;
++
++	m = ccache(c);
++	if(m == nil)
++		return Nogen;
++	g = m->gen;
++	cacheunlock(m);
++	return g;
++}
++
++/*
++ * gen: cgen's before the read was sent; its data is older than a write or
++ * invalidation since, or Nogen: no check (read ahead: cinvalidate
++ * drops those in flight)
++ */
+ void
+-cupdate(Chan *c, uchar *buf, int len, vlong off)
++cupdate(Chan *c, uchar *buf, int len, vlong off, ulong gen)
+ {
+ 	Mntcache *m;
+ 
+ 	m = ccache(c);
+ 	if(m == nil)
+ 		return;
++	if(gen != Nogen && gen != m->gen){
++		cacheunlock(m);
++		return;
++	}
+ 	cachedata(m, buf, len, off);
+ }
+ 
+@@ -479,6 +510,7 @@ cwrite(Chan* c, uchar *buf, int len, vlong off)
+ 		return;
+ 	m->qid.vers++;
+ 	c->qid.vers++;
++	m->gen++;	/* reads in flight have older data */
+ 	if(c->qid.type&QTAPPEND){
+ 		cacheunlock(m);
+ 		return;
+@@ -501,16 +533,62 @@ ctrunc(Chan *c)
+ 	}
+ 
+ 	m = ccache(c);
+-	if(m == nil)
+-		return;
+-	mntrahinit(&m->rah);
+-	cnodata(m);
+-	cacheunlock(m);
++	if(m != nil){
++		mntrahinit(&m->rah);
++		cnodata(m);
++		cacheunlock(m);
++	}
++	cinvalidate(c);	/* the other versions' entries too */
+ 
+ 	if((c->flag&COPEN) == 0)
+ 		c->mcp = nil;
+ }
+ 
++/*
++ * a write or truncation through c (done: the server has it) makes
++ * the data stale that other Mntcaches hold for the same file. The cache is
++ * per qid with its version: chans opened at another version have entries
++ * of their own, which cwrite and ctrunc on c never touched, so a process
++ * read the file as it was when it opened it, without asking the server,
++ * while another wrote it (SQLite's readers beside its writers). Their data
++ * goes; their next reads ask the server. So the cache is coherent within
++ * this machine; another client's writes are seen at the next open.
++ * Called with no Mntcache locked.
++ */
++void
++cinvalidate(Chan *c)
++{
++	static ulong stamps;
++	Mntcache *m;
++	ulong stamp;
++
++	if(c->qid.type&QTDIR)
++		return;
++	lock(&cache.Lock);
++	stamp = ++stamps;
++Again:
++	for(m = cache.hash[c->qid.path%NHASH]; m != nil; m = m->hash){
++		if(m == c->mcp || m->stamp == stamp || c->qid.type != m->qid.type
++		|| !eqchantdqid(c, m->type, m->dev, m->qid, 1))
++			continue;
++		m->stamp = stamp;
++		/* mntrahinit may sleep: not under the cache's lock */
++		if(cancachelock(m))
++			unlock(&cache.Lock);
++		else{
++			unlock(&cache.Lock);
++			cachelock(m);
++		}
++		mntrahinit(&m->rah);
++		cnodata(m);
++		m->gen++;	/* reads in flight have older data (cupdate) */
++		cacheunlock(m);
++		lock(&cache.Lock);
++		goto Again;	/* the list may have changed meanwhile */
++	}
++	unlock(&cache.Lock);
++}
++
+ void
+ cclunk(Chan *c)
+ {
+diff --git a/sys/src/9/port/devmnt.c b/sys/src/9/port/devmnt.c
+index 2300e415c..94d127dc6 100644
+--- a/sys/src/9/port/devmnt.c
++++ b/sys/src/9/port/devmnt.c
+@@ -692,8 +692,9 @@ mntwrite(Chan *c, void *buf, long n, vlong off)
+ 	return mntrdwr(Twrite, c, buf, n, off);
+ }
+ 
++/* gen: cgen's before r was sent, Nogen: none (cupdate) */
+ static void
+-mntcache(Mntrpc *r)
++mntcache(Mntrpc *r, ulong gen)
+ {
+ 	ulong n, m;
+ 	vlong o;
+@@ -709,7 +710,7 @@ mntcache(Mntrpc *r)
+ 			m = BLEN(b);
+ 			if(n < m)
+ 				m = n;
+-			cupdate(r->c, b->rp, m, o);
++			cupdate(r->c, b->rp, m, o, gen);
+ 			o += m;
+ 		}
+ 		break;
+@@ -785,6 +786,9 @@ mntbwrite(Chan *c, Block *b, ulong off)
+ 		n = r->reply.count;
+ 	mntfree(r);
+ 	poperror();
++	/* as mntrdwr's Twrite: other versions' cache entries are stale (cache.c) */
++	if(c->flag & CCACHE)
++		cinvalidate(c);
+ 
+ 	return n;
+ }
+@@ -795,7 +799,7 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
+ 	Mnt *m;
+  	Mntrpc *r;
+ 	uchar *uba;
+-	ulong cnt, nr, nreq;
++	ulong cnt, nr, nreq, gen;
+ 
+ 	m = mntchk(c);
+ 	uba = buf;
+@@ -814,6 +818,7 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
+ 			}
+ 		}
+ 
++		gen = type == Tread && cachedchan(c) ? cgen(c) : Nogen;
+ 		r = mntralloc(c);
+ 		if(waserror()) {
+ 			mntfree(r);
+@@ -826,7 +831,10 @@ mntrdwr(int type, Chan *c, void *buf, long n, vlong off)
+ 		r->request.count = nreq;
+ 		mountrpc(m, r);
+ 		if(cachedchan(c))
+-			mntcache(r);
++			mntcache(r, gen);
++		/* other versions' cache entries of the file are stale now (cache.c) */
++		if(type == Twrite && (c->flag & CCACHE) != 0)
++			cinvalidate(c);
+ 		nr = r->reply.count;
+ 		if(nr > nreq)
+ 			nr = nreq;
+@@ -1045,7 +1053,7 @@ mntrahread(Mntrah *rah, Chan *c, uchar *buf, long len, vlong off)
+ 		case Rread:
+ 			break;
+ 		}
+-		mntcache(r);
++		mntcache(r, Nogen);	/* cinvalidate drops read ahead in flight */
+ 		n = r->request.count;
+ 		o = r->request.offset;
+ 		if(r->reply.count < n)
+diff --git a/sys/src/9/port/portfns.h b/sys/src/9/port/portfns.h
+index c0d8a4be3..0d28a1a83 100644
+--- a/sys/src/9/port/portfns.h
++++ b/sys/src/9/port/portfns.h
+@@ -54,8 +54,11 @@ void		copypage(Page*, Page*);
+ void		countpagerefs(ulong*, int);
+ int		cread(Chan*, uchar*, int, vlong);
+ void		ctrunc(Chan*);
++void		cinvalidate(Chan*);
+ void		cunmount(Chan*, Chan*);
+-void		cupdate(Chan*, uchar*, int, vlong);
++void		cupdate(Chan*, uchar*, int, vlong, ulong);
++ulong		cgen(Chan*);
++#define	Nogen	((ulong)~0)	/* cupdate without a generation check (ulong: 32 bits) */
+ void		cwrite(Chan*, uchar*, int, vlong);
+ uintptr		dbgpc(Proc*);
+ Page*		deadpage(Page*);
+-- 
+2.56.1
+
