@@ -1,0 +1,3 @@
+#!/bin/rc
+# gccmk [mk arguments]: ccmk(1) with gcc
+CC=gcc exec ccmk $*

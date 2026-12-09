@@ -1,0 +1,34 @@
+#!/bin/rc
+# ar: 9front's ar for mk with the toolset's ar (GNU's or llvm-ar: the
+# archives hold ELF objects and need the linker's symbol index): the key
+# gets r when it names no operation (mksyslib's "ar vu"), and s, the
+# index. Members are named x.o as the build tool names them, not x.$O:
+# ccmk's x.6 replaces the build's x.o in /$objtype/lib.gcc instead of
+# adding a second definition; for ccmk(1)
+. /sys/lib/ccmk/lib.rc
+~ $#* 0 && die usage: ar key afile file...
+key=$1
+afile=$2
+shift
+shift
+if(! ~ $key *[dmpqrtx]*)
+	key=r^$key
+if(~ $key *[dmqr]*)
+	key=$key^s
+files=()
+for(f){
+	switch($f){
+	case *.$O
+		m=`{basename $f .$O}^.o
+		if(~ $key *[qr]*){
+			mkdir -p $ccmktmp
+			cp $f $ccmktmp/$m || die cp $f
+			m=$ccmktmp/$m
+		}
+		files=($files $m)
+	case *
+		files=($files $f)
+	}
+}
+$AR $key $afile $files || exit $prog
+exit ''

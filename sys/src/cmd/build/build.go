@@ -274,6 +274,7 @@ var (
 	staticAnalysis = flag.Bool("analyze", false, "Do static analysis")
 	shellhack      = flag.Bool("shellhack", false, "spawn every command in a shell (forced on if LD_PRELOAD is set)")
 	cleanMode      = flag.Bool("clean", false, "remove what the build makes in the source directories instead of building (mk clean): objects, links, generated sources; installed targets stay")
+	flagsMode      = flag.Bool("flags", false, "print the compiler, its tools and the merged flags of the first entry the arguments select, as rc assignments, instead of building (ccmk)")
 )
 
 func debug(fmt string, s ...interface{}) {
@@ -729,20 +730,74 @@ func compileArgs(b *build) (command string, cArgs, asmArgs []string) {
 	asmArgs = []string{"-c", "-MD"}
 	// Same include structure as C so #include works in assembly.
 	asmArgs = append(asmArgs, incArgs...)
-	// Pass architecture/model flags that the C compiler would use
+	asmArgs = append(asmArgs, asmflags(b)...)
+	return command, cArgs, asmArgs
+}
+
+// asmflags: the flags an assembly source of b gets besides the include
+// path: the architecture/model flags of Cflags that the C compiler
+// would use, then the mkfile's AFLAGS (Asflags)
+func asmflags(b *build) []string {
+	var args []string
 	for _, flag := range b.Cflags {
 		if strings.HasPrefix(flag, "-m") || strings.HasPrefix(flag, "-fzero") || strings.HasPrefix(flag, "-fcommon") || flag == "-fno-pie" {
-			asmArgs = append(asmArgs, flag)
+			args = append(args, flag)
 		}
 		// a ported library's .S (Compat: libffi's) is preprocessed with
 		// the headers and definitions of its C files
 		if b.Compat && (strings.HasPrefix(flag, "-I") || strings.HasPrefix(flag, "-D") || strings.HasPrefix(flag, "-U")) {
-			asmArgs = append(asmArgs, flag)
+			args = append(args, flag)
 		}
 	}
-	// the mkfile's AFLAGS: what its assembly alone is given
-	asmArgs = append(asmArgs, b.Asflags...)
-	return command, cArgs, asmArgs
+	return append(args, b.Asflags...)
+}
+
+// rcquote: s as one rc word
+func rcquote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// printflags (-flags): for ccmk(1), which runs 9front's mkfiles with CC's
+// compiler, what the build tool would compile and link the first entry of
+// bf that re selects with, as rc assignments: TOOLSET, CCRT, the tools
+// (CC, LD, AR, NM, OBJCOPY, RANLIB, STRIP: findTools' paths), the entry's
+// merged Cflags (cflags; the tool puts -std=c11 and the include path
+// before them), its assembler flags (asflags, asmflags), Oflags (ldflags)
+// and Libs (libs); kernel, the entry's name if it is a kernel, else ().
+// Nothing is built and no step runs.
+func printflags(bf string, re []*regexp.Regexp) {
+	bs := process(bf, re)
+	if len(bs) == 0 {
+		log.Fatalf("-flags: no entry of %s matches %v", bf, re)
+	}
+	b := &bs[0]
+	var o strings.Builder
+	word := func(name, v string) {
+		fmt.Fprintf(&o, "%s=%s\n", name, rcquote(v))
+	}
+	list := func(name string, vs []string) {
+		q := make([]string, len(vs))
+		for i, v := range vs {
+			q[i] = rcquote(v)
+		}
+		fmt.Fprintf(&o, "%s=(%s)\n", name, strings.Join(q, " "))
+	}
+	word("TOOLSET", toolset())
+	word("CCRT", toolsets[toolset()].rt)
+	for _, k := range []string{"cc", "ld", "ar", "nm", "objcopy", "ranlib", "strip"} {
+		word(strings.ToUpper(k), tools[k])
+	}
+	list("cflags", b.Cflags)
+	list("asflags", asmflags(b))
+	list("ldflags", b.Oflags)
+	list("libs", b.Libs)
+	if b.Kernel != nil {
+		word("kernel", b.Name)
+	} else {
+		list("kernel", nil)
+	}
+	_, err := os.Stdout.WriteString(o.String())
+	fail(err)
 }
 
 // buildtime: the time the tool started, the one value of every CflagsTime
@@ -1672,6 +1727,10 @@ func main() {
 			fail(err)
 			re = append(re, rx)
 		}
+	}
+	if *flagsMode {
+		printflags(bf, re)
+		return
 	}
 	project(bf, re)
 }

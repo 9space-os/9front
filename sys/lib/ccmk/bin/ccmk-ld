@@ -1,0 +1,155 @@
+#!/bin/rc
+# ccmk-ld: 6l (8l) for mk -- the objects and local archives to $O.out (or
+# -o) with every library of /$objtype/lib.gcc; for ccmk(1). 6l's -l (no
+# libraries of its own) is one of a kernel's links (lib.rc: $kernel):
+#	-l	the kernel, as the build tool links it: the kernel's
+#		flags (kernel.ld) and libraries (klib*.a), as ELF into
+#		$out.out, then the a.out 9boot loads (build -elf2aout)
+#	-l -s	a raw image: initcode.out (at UTZERO after the header's
+#		room), rebootcode and apbootstrap (at -T); 6l's header
+#		becomes as many zero bytes (-H3 -H6: none), which the
+#		mkfile skips (dd -iseek) or proc0 does (initcode)
+. /sys/lib/ccmk/lib.rc
+out=$O.out
+objs=()
+nolibs=0
+strip=0
+text=()
+hdr=()
+while(! ~ $#* 0){
+	switch($1){
+	case -o
+		out=$2
+		shift
+	case -T
+		text=$2
+		shift
+	case -T*
+		text=`{echo $1 | sed 's/^-T//'}
+	case -H
+		hdr=$2
+		shift
+	case -H*
+		hdr=`{echo $1 | sed 's/^-H//'}
+	case -[RE]
+		shift	# rounding, entry
+	case -l
+		nolibs=1
+	case -s
+		strip=1
+	case -*
+		;
+	case *
+		objs=($objs $1)
+	}
+	shift
+}
+
+# klib lib.a: the kernel's version of library lib.a (/$objtype/lib.gcc/
+# klibX.a), made by the build tool from the library's klib.json (the
+# same sources with the kernel's flags) when it is missing or older;
+# with lib.rc's CC, LD, AR, ... (mk passes the mkfile's CC=ccmk-cc, ...)
+fn klib{
+	kl=$1
+	kn=`{basename $kl .a | sed 's/^k//'}
+	kj=$PLAN9/sys/src/$kn/klib.json
+	if(! test -e $kl || test /$objtype/lib.gcc/$kn.a -nt $kl){
+		test -r $kj || die $kl: no $kj
+		build $kj || die build $kj
+	}
+}
+
+if(~ $nolibs 0){
+	linklibs=$libs
+	link $out $objs
+	exit ''
+}
+
+if(~ $strip 0){
+	~ $#kernel 0 && die -l: not in a kernel directory the tree builds '(CONF)'
+	kobjs=()
+	for(f in $objs){
+		switch($f){
+		case *.a *.a$O
+			;	# the mkfile's libraries: the kernel's are its manifest's
+		case *
+			kobjs=($kobjs $f)
+		}
+	}
+	for(l in $klibs)
+		if(~ $l */klib*.a)
+			klib $l
+	linklibs=$klibs
+	ldflags=$kldflags
+	mkdir -p $ccmktmp
+	# the ELF stays beside the a.out as $out.out (mk clean's *.out), as
+	# the build's /$objtype/bin/9pc64: for gdb, acid -k and the loaders
+	# that take ELF (GRUB, QEMU's -kernel)
+	link $out.out $kobjs
+	build -elf2aout $out.out $out || die elf2aout $out
+	exit ''
+}
+
+# a raw image; 6l's a.out header: 32 bytes, 40 with 64-bit addresses;
+# initcode's text follows it at UTZERO (the kernels' mem.h)
+switch($objtype){
+case amd64
+	ahdr=40
+	inittext=0x200028
+case arm64
+	ahdr=40
+	inittext=0x10028
+case 386
+	ahdr=32
+	inittext=0x1020
+case *
+	die -l -s: objtype $objtype not done
+}
+switch($hdr){
+case 3 6
+	ahdr=0
+	inittext=()
+}
+if(~ $#text 0){
+	~ $#inittext 0 && die -l -s -H$hdr: no -T
+	text=$inittext
+}
+mkdir -p $ccmktmp
+lobjs=()
+larch=()
+for(f in $objs){
+	switch($f){
+	case *.a *.a$O
+		larch=($larch $f)
+	case *
+		lobjs=($lobjs $f)
+	}
+}
+~ $#lobjs 0 && die $out: no objects
+# the first object's code at $text exactly, in a section of its own:
+# -Ttext would do for GNU ld, but ld.lld rounds a section's address up
+# to its alignment (libc's functions: 16), as sys/src/build/step/rc/
+# gen-initcode-i.rc links it. -N: text and data contiguous, like 6l -R1.
+# ld.lld's default image base 0x400000 is above the -T of initcode.
+base=()
+~ $TOOLSET clang && base='--image-base=0'
+{
+	echo 'SECTIONS {'
+	echo '	.first '$text' : { *'`{basename $lobjs(1)}'(.text) }'
+	echo '	.text : { *(.text .text.*) }'
+	echo '}'
+} >$ccmktmp/raw.ld
+rt=$PLAN9/$objtype/lib.gcc/$CCRT
+test -f $rt || rt=()
+$LD $base -N -static -z noexecstack -T $ccmktmp/raw.ld --entry'='$text -o $ccmktmp/raw.elf $lobjs \
+	--start-group $larch --end-group $rt || die ld $out
+# without the unwind tables (gcc's libc has them, 6l's images not):
+# ld.lld puts that orphan section at 0, before the image, which then
+# spans the 2 MB up to $text (initcode over a page: proc0's assert)
+$OBJCOPY -O binary -R .bss -R .sbss -R .comment -R .note.gnu.property -R .riscv.attributes \
+	-R .eh_frame $ccmktmp/raw.elf $ccmktmp/raw.bin || die objcopy $out
+{
+	~ $ahdr 0 || dd -if /dev/zero -bs $ahdr -count 1 -quiet 1
+	cat $ccmktmp/raw.bin
+} >$out
+exit ''

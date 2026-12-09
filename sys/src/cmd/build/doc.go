@@ -246,6 +246,17 @@ The steps get BUILDTOOL, the path of the tool running them (build.exe in a
 checkout, /$cputype/bin/build on an installed 9space), for those that run
 it again (an rc step's build -D of another tree, -elf2aout).
 
+With -flags the build tool builds nothing and runs no step: it prints
+what it would compile and link the first entry the arguments select with,
+as rc assignments -- TOOLSET, CCRT, the tools CC, LD, AR, NM, OBJCOPY,
+RANLIB and STRIP as it found them, and the entry's merged flags: cflags
+("Cflags"; the tool puts -std=c11 and the include path before them),
+asflags (what an assembly source gets), ldflags ("Oflags"), libs
+("Libs") and kernel (the entry's name for a kernel, else empty). ccmk(1)
+runs 9front's mkfiles with them:
+
+	CC=clang build -flags /sys/src/9/pc64/build.json '^pc64$'
+
 DEPENDENCIES (-D)
 
 Every compile writes, beside x.o, gcc's dependency file x.d (-MD: the

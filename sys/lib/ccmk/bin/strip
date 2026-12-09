@@ -1,0 +1,6 @@
+#!/bin/rc
+# strip: 9front's strip for mk with the toolset's (the programs ccmk
+# links are ELF; port/mkrootall strips those it puts into a kernel);
+# for ccmk(1)
+. /sys/lib/ccmk/lib.rc
+exec $STRIP $*

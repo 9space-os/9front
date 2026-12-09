@@ -1,0 +1,42 @@
+#!/bin/rc
+# pcc: APE's compiler for mk -- with -c each x.c to x.$O, else compile
+# and link with the APE libraries; CC's compiler with the tree's flags
+# for APE programs, as the build tool builds them; for ccmk(1)
+. /sys/lib/ccmk/lib.rc
+compileonly=0
+# -c alone or among other letters (ape/lib/auth: pcc -TVwc); not in an
+# option's argument (-DX=c, -I/sys/src/libc)
+for(a)
+	switch($a){
+	case -D* -I* -U*
+		;
+	case -*c*
+		compileonly=1
+	}
+ccargs $*
+~ $#files 0 && die no files
+objs=()
+for(f in $files){
+	switch($f){
+	case *.c
+		o=`{basename $f .c}^.$O
+		if(~ $compileonly 0){
+			mkdir -p $ccmktmp
+			o=$ccmktmp/$o
+		}
+		if not if(! ~ $#out 0)
+			o=$out
+		# the caller's -I before the default directories, as kencc searches
+		$CC -c $defs -I/$objtype/include/ape -I/sys/include/ape -I. $cflags $apeflags \
+			-o $o $f || exit $prog
+		objs=($objs $o)
+	case *
+		objs=($objs $f)
+	}
+}
+if(~ $compileonly 1)
+	exit ''
+~ $#out 0 && out=$O.out
+linklibs=$apelibs
+link $out $objs
+exit ''

@@ -163,7 +163,7 @@ virtio10pc.$O:	../port/virtio10.h
 # pmc(3): performance counters
 devpmc.$O pmcio.$O:	../port/pmc.h io.h
 
-# GCC port: gccmk (APEGNU set) assembles init9.S, the GAS port of
+# GCC port: ccmk (APEGNU set) assembles init9.S, the GAS port of
 # ../pc/init9.c: gcc's code for it does not find argv0 on the stack
 # as 6c's does (the kernel panics in the first syscall)
 init9.$O:		../pc/init9.c init9.S

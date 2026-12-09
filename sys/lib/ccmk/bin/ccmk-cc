@@ -1,0 +1,30 @@
+#!/bin/rc
+# ccmk-cc: 6c (8c) for mk -- each x.c to x.$O (or -o) with CC's compiler
+# and the tree's flags, as the build tool compiles; in a kernel's
+# directory with the kernel's flags (lib.rc: $kernel); for ccmk(1)
+. /sys/lib/ccmk/lib.rc
+ccargs $*
+~ $#files 0 && die no files
+~ $#out 0 || ~ $#files 1 || die -o with several files
+for(f in $files){
+	o=$out
+	~ $#o 0 && o=`{basename $f .c}^.$O
+	flags=$cflags
+	if(! ~ $#kernel 0 && ! kuser $f)
+		flags=$kcflags
+	src=$f
+	if(~ $nodot 1 && ! ~ $f `{basename $f}){
+		# -. (the kernel's ../pc/x.c): "" includes from here, not from
+		# the source's directory (gcc and clang always look there
+		# first) -- the source compiled as a copy in this directory,
+		# as the build tool's manifests copy it (cp ../pc/x.c x.c)
+		src=.ccmk.`{basename $f}
+		cp $f $src || die cp $f
+	}
+	# the caller's -I before the default directories, as kencc searches
+	$CC -c $defs -I/$objtype/include -I/sys/include -I. $flags -o $o $src
+	st=$status
+	~ $src $f || rm -f $src
+	~ $st '' || exit $prog
+}
+exit ''

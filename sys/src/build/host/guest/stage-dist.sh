@@ -180,23 +180,6 @@ apefresh(){
 PROTOS=()
 lang gcc && PROTOS+=("$ROOT/sys/src/build/host/guest/boot/gccproto") || omit+=("$A/lib.gcc")
 has ui && PROTOS+=("$ROOT/sys/src/build/host/guest/boot/uiproto")
-# gccmk (toolchain/gcc build.sh plan9: its wrappers from GCC_DIR/plan9, its flags
-# from the tree's manifests) made anew when one of those is newer than what
-# it made: a commit to them alone changes nothing in GCC_OUT
-gccmk_stale(){
-	local stamp=$GCC_OUT/$A/gnu/plan9/lib.rc
-	[ -e "$stamp" ] || return 0
-	# the flags: every manifest of /$A (cflags, gcc, ape, kernel.gcc.json: the
-	# compiler's own files that build.exe and build.sh plan9 include) and
-	# of the kernels (sys/src/9/gcc.json, */build.json, */gcc.json)
-	[ -n "$(find "$GCC_DIR/plan9" "$ROOT/$A"/*.json "$ROOT"/sys/src/9/*.json "$ROOT"/sys/src/9/*/*.json \
-		"$ROOT/sys/src/cmd/cmds.json" "$ROOT/sys/src/ape/cmd/cmds.json" \
-		-newer "$stamp" -print -quit 2>/dev/null)" ]
-}
-if lang gcc && [ -d "$GCC_OUT/$A/gnu" ] && [ "$GCC_OUT" = "$GCC_DIR/out/$A" ] && gccmk_stale; then
-	echo "stage-dist: gccmk older than toolchain/gcc/plan9 or the tree's flags: build.sh plan9" >&2
-	(cd "$GCC_DIR" && objtype=$A PLAN9=$ROOT ./build.sh plan9) >&2
-fi
 if ! lang gcc; then
 	:
 elif [ -d "$GCC_OUT/$A/gnu" ]; then

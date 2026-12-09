@@ -51,7 +51,7 @@
 #            skipped without Rust)
 #   clang    clang and lld on the CD (/$objtype/clang, toolchain/clang, mkcd -dev
 #            clang): an APE, a native Plan 9 and a C++ program, gcc's object
-#            linked by clang (same CD; skipped without clang)
+#            linked by clang, clangmk (same CD; skipped without clang)
 #   mcp      the MCP server on the CD (mkcd -mcp): initialize, rc through it, its
 #            deny list (same CD; skipped without it)
 #   hw       the hardware test stick (sys/src/build/host/tests/hw) in QEMU: boots from USB,
@@ -59,7 +59,10 @@
 #            (makes the stick image, minutes)
 #
 # Not in the default list, run by name: sdl, glfw, winit, uiserver, wayland
-# (guests of sys/src/build/host/guest/mcp-guest.sh; they print ok/FAIL lines themselves).
+# (guests of sys/src/build/host/guest/mcp-guest.sh; they print ok/FAIL lines themselves);
+# ccmk (ccmk(1), gccmk and clangmk over 9front's mkfiles in a guest with the
+# toolchains' out/$objtype: libbio, libc's assembly, hoc, expr; gcc's objects
+# the build's; minutes)
 #
 # usage: sys/src/build/host/tests/run.sh [category...]     (default: the list above, in its order)
 cd "$(dirname "$0")"

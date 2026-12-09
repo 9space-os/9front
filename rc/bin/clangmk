@@ -1,0 +1,3 @@
+#!/bin/rc
+# clangmk [mk arguments]: ccmk(1) with clang
+CC=clang exec ccmk $*

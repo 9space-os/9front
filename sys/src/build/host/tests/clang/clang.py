@@ -8,7 +8,8 @@ and one with Plan 9 C's unnamed members (-fplan9-extensions), C++ with libc++
 (iostream, a vector, an exception thrown and caught), the other machines'
 programs (objtype=386, arm64: C and C++, ELF of that machine; stage-dist.sh puts
 their /X/clang, /X/lib.gcc, /X/plan9.ld on the CD), and an object of the CD's
-gcc linked into a clang program (the two share their ABI).
+gcc linked into a clang program (the two share their ABI); clangmk (ccmk(1))
+builds hoc from its mkfile.
 
 usage: sys/src/build/host/tests/clang/clang.py iso workdir objtype [version]
    prints one line per check: ok|fail|skip <name>
@@ -109,5 +110,12 @@ try:
 		mix = '/%s/gnu/bin/gcc -O2 -c add.c && clang -O2 -o mix main.c add.o && ./mix' % objtype
 		out = run(mix, 'mix-done', 300)
 		result('together 42' in out, "gcc's object linked by clang, runs")
+
+	# 9front's mkfile with clang (ccmk(1); the CD's /sys/src is read-only: a copy)
+	O = {'amd64': '6', '386': '8', 'arm64': '7', 'riscv64': 'j'}[objtype]
+	mk = ("mkdir %s/hoc && dircp /sys/src/cmd/hoc %s/hoc && cd %s/hoc && clangmk >%s/hoc.log"
+		" && echo '6*7' | ./%s.out | sed 's/^/hoc says /'") % (W, W, W, W, O)
+	out = run(mk, 'mk-done', 600)
+	result('hoc says 42' in out, 'clangmk: hoc from its mkfile, runs')
 finally:
 	vm.close()

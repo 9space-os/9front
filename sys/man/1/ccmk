@@ -1,0 +1,175 @@
+.TH CCMK 1
+.SH NAME
+ccmk, gccmk, clangmk \- mk with gcc or clang
+.SH SYNOPSIS
+.B ccmk
+[
+.I mk-option ...
+]
+[
+.I target ...
+]
+.PP
+.B gccmk
+[
+.I mk-option ...
+]
+[
+.I target ...
+]
+.PP
+.B clangmk
+[
+.I mk-option ...
+]
+[
+.I target ...
+]
+.SH DESCRIPTION
+.I Ccmk
+runs
+.IR mk (1)
+in a namespace where the mkfiles of the system build with a GNU C
+compiler instead of
+.IR 2c (1),
+.IR 2a (1)
+and
+.IR 2l (1):
+gcc and binutils
+.RB ( /$cputype/gnu/bin )
+or clang, lld and LLVM's binutils
+.RB ( /$cputype/clang/bin ).
+The environment variable
+.B CC
+chooses:
+.B gcc
+(the default) or
+.BR clang .
+.I Gccmk
+and
+.I clangmk
+are
+.I ccmk
+with
+.B CC
+set.
+.PP
+.B /$objtype/mkfile
+names the wrappers in
+.BR /sys/lib/ccmk/bin :
+.B ccmk-cc
+compiles,
+.B ccmk-as
+assembles and
+.B ccmk-ld
+links;
+.IR pcc ,
+.IR ar ,
+.I strip
+and the compilers' own names
+.RB ( 6c ,
+.BR 6a ,
+.BR 6l ,
+\&...) come before
+.BR /bin .
+.B /$objtype/lib
+is
+.BR /$objtype/lib.gcc ,
+the libraries of the system's build, and
+.I ar
+names an archive's members
+.IB x .o
+as the build does, so that
+.B ccmk install
+in a library replaces the build's objects.
+.PP
+The compiler, its tools and flags are those of the build tool
+.RB ( build
+.BR -flags ;
+.B /sys/src/cmd/build/doc.go\fR),
+read from the manifests of the tree
+.B $PLAN9
+(default
+.BR / ):
+programs take the flags of
+.BR sys/src/cmd/cmds.json ,
+APE programs
+.RI ( pcc )
+those of
+.B sys/src/ape/cmd/cmds.json
+and
+.BR /$objtype/ape.json .
+The objects come out as the build tool's.
+Programs link with every library of
+.BR /$objtype/lib.gcc :
+the compilers ignore
+.BR "#pragma lib" .
+.PP
+An assembler source
+.IB x .s
+(the compilers' syntax) assembles through its GAS port
+.IB x .S
+beside it.
+.PP
+In a kernel's directory whose configuration
+.B $CONF
+the tree builds (an entry of that name in
+.BR build.json )
+the wrappers take that kernel's flags and libraries, except for the
+user programs the kernel carries (boot, initcode, init9).
+.B ccmk-ld
+.B -l
+links the kernel as the build tool does:
+.BR kernel.ld ,
+the
+.BI klib x .a
+(made by the build tool from the libraries'
+.B klib.json
+when they are missing or older than the library) as ELF into
+.IB target .out
+(for
+.IR acid (1)
+.BR -k ,
+gdb and loaders of ELF), then the a.out
+.IR 9boot (8)
+loads
+.RB ( build
+.BR -elf2aout );
+.B -l
+.B -s
+makes the raw images (initcode, rebootcode, apbootstrap).
+.I Ccmk's
+.I aux/data2s
+writes the kernel's
+.IB $CONF .root.s
+in GAS.
+.SH EXAMPLES
+.EX
+cd /sys/src/cmd/hoc && gccmk install
+cd /sys/src/libbio && clangmk install
+cd /sys/src/9/pc64 && clangmk 'CONF=pc64' 9pc64
+.EE
+.SH FILES
+.TF /sys/lib/ccmk/lib.rc
+.TP
+.B /sys/lib/ccmk/lib.rc
+what the wrappers share: the build tool's flags and tools
+.TP
+.B /tmp/ccmk.*
+a run's flags and mkfile
+.SH SOURCE
+.B /rc/bin/ccmk
+.br
+.B /sys/lib/ccmk
+.br
+.B /sys/src/cmd/build
+.SH "SEE ALSO"
+.IR mk (1),
+.IR 2c (1),
+.IR pcc (1)
+.SH BUGS
+9space only.
+.PP
+libc as a whole does not build: its
+.B 9syscall
+writes the compilers' assembly.

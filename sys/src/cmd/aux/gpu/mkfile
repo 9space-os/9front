@@ -4,7 +4,7 @@
 PCONLY=intel
 DIRS=virtio `{~ $objtype (386 amd64) && echo $PCONLY}
 # GCC port: Linux's i915 (gcc's C: its includes relative to the file) only
-# where gcc builds the mkfiles (APEGNU, set by gccmk's /$objtype/mkfile and
+# where gcc builds the mkfiles (APEGNU, set by ccmk's /$objtype/mkfile and
 # the tree's build), not under kencc's mk
 GCCONLY=intel
 

@@ -6,8 +6,9 @@
 # kernel pc64 (mk in sys/src/9/pc64); "mkkencc kernel" only the
 # libraries and the kernel; "mkkencc arm64" the arm64 libraries
 # (objtype=arm64: 7c/7a/7l) and the arm64 qemu kernel, 9qemu.u; "mkkencc
-# gcc" the same mkfiles with gccmk (the native gcc, /$objtype/gnu: libraries
-# into /$objtype/lib.gcc), userland only, as gccmk builds no kernel. The sources are the build host's
+# gcc" the same mkfiles with gccmk, "mkkencc clang" with clangmk (ccmk(1):
+# the native gcc of /$objtype/gnu or clang of /$objtype/clang; libraries
+# into /$objtype/lib.gcc), userland only. The sources are the build host's
 # copy, served as /n/src9; mk install installs into the guest's root
 # (sys/src/build/host/guest/gen-ufs-root.sh makes it anew for every boot), over the
 # gcc-built programs, as 9front's own build does: what is built later
@@ -33,12 +34,14 @@ bind -c /n/src9/acme /acme || fail bind acme
 # break shows in one run
 objtype=amd64
 MK=mk
-if(~ $1 gcc){
-	test -x /$objtype/gnu/bin/gccmk || fail no /$objtype/gnu/bin/gccmk
+if(~ $1 gcc clang){
+	d=gnu
+	~ $1 clang && d=clang
+	test -x /$objtype/$d/bin/$1 || fail no /$objtype/$d/bin/$1
 	# after /bin, as toolchain/gcc's README says: GNU's cpp before 9front's
 	# breaks aux/na (cpp -+: an empty sd53c8xx.i, the kernel's sd53c8xx.c fails)
-	bind -a /$objtype/gnu/bin /bin || fail bind gnu/bin
-	MK=gccmk
+	bind -a /$objtype/$d/bin /bin || fail bind $d/bin
+	MK=$1^mk
 }
 NPROC=`{wc -l </dev/sysstat}	# mk's parallelism, as termrc/cpurc set it
 cd /sys/src || fail cd /sys/src
@@ -76,7 +79,7 @@ for(i in $dirs){
 }
 rm -f /tmp/mkkencc.out
 echo mkkencc: dirs with errors: $bad
-if(~ $1 gcc){	# gccmk: userland only
+if(~ $1 gcc clang){	# ccmk: userland only
 	echo mkkencc: done
 	exit
 }

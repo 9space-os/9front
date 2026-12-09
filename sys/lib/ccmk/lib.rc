@@ -1,0 +1,163 @@
+# Shared by ccmk's mk wrappers (bin: ccmk-cc, ccmk-as, ccmk-ld, pcc, ar,
+# strip; aux/data2s): the compiler, its tools and flags as the build
+# tool gives them (build -flags; ccmk(1) writes them into $CCMK when it
+# starts): prog, a program's (sys/src/cmd/cmds.json); ape, an APE
+# program's libraries (sys/src/ape/cmd/cmds.json); apeflags, APE's own
+# flags (/$objtype/ape.json); in a kernel's directory kernel.$CONF, the
+# kernel's (its build.json), made on first use. The tools are CC, LD,
+# AR, NM, OBJCOPY, STRIP: gcc's and binutils' (/$cputype/gnu/bin) or
+# clang's, lld's and LLVM's (/$cputype/clang/bin), as CC chose.
+# the wrapper's name ($0 is this file's in a script that sources it)
+prog=`{basename `{awk '{print $2}' /proc/$pid/args}}
+fn die{
+	echo $prog: $* >[1=2]
+	exit $prog
+}
+~ $#CCMK 0 && die not run by ccmk
+switch($objtype){
+case amd64
+	O=6
+case 386
+	O=8
+case riscv64
+	O=j
+case arm64
+	O=7
+case *
+	die objtype $objtype not done
+}
+# nogroup lib...: the libraries without the manifest's --start-group,
+# --end-group (link groups them with the mkfile's own archives)
+fn nogroup{
+	for(l)
+		if(! ~ $l --*)
+			echo $l
+}
+. $CCMK/ape
+apelibs=`{nogroup $libs}
+. $CCMK/apeflags
+apeflags=$cflags
+. $CCMK/prog
+# a kernel's mkfile (sys/src/9/*: CONF, which mk passes to the recipes)
+# whose configuration the tree's build makes (an entry $CONF in
+# build.json): its objects are compiled with the kernel's flags
+# (-mcmodel=kernel, no red zone, no SSE), as the build tool compiles
+# them; $kernel is the configuration, else empty. mk runs recipes in
+# parallel: the flags file is made under another name, then renamed
+kernel=()
+if(! ~ $#CONF 0 && test -r build.json && grep -s '"Name": *"'$CONF'"' build.json){
+	kf=$CCMK/kernel.$CONF
+	if(! test -r $kf){
+		if(! build -flags build.json '^'$CONF'$' >$kf.$pid >[2]$kf.$pid.err){
+			cat $kf.$pid.err >[1=2]
+			die build -flags build.json $CONF
+		}
+		mv $kf.$pid $kf
+		rm -f $kf.$pid.err
+	}
+	. $kf
+	kname=$kernel
+	kcflags=$cflags
+	kasflags=$asflags
+	kldflags=$ldflags
+	klibs=$libs
+	. $CCMK/prog
+	kernel=$kname
+}
+libs=`{nogroup $libs}
+# the build tool's C flags start with -std=c11 (compileArgs); the
+# manifests' -std (gnu17) comes later and wins
+cflags=('-std=c11' $cflags)
+~ $#kernel 0 || kcflags=('-std=c11' $kcflags)
+# -m X: the link's emulation (386: elf_i386), for ld -r too
+emul=()
+fn emulation{
+	emul=()
+	while(! ~ $#* 0 1){
+		if(~ $1 -m)
+			emul=(-m $2)
+		shift
+	}
+}
+# kuser file: in a kernel's directory, file is part of a user program
+# the kernel carries (boot(8), initcode and its init9) and has the user
+# programs' flags; kencc compiles both alike
+fn kuser{
+	switch($1){
+	case */boot/*.c *initcode.c init9.c init9.s */init9.c */init9.s
+		status=''
+	case *
+		status=no
+	}
+}
+# the first line of what ccmk's aux/data2s writes: GAS, not 6a
+data2s='/*ccmk:data2s*/'
+# the wrapper's scratch directory, not TMP: rc's variables are its
+# commands' environment, and clang (LLVM) makes its temporary files in
+# $TMP (gcc reads only TMPDIR)
+ccmktmp=/tmp/ccmk.$prog.$pid
+fn sigexit{
+	rm -rf $ccmktmp
+}
+
+# ccargs args...: kencc's (6c, pcc) arguments sorted into $out (-o),
+# $defs (-D, -I, -U), $files and $nodot (-.); the other options (-FTVw,
+# -N, ...) are kencc's own and mean nothing to gcc or clang
+fn ccargs{
+	out=()
+	defs=()
+	files=()
+	nodot=0
+	while(! ~ $#* 0){
+		switch($1){
+		case -o
+			out=$2
+			shift
+		case -D -I -U
+			defs=($defs $1$2)
+			shift
+		case -D* -I* -U*
+			defs=($defs $1)
+		case -.
+			# kencc: not the source's directory for "" includes
+			nodot=1
+		case -a* -S
+			die $1: not with ccmk
+		case -*
+			;
+		case *
+			files=($files $1)
+		}
+		shift
+	}
+}
+
+# link out objects...: as the build tool links a program (sys/src/cmd/
+# build: presolve, link): the objects into one relocatable object whose
+# common symbols are weak definitions (8l takes a library member only
+# for undefined symbols), then with every library in one group (gcc and
+# clang ignore the headers' #pragma lib) -- $linklibs: $libs, $apelibs
+# for pcc, $klibs for a kernel
+fn link{
+	lout=$1
+	shift
+	lobjs=()
+	larch=()
+	for(f){
+		switch($f){
+		case *.a *.a$O
+			larch=($larch $f)
+		case *
+			lobjs=($lobjs $f)
+		}
+	}
+	~ $#lobjs 0 && die $lout: no objects
+	emulation $ldflags
+	mkdir -p $ccmktmp
+	$LD $emul -r -d -o $ccmktmp/r.o $lobjs || die ld -r $lout
+	$NM -P $lobjs | awk '$2 == "C" { print $1 }' >$ccmktmp/weak
+	if(test -s $ccmktmp/weak)
+		$OBJCOPY '--weaken-symbols='$ccmktmp/weak $ccmktmp/r.o || die objcopy $lout
+	$LD -o $lout $ccmktmp/r.o -L/$objtype/lib.gcc --start-group $larch $linklibs --end-group \
+		$ldflags || die ld $lout
+}

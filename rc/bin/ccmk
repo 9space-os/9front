@@ -1,0 +1,89 @@
+#!/bin/rc
+# ccmk [mk arguments]: mk in a namespace where 9front's mkfiles build
+# with CC's compiler -- gcc (the default) or clang -- and its tools
+# instead of 6c/6a/6l: /$objtype/mkfile names the wrappers of
+# /sys/lib/ccmk (ccmk-cc, ccmk-as, ccmk-ld; pcc, ar, strip and kencc's
+# names $O^c, $O^a, $O^l in front of /bin), and /$objtype/lib is
+# /$objtype/lib.gcc, the libraries the tree's build made. The compiler,
+# its tools and flags are the build tool's (build -flags, from $PLAN9's
+# manifests), so ccmk compiles as the build does; 9front's .s files need
+# their GAS port .S beside them. In a kernel's directory the wrappers
+# take the kernel's flags and libraries. gccmk and clangmk are ccmk with
+# CC set. ccmk(1).
+rfork ne
+fn fail{
+	echo ccmk: $* >[1=2]
+	exit ccmk
+}
+~ $#CC 0 && CC=gcc
+# the tree whose manifests and libraries the wrappers take: the
+# installed system unless PLAN9 says otherwise
+~ $#PLAN9 0 && PLAN9=/
+~ $#objtype 0 && objtype=$cputype
+ARCH=$objtype
+switch($objtype){
+case amd64
+	O=6
+	SUFFIX=''
+case 386
+	O=8
+	SUFFIX=.386
+case arm64
+	O=7
+	SUFFIX=.arm64
+case riscv64
+	O=j
+	SUFFIX=.riscv64
+case *
+	fail objtype $objtype not done
+}
+L=/sys/lib/ccmk
+test -r $L/lib.rc || fail no $L
+# what the wrappers read: the flags (lib.rc), the mkfile, kencc's names
+CCMK=/tmp/ccmk.$pid
+fn sigexit{
+	rm -rf $CCMK
+}
+mkdir -p $CCMK/bin || fail mkdir $CCMK
+# flags file manifest [entry]: the build tool's compiler, tools and flags
+# for the manifest's entry, as rc assignments
+fn flags{
+	fl=$1
+	shift
+	if(! build -flags $* >$CCMK/$fl >[2]$CCMK/err){
+		cat $CCMK/err >[1=2]
+		fail build -flags $*
+	}
+}
+flags prog $PLAN9/sys/src/cmd/cmds$SUFFIX.json '^cmd-cmds$'
+flags ape $PLAN9/sys/src/ape/cmd/cmds$SUFFIX.json '^ape-cmd-cmds$'
+flags apeflags $PLAN9/$objtype/ape.json
+# APEGNU: the APE parts of the tree that only a GNU C compiler (gcc,
+# clang) builds (ape/lib/devdraw) take -D_APE_GNU from it; under kencc
+# it is empty
+{
+	echo '</sys/src/mkfile.proto'
+	echo
+	echo 'CC=ccmk-cc'
+	echo 'LD=ccmk-ld'
+	echo 'O='$O
+	echo 'AS=ccmk-as'
+	echo 'APEGNU=-D_APE_GNU'
+} >$CCMK/mkfile
+# kencc's names too (mkfiles that build their tools with $cputype's
+# compiler, cmd/jpg): in ccmk's namespace they are the wrappers
+for(t in c:cc a:as l:ld){
+	k=`{echo $t | sed 's/:.*//'}
+	w=ccmk-`{echo $t | sed 's/.*://'}
+	echo '#!/bin/rc
+exec '$w' $*' >$CCMK/bin/$O$k
+	chmod +x $CCMK/bin/$O$k
+}
+bind $CCMK/mkfile /$objtype/mkfile || fail bind mkfile
+# aux/data2s before the 9front aux programs (its own directory: one in
+# $L/bin would hide /bin/aux)
+bind -b $L/aux /bin/aux || fail bind aux
+bind -b $L/bin /bin || fail bind bin
+bind -b $CCMK/bin /bin || fail bind $CCMK/bin
+bind -c /$objtype/lib.gcc /$objtype/lib || fail bind lib
+mk $*
