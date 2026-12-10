@@ -71,6 +71,14 @@ extern	void*	segbrk(void*, void*);
 extern	int	segdetach(void*);
 extern	int	segflush(void*, unsigned long);
 extern	int	segfree(void*, unsigned long);
+extern	int	segprot(void*, unsigned long, int);	/* 9space; SEGP* as libc.h's */
+enum {
+	SEGPNONE	= 0,
+	SEGPREAD	= 1,
+	SEGPWRITE	= 2,
+	SEGPEXEC	= 4,
+	SEGPDEFAULT	= 8,
+};
 extern	void*	rendezvous(void*, void*);
 extern	unsigned long	getfcr(void);
 extern	unsigned long	getfsr(void);

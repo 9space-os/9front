@@ -13,6 +13,12 @@
  * unmapped before go back to the system at once (segfree(2): the heap's pages are
  * released, the addresses stay the block's). MAP_FIXED is not honoured (addr is
  * ignored, as before).
+ * 9space: protection (segprot(2): rights of single pages). mprotect gives pages the
+ * rights asked for, PROT_NONE too; never write and execute at once (W^X: EACCES).
+ * mmap takes PROT_NONE and PROT_EXEC (not with PROT_WRITE) the same way, and a
+ * mapping has whole pages (its last one is no longer shared with malloc's blocks);
+ * munmap gives the pages it unmaps their segment's rights again before they go
+ * back to malloc.
  */
 #define _POSIX_SOURCE
 #define _PLAN9_SOURCE
@@ -28,6 +34,17 @@
 #include <stdint.h>
 
 extern int _SEGFREE(void*, unsigned long);	/* ../plan9/sys9.h, included below */
+extern int _SEGPROT(void*, unsigned long, int);
+extern void _syserrno(void);	/* ../plan9/lib.h, included below */
+
+/* segprot(2)'s rights (lib9.h's SEGP*) */
+enum {
+	Rnone = 0,
+	Rread = 1,
+	Rwrite = 2,
+	Rexec = 4,
+	Rdefault = 8,	/* the segment's own */
+};
 
 
 enum { Pagesz = 4096 };	/* mmap's alignment; munmap's addresses are multiples */
@@ -42,6 +59,7 @@ struct Block {
 	size_t	live;	/* bytes still mapped: the sum of its Maps' len */
 	int	busy;	/* write backs under way */
 	int	fd;	/* a dup of the file's, if written back; else -1 */
+	int	prot;	/* mprotect (or mmap) gave pages of it rights: munmap takes them away */
 	Block	*next;	/* in munmap's list of blocks to free */
 };
 
@@ -81,6 +99,22 @@ writeback(int fd, off_t off, char *p, size_t n)
 	return 0;
 }
 
+/* prot's rights for segprot(2) */
+static int
+segprotof(int prot)
+{
+	int r;
+
+	r = Rnone;
+	if(prot & PROT_READ)
+		r |= Rread;
+	if(prot & PROT_WRITE)
+		r |= Rwrite;
+	if(prot & PROT_EXEC)
+		r |= Rexec;
+	return r;
+}
+
 void *
 mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 {
@@ -94,13 +128,18 @@ mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 	(void)addr;
 	if(!(flags & MAP_ANONYMOUS) && (flags & MAP_SHARED) && (p = shmmap(fd, len, off, (prot & PROT_WRITE) != 0)) != NULL)
 		return p;
-	if(len == 0 || (prot & PROT_EXEC) || len > 0xffffffffUL){
+	if(len == 0 || len > 0xffffffffUL){
 		errno = len == 0 ? EINVAL : ENOMEM;
+		return MAP_FAILED;
+	}
+	if((prot & (PROT_WRITE|PROT_EXEC)) == (PROT_WRITE|PROT_EXEC)){
+		errno = EACCES;	/* W^X */
 		return MAP_FAILED;
 	}
 	m = malloc(sizeof *m);
 	b = malloc(sizeof *b);
-	if(posix_memalign((void **)&p, Pagesz, len) != 0)
+	/* whole pages: rights (mprotect) are a page's */
+	if(posix_memalign((void **)&p, Pagesz, (len + Pagesz-1) & ~(size_t)(Pagesz-1)) != 0)
 		p = NULL;
 	if(m == NULL || b == NULL || p == NULL){
 		free(m);
@@ -114,6 +153,7 @@ mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 	b->live = len;
 	b->busy = 0;
 	b->fd = -1;
+	b->prot = 0;
 	m->p = p;
 	m->len = len;
 	m->off = off;
@@ -145,6 +185,19 @@ mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 				return MAP_FAILED;
 			}
 		}
+	}
+	if((prot & (PROT_READ|PROT_WRITE)) != (PROT_READ|PROT_WRITE) || (prot & PROT_EXEC)){
+		/* filled: now the rights asked for */
+		if(_SEGPROT(p, len, segprotof(prot)) < 0){
+			_syserrno();
+			if(b->fd >= 0)
+				close(b->fd);
+			free(p);
+			free(b);
+			free(m);
+			return MAP_FAILED;
+		}
+		b->prot = 1;
 	}
 	lock(&lk);
 	m->next = maps;
@@ -291,6 +344,12 @@ munmap(void *addr, size_t len)
 	unlock(&lk);
 	while((c = cuts) != NULL){
 		cuts = c->next;
+		/*
+		 * the segment's rights again (read for the write back, malloc's
+		 * for the block): whole pages, the mapping's last one is its own
+		 */
+		if(c->b->prot)
+			_SEGPROT(c->p, c->len, Rdefault);
 		if(writeback(c->b->fd, c->off, c->p, c->len) < 0)
 			r = -1;
 		/*
@@ -341,12 +400,37 @@ msync(void *p, size_t len, int flags)
 	return r;
 }
 
+/*
+ * the rights of the pages of [p, p+len) (segprot(2)): of a mapping, of a shared
+ * memory object's segment, of any memory of the process (as Linux's). A mapping
+ * that has pages with rights gets the segment's back at munmap.
+ */
 int
 mprotect(void *p, size_t len, int prot)
 {
-	(void)p; (void)len;
-	if(prot & PROT_EXEC){
-		errno = EACCES;
+	Map *m;
+	char *e;
+
+	if(((uintptr_t)p & (Pagesz-1)) != 0 || (prot & ~(PROT_READ|PROT_WRITE|PROT_EXEC)) != 0){
+		errno = EINVAL;
+		return -1;
+	}
+	if((prot & (PROT_WRITE|PROT_EXEC)) == (PROT_WRITE|PROT_EXEC)){
+		errno = EACCES;	/* W^X */
+		return -1;
+	}
+	if(len == 0)
+		return 0;
+	e = (char *)p + len;
+	lock(&lk);
+	for(m = maps; m != NULL; m = m->next)
+		if(m->p < e && (char *)p < m->p + m->len)
+			m->b->prot = 1;
+	unlock(&lk);
+	if(_SEGPROT(p, len, segprotof(prot)) < 0){
+		_syserrno();
+		if(errno == EPERM)
+			errno = EACCES;	/* beyond the segment's rights */
 		return -1;
 	}
 	return 0;

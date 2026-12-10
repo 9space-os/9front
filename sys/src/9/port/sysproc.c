@@ -1275,6 +1275,20 @@ syssegfree(uchar *list)
 	return segfree(va, len);
 }
 
+/* 9space: segprot(2), rights of pages of their own (segment.c) */
+uintptr
+syssegprot(uchar *list)
+{
+	uintptr len;
+	void *va;
+	int prot;
+
+	va = ARG(list, void*);
+	len = ARG(list, uintptr);
+	prot = ARG(list, int);
+	return segprot(va, len, prot);
+}
+
 /* For binary compatibility */
 uintptr
 sysbrk_(uchar *list)

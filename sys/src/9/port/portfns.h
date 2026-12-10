@@ -363,6 +363,8 @@ long		seconds(void);
 uintptr		segattach(int, char *, uintptr, uintptr);
 int		segflush(void*, uintptr);
 int		segfree(void*, uintptr);
+int		segpageprot(Segment*, uintptr);
+int		segprot(void*, uintptr, int);
 void		segclock(uintptr);
 long		segio(Segio*, Segment*, void*, long, vlong, int);
 Page**		segmap(Segment*, uintptr);

@@ -3,7 +3,8 @@
 # same calls), for the stubs gen-9syscall.sh and rc/gen-9syscall.rc make:
 # jc's layout, which the kernel reads (sys/src/9/riscv64/dat.h: ARG).
 # 9space's segattach, segfree and segflush take a usize length, which
-# the kernel reads as 8 bytes (port/sysproc.c).
+# the kernel reads as 8 bytes (port/sysproc.c); its segprot (9space's own
+# call) a usize length and an int.
 #	NAME (as in sys.h) sizes...
 SYSR1
 _ERRSTR 8
@@ -57,3 +58,4 @@ PREAD 4 8 4 8
 PWRITE 4 8 4 8
 TSEMACQUIRE 8 4
 _NSEC
+SEGPROT 8 8 4

@@ -37,7 +37,8 @@
 			"segtest.c",
 			"segpager.c",
 			"segshared.c",
-			"segmgrp.c"
+			"segmgrp.c",
+			"segprottest.c"
 		]
 	},
 	{

@@ -212,6 +212,7 @@ WRAP2(dtwrap_systsemacquire, TSEMACQUIRE, systsemacquire, long *, ulong)
 /* TODO: amd64 */
 WRAP4(dtwrap_sysseek, SEEK, sysseek, vlong*, int, vlong, int)
 WRAP1(dtwrap_sys_nsec, _NSEC, sys_nsec, vlong*)
+WRAP3(dtwrap_syssegprot, SEGPROT, syssegprot, void*, uintptr, int)	/* 9space */
 
 static Syscall *wraptab[]={
 	[SYSR1]		dtwrap_sysr1,
@@ -266,6 +267,7 @@ static Syscall *wraptab[]={
 	[PWRITE]	dtwrap_syspwrite,
 	[TSEMACQUIRE]	dtwrap_systsemacquire,
 	[_NSEC]		dtwrap_sys_nsec,
+	[SEGPROT]	dtwrap_syssegprot,
 };
 
 static void

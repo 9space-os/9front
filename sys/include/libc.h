@@ -700,6 +700,16 @@ extern	int	utf2idn(char*, char*, int);
 /* rfork */
 enum
 {
+	/* 9space: segprot's rights of pages (segflush(2)) */
+	SEGPNONE	= 0,
+	SEGPREAD	= 1,
+	SEGPWRITE	= 2,
+	SEGPEXEC	= 4,
+	SEGPDEFAULT	= 8,	/* the segment's own again */
+};
+
+enum
+{
 	RFNAMEG		= (1<<0),
 	RFENVG		= (1<<1),
 	RFFDG		= (1<<2),
@@ -806,6 +816,7 @@ extern	void*	segbrk(void*, void*);
 extern	int	segdetach(void*);
 extern	int	segflush(void*, usize);
 extern	int	segfree(void*, usize);
+extern	int	segprot(void*, usize, int);
 extern	int	semacquire(int*, int);	/* GCC port: int*, the kernel's 32 bits (was long*: 64 bits under gcc) */
 extern	long	semrelease(int*, long);
 extern	int	sleep(long);

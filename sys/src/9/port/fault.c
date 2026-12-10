@@ -161,8 +161,9 @@ retry:
 	goto retry;
 }
 
+/* pp: the page's rights of its own (segprot), 0 if none */
 static int
-fixfault(Segment *s, uintptr addr, int read)
+fixfault(Segment *s, uintptr addr, int read, int pp)
 {
 	Page **pg, *old, *new;
 	uintptr mmuphys;
@@ -255,9 +256,11 @@ fixfault(Segment *s, uintptr addr, int read)
 	}
 
 #ifdef PTENOEXEC
-	if((s->type & SG_NOEXEC) != 0 || s->flushme == 0)
+	if(pp != 0? (pp & SPexec) == 0: (s->type & SG_NOEXEC) != 0 || s->flushme == 0)
 		mmuphys |= PTENOEXEC;
 #endif
+	if(pp != 0 && (pp & SPwrite) == 0)
+		mmuphys = (mmuphys & ~PTEWRITE) | PTERONLY;
 
 	qunlock(&s->QLock);
 
@@ -315,7 +318,7 @@ fault(uintptr addr, uintptr pc, int read)
 {
 	Segment *s;
 	char *sps;
-	int pnd, ins, attr, i;
+	int pnd, ins, attr, i, pp, deny;
 
 	if(up == nil)
 		panic("fault: no user process pc=%#p addr=%#p", pc, addr);
@@ -356,15 +359,33 @@ fault(uintptr addr, uintptr pc, int read)
 			goto done;
 		}
 
-		if((attr & SG_FAULT) != 0
-		|| (read ? ((attr & SG_NOEXEC) != 0 || s->flushme == 0) && (addr & -BY2PG) == (pc & -BY2PG):
-			 (attr & SG_RONLY) != 0)) {
+		/*
+		 * 9space: a page with rights of its own (segprot) is accessed as
+		 * they say: none, read, write (and read), execute (and read)
+		 */
+		pp = (attr & SG_TYPE) == SG_PHYSICAL? 0: segpageprot(s, addr);
+		if(pp != 0)
+			deny = (attr & SG_FAULT) != 0 || (pp & (SPread|SPwrite|SPexec)) == 0
+			|| (read ? (pp & SPexec) == 0 && (addr & -BY2PG) == (pc & -BY2PG):
+				 (pp & SPwrite) == 0);
+		else
+			deny = (attr & SG_FAULT) != 0
+			|| (read ? ((attr & SG_NOEXEC) != 0 || s->flushme == 0) && (addr & -BY2PG) == (pc & -BY2PG):
+				 (attr & SG_RONLY) != 0);
+		if(deny) {
 			qunlock(&s->QLock);
 			segunref(s);
 			up->psstate = sps;
 			up->insyscall = ins;
 			if(up->kp && up->nerrlab)	/* for segio */
 				error(Eio);
+			/*
+			 * 9space: the kernel's access for a system call (a read
+			 * into a page without write) fails the call, as Linux's
+			 * EFAULT, where it would panic otherwise
+			 */
+			if(pp != 0 && up->nerrlab)
+				error(Eperm);
 			return -1;
 		}
 
@@ -400,7 +421,7 @@ fault(uintptr addr, uintptr pc, int read)
 			goto done;
 		}
 
-		if((i = fixfault(s, addr, read)) == -2){
+		if((i = fixfault(s, addr, read, pp)) == -2){
 			/* 9front-ng: no page there and none to make (sticky) */
 			segunref(s);
 			up->psstate = sps;

@@ -38,8 +38,10 @@ check "build sys/src/build/host/tests/guest with the port toolchain" buildtests 
 # qemu's icicle and sifive_u (riscv64 MACHINE=pf, um) have no rtc: the time starts at 0
 run=/tests/run
 case $objtype/$MACHINE in riscv64/pf|riscv64/um) run="nortc=1 /tests/run" ;; esac
-# on failure the console's end (check shows boot's output; the console goes with TMPD)
-boot(){ "$ROOT/sys/src/build/host/guest/boot-cli.sh" "$run" > "$TMPD/console" 2>&1 || { tr -d '\r' < "$TMPD/console" | tail -15; return 1; }; }
+# on failure the console's end (check shows boot's output; the console goes with TMPD).
+# /tests/run is one line for boot-cli: its wait (CMDWAIT) is the whole suite's, minutes
+# on an emulated arm64 or riscv64 (ldbltest), more than boot-cli's default of 60 s
+boot(){ CMDWAIT=${CMDWAIT:-900} "$ROOT/sys/src/build/host/guest/boot-cli.sh" "$run" > "$TMPD/console" 2>&1 || { tr -d '\r' < "$TMPD/console" | tail -15; return 1; }; }
 check "boot and run /tests/run" boot || { done_tests; exit; }
 tr -d '\r' < "$TMPD/console" | sed -n '/^== /,/^tests: /p' > "$TMPD/log"
 
@@ -51,5 +53,5 @@ while read -r st name; do
 	esac
 done < <(grep -E '^(ok|FAIL) ' "$TMPD/log")
 sed -n 's/^ldbltest: skipped: //p' "$TMPD/log" | while read -r why; do skip "guest: ldbltest" "$why"; done
-grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|apetest|ape9test|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
+grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|apetest|ape9test|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
 done_tests

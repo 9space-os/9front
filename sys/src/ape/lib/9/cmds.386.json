@@ -30,6 +30,7 @@
 			"segdetach.c",
 			"segflush.c",
 			"segfree.c",
+			"segprot.c",
 			"setmalloctag.c",
 			"setrealloctag.c",
 			"../../../libc/9sys/sysfatal.c",

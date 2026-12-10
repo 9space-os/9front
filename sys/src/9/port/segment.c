@@ -40,6 +40,7 @@ static struct Imagealloc
 Segment* (*_globalsegattach)(char*);
 /* 9front-ng: a pager's segment (devsegment.c): a page's address, waiting for one, the end */
 static Segment*	groupoverlap(Mgrp*, uintptr, uintptr);
+static int	setprot(Segment*, uintptr, uintptr, int);
 
 int	(*_pagerpa)(Pager*, uintptr, uintptr*);
 int	(*_pagerwait)(Pager*, uintptr);
@@ -442,6 +443,7 @@ putseg(Segment *s)
 				ft = entry;
 				np++;
 			}
+			free(pte->prot);
 			if(pte != (Pte*)(s+1))
 				free(pte);
 		}
@@ -486,15 +488,22 @@ ptealloc(Segment *s)
 	}
 	new->first = &new->pages[PTEPERTAB];
 	new->last = new->pages;
+	new->prot = nil;
 
 	return new;
 }
 
+/* nil: no memory for old's rights of its pages (new has no page yet) */
 static Pte*
 ptecpy(Pte *new, Pte *old)
 {
 	Page **src, **dst, *entry;
 
+	if(old->prot != nil){	/* 9space: the pages' rights go with them (segprot) */
+		if((new->prot = malloc(PTEPERTAB)) == nil)
+			return nil;
+		memmove(new->prot, old->prot, PTEPERTAB);
+	}
 	dst = &new->pages[old->first-old->pages];
 	new->first = dst;
 	for(src = old->first; src <= old->last; src++, dst++){
@@ -568,13 +577,14 @@ dupseg(int segno, int share)
 	for(i = 0; i < s->mapsize; i++){
 		if(s->map[i] != nil){
 			pte = ptealloc(n);
-			if(pte == nil){
+			if(pte != nil)
+				n->map[i] = pte;
+			if(pte == nil || ptecpy(pte, s->map[i]) == nil){
 				qunlock(&s->QLock);
 				poperror();
 				putseg(n);
 				error(Enomem);
 			}
-			n->map[i] = ptecpy(pte, s->map[i]);
 		}
 	}
 	n->used = s->used;
@@ -958,7 +968,7 @@ segfreemap(Segment *s, uintptr from, uintptr to)
 				goto done;
 		}
 
-		if(poff == 0) {
+		if(poff == 0 && pte->prot == nil) {	/* 9space: rights of its pages stay (segprot) */
 			s->map[i] = nil;
 			if(pte == (Pte*)(s+1))
 				s->freepte = pte;
@@ -1089,6 +1099,7 @@ ibrk(int segno, uintptr newtop)
 			qunlock(&s->QLock);
 			error(Einuse);
 		}
+		setprot(s, newtop, s->top, 0);	/* 9space: grown again, they have the segment's rights */
 		if(!segfreemap(s, newtop, s->top))
 			goto done;	/* skip flushmmu() */
 		s->top = newtop;
@@ -1544,7 +1555,7 @@ done:
 }
 
 static int
-segflush1(Segment *s, uintptr from, uintptr to)
+segflush1(Segment *s, uintptr from, uintptr to, int)
 {
 	if((s->type & SG_NOEXEC) != 0)
 		return 0;
@@ -1573,7 +1584,7 @@ segflush1(Segment *s, uintptr from, uintptr to)
 }
 
 static int
-segfree1(Segment *s, uintptr from, uintptr to)
+segfree1(Segment *s, uintptr from, uintptr to, int)
 {
 	uintptr afrom, ato;
 	int fill;
@@ -1663,12 +1674,125 @@ segfree1(Segment *s, uintptr from, uintptr to)
 	}
 }
 
+/*
+ * 9space: segprot(2), rights of a segment's pages of their own, within the
+ * segment's (Pte.prot): v is 0 (the segment's rights again) or SPset and
+ * the rights.  Kept by segfree (the pages come back zeroed with them), by
+ * fork (dupseg copies them) and while a page is swapped; brk's shrinking
+ * drops them (ibrk).  A Pte's array goes when no page of it has rights of
+ * its own.  Must be called with s locked.  Returns 1 if a page of the
+ * range is there (the other processes of the segment have their TLBs
+ * flushed here, the caller flushes its own), else 0; -1 without memory
+ * (the rights of the range before it are set).
+ */
 static int
-withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr))
+setprot(Segment *s, uintptr from, uintptr to, int v)
+{
+	uintptr soff;
+	int i, j, k, flush;
+	Pte *pte;
+	Page *p;
+
+	from &= ~(BY2PG-1);
+	to = PGROUND(to);
+	flush = 0;
+	for(; from < to; from += BY2PG){
+		soff = from - s->base;
+		i = soff/PTEMAPMEM;
+		if(i >= s->mapsize)
+			break;
+		j = (soff & (PTEMAPMEM-1))/BY2PG;
+		pte = s->map[i];
+		if(v == 0 && (pte == nil || pte->prot == nil)){
+			/* no page of this Pte has rights of its own: on to the next */
+			from = s->base + (uintptr)(i+1)*PTEMAPMEM - BY2PG;
+			continue;
+		}
+		if(pte == nil){
+			if((pte = ptealloc(s)) == nil){
+				flush = -1;
+				break;
+			}
+			s->map[i] = pte;
+		}
+		if(pte->prot == nil && (pte->prot = mallocz(PTEPERTAB, 1)) == nil){
+			flush = -1;
+			break;
+		}
+		if(pte->prot[j] != v){
+			pte->prot[j] = v;
+			p = pte->pages[j];
+			if(!pagedout(p)){
+				if(flush == 0)
+					flush = 1;
+				if((v & SPexec) != 0)
+					settxtflush(p, 1);	/* written before, executed now: the icache */
+			}
+		}
+		/* the Pte's last page of the range: its array goes if no page has rights */
+		if(v == 0 && (j == PTEPERTAB-1 || from+BY2PG >= to)){
+			for(k = 0; k < PTEPERTAB && pte->prot[k] == 0; k++)
+				;
+			if(k == PTEPERTAB){
+				free(pte->prot);
+				pte->prot = nil;
+			}
+		}
+	}
+	if(flush != 0 && s->Ref.ref > 1)
+		procflushseg(s);
+	return flush;
+}
+
+/* 9space: a page's rights of its own (0: the segment's); s locked */
+int
+segpageprot(Segment *s, uintptr addr)
+{
+	uintptr soff;
+	Pte *pte;
+
+	soff = addr - s->base;
+	if(soff/PTEMAPMEM >= s->mapsize)
+		return 0;
+	pte = s->map[soff/PTEMAPMEM];
+	if(pte == nil || pte->prot == nil)
+		return 0;
+	return pte->prot[(soff & (PTEMAPMEM-1))/BY2PG];
+}
+
+enum {
+	/* segprot1's errors besides setprot's -1 */
+	Segbadtype	= -2,
+	Segbadright	= -3,
+};
+
+static int
+segprot1(Segment *s, uintptr from, uintptr to, int prot)
+{
+	switch(s->type & SG_TYPE){
+	case SG_DATA:
+	case SG_BSS:
+	case SG_STACK:
+	case SG_SHARED:
+		break;
+	default:
+		/* text (its pages and their map shared by every process of the image), physical, fixed, sticky */
+		return Segbadtype;
+	}
+	if(prot == SPdefault)
+		return setprot(s, from, to, 0);
+	if(((prot & SPwrite) != 0 && (s->type & SG_RONLY) != 0)
+	|| ((prot & SPexec) != 0 && (s->type & SG_NOEXEC) != 0))
+		return Segbadright;	/* only narrower than the segment's */
+	return setprot(s, from, to, SPset|prot);
+}
+
+static int
+withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr, int), int arg)
 {
 	uintptr from, to, top;
 	Segment *s;
-	int flush;
+	int flush, r;
 
 	from = (uintptr)va;
 	to = from + len;
@@ -1676,6 +1800,7 @@ withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr))
 		error(Ebadarg);
 
 	flush = 0;
+	r = 0;
 	while(from < to){
 		s = segref(from, 1);	/* 9front-ng: another of the memory image may detach it */
 		if(s == nil){
@@ -1684,20 +1809,27 @@ withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr))
 			error(Ebadarg);
 		}
 		top = s->top;
-		if(to <= top){
-			flush |= (*fun)(s, from, to);
-			qunlock(&s->QLock);
-			segunref(s);
-			break;
-		}
-		flush |= (*fun)(s, from, top);
+		r = (*fun)(s, from, to <= top? to: top, arg);
 		qunlock(&s->QLock);
 		segunref(s);
+		if(r < 0)
+			break;
+		flush |= r;
+		if(to <= top)
+			break;
 		from = top;
 	}
 
 	if(flush)
 		flushmmu();
+	switch(r){
+	case -1:
+		error(Enomem);
+	case Segbadtype:
+		error(Ebadarg);
+	case Segbadright:
+		error(Eperm);
+	}
 
 	return 0;
 }
@@ -1705,13 +1837,30 @@ withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr))
 int
 segflush(void *va, uintptr len)
 {
-	return withsegrange(va, len, segflush1);
+	return withsegrange(va, len, segflush1, 0);
 }
 
 int
 segfree(void *va, uintptr len)
 {
-	return withsegrange(va, len, segfree1);
+	return withsegrange(va, len, segfree1, 0);
+}
+
+/*
+ * 9space: segprot(2): the pages of [va, va+len) get the rights prot
+ * (SPread|SPwrite|SPexec, any of them, none: no access) or SPdefault
+ * (their segment's again); never write and execute at once (W^X).
+ */
+int
+segprot(void *va, uintptr len, int prot)
+{
+	if(((uintptr)va & (BY2PG-1)) != 0)
+		error(Ebadarg);
+	if(prot != SPdefault && (prot & ~(SPread|SPwrite|SPexec)) != 0)
+		error(Ebadarg);
+	if((prot & (SPwrite|SPexec)) == (SPwrite|SPexec))
+		error(Ewx);
+	return withsegrange(va, len, segprot1, prot);
 }
 
 void

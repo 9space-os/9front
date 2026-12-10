@@ -105,6 +105,7 @@ extern	void*	_SEGBRK(void*, void*);
 extern	int	_SEGDETACH(void*);
 extern	int	_SEGFLUSH(void*, unsigned long);
 extern	int	_SEGFREE(void*, unsigned long);
+extern	int	_SEGPROT(void*, unsigned long, int);	/* 9space */
 extern	long long	_SEEK(int, long long, int);
 extern	int	_SLEEP(long);
 extern	int	_STAT(const char*, unsigned char*, int);

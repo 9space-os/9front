@@ -20,6 +20,7 @@ OFILES=\
 	segdetach.$O\
 	segflush.$O\
 	segfree.$O\
+	segprot.$O\
 	setmalloctag.$O\
 	setrealloctag.$O\
 	sysfatal.$O\

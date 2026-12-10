@@ -264,6 +264,12 @@ syscallfmt(ulong syscallno, uintptr pc, uchar *list)
 		i[0] = ARG(list, int);
 		fmtprint(&fmt, "%#p %d", v, i[0]);
 		break;
+	case SEGPROT:	/* 9space */
+		v = ARG(list, void*);
+		p = ARG(list, uintptr);
+		i[0] = ARG(list, int);
+		fmtprint(&fmt, "%#p %llud %#ux", v, (uvlong)p, i[0]);
+		break;
 	case TSEMACQUIRE:
 		v = ARG(list, int*);
 		l = ARG(list, ulong);

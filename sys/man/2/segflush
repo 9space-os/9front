@@ -1,6 +1,6 @@
 .TH SEGFLUSH 2
 .SH NAME
-segflush \- flush instruction and data caches
+segflush, segprot \- flush instruction and data caches, set the rights of pages
 .SH SYNOPSIS
 .B #include <u.h>
 .br
@@ -8,6 +8,9 @@ segflush \- flush instruction and data caches
 .PP
 .B
 int	segflush(void *va, usize len)
+.PP
+.B
+int	segprot(void *va, usize len, int prot)
 .PP
 .SH DESCRIPTION
 .I Segflush
@@ -30,8 +33,67 @@ Correct use of
 .I segflush
 depends on an understanding of the cache architecture of the specific
 machine.
+.PP
+.I Segprot
+gives the pages from
+.I va
+(a page boundary) to
+.IB va + len
+(rounded up to the nearest page boundary) rights of their own,
+narrower than their segment's:
+.I prot
+is
+.B SEGPNONE
+(no access at all) or any of
+.B SEGPREAD
+(read),
+.B SEGPWRITE
+(write and read)
+and
+.B SEGPEXEC
+(execute and read), but never
+.B SEGPWRITE
+and
+.B SEGPEXEC
+together (W^X: memory is written, then made executable);
+.B SEGPDEFAULT
+gives the pages their segment's rights again.
+An access the rights do not allow is a fault
+.RB ( "sys: trap: fault read" ,
+.BR write ),
+the system's on behalf of a system call (a
+.IR read (2)
+into a page without write) makes the call fail.
+A page made executable has its instruction cache flushed, as by
+.IR segflush ;
+nothing else is needed.
+.PP
+The rights belong to the segment: every process that has it attached
+(the processes of a program sharing their memory,
+.IR rfork (2),
+and those that attached a segment of
+.IR segment (3))
+sees them;
+.IR fork
+copies them,
+.IR segfree
+keeps them, and
+shrinking a segment with
+.IR segbrk (2)
+or
+.IR brk (2)
+takes them away with its pages.
+Pages of data, bss, stack and shared segments have rights of their own;
+a text segment's (shared by every process running the program) and
+physical, fixed and sticky segments' do not.
+Write is given only in a segment that has it, execute only in one that
+is not marked no-execute (the stack);
+on 386, which has no no-execute bit in its page tables, a page is
+executable where it can be read.
 .SH SOURCE
 .B /sys/src/libc/9syscall
+.br
+.B /sys/src/9/port/segment.c
 .SH SEE ALSO
 .IR segattach (2),
 .IR segbrk (2)
@@ -40,3 +102,8 @@ machine.
 .SH DIAGNOSTICS
 Sets
 .IR errstr .
+.SH BUGS
+.I Segprot
+is 9space's own; 9front has no rights of single pages.
+A range across several segments that fails part way keeps the rights
+given before the failure.

@@ -391,6 +391,22 @@ struct Pte
 	Page	*pages[PTEPERTAB];	/* Page map for this chunk of pte */
 	Page	**first;		/* First used entry */
 	Page	**last;			/* Last used entry */
+	uchar	*prot;			/* 9space: segprot(2)'s rights, a byte per page (nil: none has any) */
+};
+
+/*
+ * 9space: a page's rights of its own (segprot(2)): Pte.prot's byte is 0
+ * (the segment's rights) or SPset with the rights the page has.  SPread,
+ * SPwrite and SPexec are libc.h's SEGPREAD, SEGPWRITE and SEGPEXEC,
+ * SPdefault its SEGPDEFAULT (back to the segment's rights).
+ */
+enum
+{
+	SPread		= 1,
+	SPwrite		= 2,
+	SPexec		= 4,
+	SPdefault	= 8,
+	SPset		= 0x80,
 };
 
 /* Segment types */
