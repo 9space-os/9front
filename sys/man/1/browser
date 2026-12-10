@@ -174,7 +174,23 @@ names another directory)
 .IR servoshell 's
 settings
 .RB ( /tmp/servo
-where the home cannot be written, as on the live CD)
+where the home cannot be written, as on the live CD); its
+.B prefs.json
+(name and value, a JSON object) is read at each start.
+The pages
+.B servo:config
+(all preferences, as other browsers'
+.BR about:config )
+and
+.B servo:preferences
+write a change back into it at once; a value set back to its default leaves the
+file, entries written by hand stay.
+An option
+.B --pref
+.IB name = value
+of
+.I servoshell
+holds for that run only.
 .TP
 .B /tmp/browser.webfs.log
 .IR webfs-rs 's
