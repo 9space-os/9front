@@ -29,7 +29,8 @@
 # of mcp-guest.sh: vktri, ui, SDL and eframetest in its windows as GPU
 # buffers (wsysvk.rc), memory running out (wsysnoswap.rc), the GPU
 # composing (wsyscomp.rc), a Vulkan window outliving its wsys
-# (wsysagain.rc), the frames' order (wsysorder.rc), ui's damage reaching
+# (wsysagain.rc), the frames' order (wsysorder.rc), a Vulkan window moved
+# while it draws, at scale 2 (wsysmove.rc), ui's damage reaching
 # wsys (uidamage.rc), the driver restarted under it (wsysback.rc). Last: vkcube in a rio window, resized, quit
 # with q (riovk.rc).
 # usage: bash sys/src/build/host/tests/gpu/run.sh   (amd64 only; needs a build)
@@ -380,6 +381,8 @@ if [ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] &&
 		cp "$HERE/wsyscomp.rc" "$HERE/root/tests/wsyscomp"
 		cp "$HERE/wsysnoswap.rc" "$HERE/root/tests/wsysnoswap"
 		cp "$HERE/wsyssup.rc" "$HERE/root/tests/wsyssup"
+		cp "$HERE/wsysmove.rc" "$HERE/root/tests/wsysmove"
+		chmod +x "$HERE/root/tests/wsysmove"
 		# a hang's kernel stacks (bootwsys): the procs' and the kernel run
 		cp "$HERE/kstacks.rc" "$HERE/root/tests/kstacks"
 		cmp -s "$ROOT/$KBIN" "$HERE/root/tests/9pc64.elf" || cp "$ROOT/$KBIN" "$HERE/root/tests/9pc64.elf"
@@ -450,6 +453,18 @@ if [ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] &&
 			check "wsys: eframe's frames go to wsys as GPU buffers (not copied)" grep -qE 'eframe: wsi plan9: [^ ]+: wsys$' "$TMPD/logwsys"
 			grep -E '^eframe: ok (wgpu adapter|[0-9]+ frames)' "$TMPD/logwsys" | sed 's/^/  /'
 		fi
+		# 9space: a window moved while it draws (wsysmove.rc), at scale 2 (the
+		# border 8, not rio's 4): Mesa's plan9win.c finds the moved window's
+		# image again (wsys keeps its name, the origin changes), so the size
+		# stays and copies land where the window is
+		check "boot with virtio-gpu-gl, wsys: a Vulkan window moved while it draws" bootwsys "/tests/wsys -S 2 ${WSYSFLAGS:-} -x -i /tests/wsysmove"
+		tr -d '\r' < "$TMPD/consolewsys" > "$TMPD/logmove"
+		grep -E '^(move: |(gpu|copy): (ok [0-9]+ frames|ok window changed|FAIL))' "$TMPD/logmove" | sed 's/^/  /'
+		for m in gpu copy; do
+			check "wsys move ($m): the window moved" grep -q "^move: $m: window" "$TMPD/logmove"
+			check "wsys move ($m): the size stays after the move (no out of date)" bash -c "! grep -q '^$m: ok window changed size' '$TMPD/logmove'"
+			check "wsys move ($m): vktri's pixels where the window is now: all passed" grep -q "^$m: vktri: all passed" "$TMPD/logmove"
+		done
 		# 9space: memory runs out in a window of wsys (wsysnoswap.rc): the
 		# pager kills memhog's children (a window's program), never wsys
 		# (noswap, wsys(4)); each child is half wsys' size

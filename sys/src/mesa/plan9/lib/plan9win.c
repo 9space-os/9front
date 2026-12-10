@@ -98,16 +98,14 @@ readkept(const char *path, char *buf, int n, int omode)
 }
 
 /*
- * a window of wsys: its border, as wide as wsys' scale makes it (not
- * rio's Borderwidth); its ctl (wsys(4)) says where the content is on the
- * screen, image i is the window with the border.  -1 if it is not one
- * of wsys'
+ * a window of wsys: where its content is on the screen, from its ctl
+ * (wsys(4)); -1 if it is not one of wsys'
  */
 static int
-wsysborder(const char *name, Image *i)
+wsyscontent(const char *name, Rectangle *cr)
 {
 	char b[256], path[160], *f[12];
-	int n, x0;
+	int n;
 
 	if(name != nil && name[0] != '/'){
 		/* an image's name: the process's window's (its ctl is /dev/ctl) or not known */
@@ -125,9 +123,26 @@ wsysborder(const char *name, Image *i)
 	b[n] = 0;
 	if(tokenize(b, f, nelem(f)) != 10)
 		return -1;
-	x0 = atoi(f[1]);
-	n = x0 - i->r.min.x;
-	return n >= 0 && n <= 64 ? n : -1;
+	*cr = Rect(atoi(f[1]), atoi(f[2]), atoi(f[3]), atoi(f[4]));
+	return 0;
+}
+
+/*
+ * the border of a wsys window whose content is cr, image i the window
+ * with the border (as wide as wsys' scale makes it, not rio's
+ * Borderwidth); -1 if i is not around cr: a window wsys moved, whose
+ * image keeps its name while its origin changes (rio's gets a new name)
+ */
+static int
+wsysborder(Image *i, Rectangle cr)
+{
+	int n;
+
+	n = cr.min.x - i->r.min.x;
+	if(n < 0 || n > 64 || cr.min.y - i->r.min.y != n ||
+	   i->r.max.x - cr.max.x != n || i->r.max.y - cr.max.y != n)
+		return -1;
+	return n;
 }
 
 /* the window by name, again if its image's name changed (rio renames on resize) */
@@ -137,6 +152,8 @@ window(const char *name)
 	char wname[128], path[160];
 	const char *key;
 	Win *w, *lru;
+	Image *again;
+	Rectangle cr;
 	int n, i, border;
 
 	if(disp == nil){
@@ -197,8 +214,16 @@ window(const char *name)
 	snprint(w->key, sizeof w->key, "%s", key);
 	snprint(w->name, sizeof w->name, "%s", wname);
 Found:
-	if((i = wsysborder(name, w->img)) >= 0)
-		border = i;
+	if(wsyscontent(name, &cr) == 0){
+		if(wsysborder(w->img, cr) < 0 && (again = namedimage(disp, wname)) != nil){
+			/* moved by wsys: its image again, at the new origin (what
+			 * it shows moved with it: last stays) */
+			freeimage(w->img);
+			w->img = again;
+		}
+		if((i = wsysborder(w->img, cr)) >= 0)
+			border = i;
+	}
 	w->border = border;
 	w->used = ++usegen;
 	curwin = w;

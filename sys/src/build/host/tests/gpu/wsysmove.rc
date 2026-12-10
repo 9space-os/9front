@@ -1,0 +1,45 @@
+#!/bin/rc
+# run by wsys -S 2 -x -i (sys/src/build/host/tests/gpu/run.sh): vktri in a
+# window of wsys, moved by its ctl (rect, the same size) while it draws,
+# by GPU buffers and by copy (WSI_PLAN9_COPY=1).  wsys keeps a moved
+# window's image name and changes its origin; Mesa's plan9win.c must find
+# the window's image again, else its border is taken as rio's (4, not
+# the scale's 8) and every present says the size changed (vktri: "window
+# changed size") and copies land where the window was.  The logs at the end
+rm -f /tmp/wmove.log /tmp/wmovecopy.log /tmp/wmoved.log
+fn waitexit { # log
+	n=0
+	while(! grep -s '^wsysvk: exit' $1 && test $n -lt 600){ sleep 0.1; n=`{echo $n+1 | hoc} }
+}
+# wsys' tree: a directory n for each window (wsys(4))
+mount -c $wsys /n/wsys
+fn newest {
+	ls -p /n/wsys | grep '^[0-9]+$' | sort -n | tail -1
+}
+# GPU buffers: the pixels from /dev/screen, what wsys shows (screen); by
+# copy: from the window's image in draw(3), where the copies go
+for(m in gpu copy){
+	log=/tmp/wmove.log
+	how=screen
+	if(~ $m copy){
+		log=/tmp/wmovecopy.log
+		how=copy
+	}
+	before=`{newest}
+	window -r 100 100 740 580 /tests/wsysvktri $log $how 4
+	n=0
+	while(~ `{newest} $before && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+	w=`{newest}
+	sleep 1.5
+	r=`{cat /n/wsys/$w/ctl}
+	# 120 to the right, 60 down, the same size
+	x0=`{echo $r(2)+120 | hoc}; y0=`{echo $r(3)+60 | hoc}
+	x1=`{echo $r(4)+120 | hoc}; y1=`{echo $r(5)+60 | hoc}
+	echo rect $x0 $y0 $x1 $y1 >/n/wsys/$w/ctl
+	echo move: $m: window $w from $r(2) $r(3) to `{cat /n/wsys/$w/ctl} >>/tmp/wmoved.log
+	# (not into $log: vktri writes it at its own offset)
+	waitexit $log
+}
+cat /tmp/wmoved.log
+sed 's/^/gpu: /' /tmp/wmove.log
+sed 's/^/copy: /' /tmp/wmovecopy.log
