@@ -2,8 +2,8 @@
 //
 //! 9P2000 (intro(5)) for 9space's file servers in Rust: the messages a
 //! file server receives (parse, T), its answers (R), and the messages
-//! taken whole from what a connection delivers (Frames). Used by wsys(4)
-//! and ui(4); once here instead of a copy in each.
+//! taken whole from what a connection delivers (Frames). Used by wsys(4),
+//! ui(4) and the browser's webfs-rs; once here instead of a copy in each.
 
 pub const QTDIR: u8 = 0x80;
 pub const DMDIR: u32 = 0x8000_0000;
