@@ -259,6 +259,10 @@ _apetrapnote(void *u, char *msg)
 	return 0;
 }
 
+#ifdef __GNUC_MINOR__
+extern void __pthread_killothers(void) __attribute__((weak));	/* gnu/pthread.c, if linked (as _exit.c) */
+#endif
+
 /* this is registered in _envsetup */
 int
 _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc ignored the difference */
@@ -305,6 +309,10 @@ _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc i
 	 */
 	if(i == NSIGTAB || sigtab[i].num != SIGKILL)
 		_doatexits();
+#ifdef __GNUC_MINOR__
+	else if(__pthread_killothers)
+		__pthread_killothers();	/* 9space: the program's other threads end too, as _exit ends them (a killed vkcube's threads kept its memory) */
+#endif
 	_NOTED(1); /* NDFLT */
 	return 0;
 }
