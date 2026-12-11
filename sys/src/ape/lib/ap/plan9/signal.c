@@ -27,6 +27,7 @@ static struct {
 	{"sys: trap: arithmetic overflow",	SIGFPE},
 	/* 9space: the names amd64's and 386's kernels give (pc64/trap.c excname): ud2, a division by zero, a general protection fault */
 	{"sys: trap: invalid opcode",		SIGILL},
+	{"sys: trap: unknown",			SIGILL},	/* 9space: arm64's undefined instruction (arm64/trap.c, EC 0: udf, SpiderMonkey's wasm trap) */
 	{"sys: trap: divide error",		SIGFPE},
 	{"sys: trap: general protection violation",	SIGSEGV},
 	{"abort",				SIGABRT},

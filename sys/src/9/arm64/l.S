@@ -161,7 +161,6 @@ mmudisable:
 	/* nTWE */	| 1<<18 \
 	/* RES0 */	| 1<<17 \
 	/* nTWI */	| 1<<16 \
-	/* UCT */	| 1<<15 \
 	/* DZE */	| 1<<14 \
 	/* RES0 */	| 1<<13 \
 	/* RES0 */	| 1<<10 \
@@ -173,7 +172,8 @@ mmudisable:
 	/* RES1 */	( 3<<28 \
 	/* RES1 */	| 3<<22 \
 	/* RES1 */	| 1<<20 \
-	/* RES1 */	| 1<<11 )
+	/* RES1 */	| 1<<11 \
+	/* UCT */	| 1<<15 )	/* 9space: user mode reads CTR_EL0, the cache line sizes (as Linux; libgcc's __clear_cache, SpiderMonkey's JIT) */
 #define SCTLRMMU \
 	/* I */		( 1<<12 \
 	/* C */		| 1<<2 \
