@@ -6,7 +6,9 @@
  * call's access to a page without the right fails the call (no panic); a
  * fork copies the rights, the processes sharing memory see them; segfree
  * keeps them, segbrk's shrinking takes them away; refused for the text
- * and beyond a segment's rights (execute on the stack).  An access that
+ * and beyond a segment's rights (execute on the stack); rights of a whole
+ * segment (a large reservation without access, its accessible part with
+ * rights of its own: a wasm memory's guard region).  An access that
  * should fault is made in a child, whose note handler exits with the note.
  * Prints "ok ..." / "FAIL ..." lines and a summary.
  */
@@ -274,6 +276,50 @@ rights(char *seg, uchar *p)
 #endif
 }
 
+/*
+ * a whole segment without access, its first pages with read and write of
+ * their own (a wasm memory and its guard region): 6 GiB on 64-bit machines
+ */
+static void
+whole(void)
+{
+	uchar *p;
+	uintptr len;
+	char *m, want[64];
+	char *name = "whole";
+
+	len = sizeof(uintptr) == 8 ? 6ULL<<30 : 64<<20;
+	p = segattach(0, "memory", nil, len);
+	if(p == (uchar*)-1){
+		fail("%s: segattach %lld: %r", name, (vlong)len);
+		return;
+	}
+	check(segprot(p, len, SEGPNONE) == 0, "%s: no access to %lld bytes (%r)", name, (vlong)len);
+	check(segprot(p, 2*Pg, SEGPREAD|SEGPWRITE) == 0, "%s: two pages read and write (%r)", name);
+	p[0] = 1;
+	p[2*Pg-1] = 2;
+	check(p[0] == 1 && p[2*Pg-1] == 2, "%s: written", name);
+	m = access1(p+2*Pg, Read, RFMEM);
+	snprint(want, sizeof want, "addr=%#p", p+2*Pg);
+	check(strstr(m, "fault read") != nil && strstr(m, want) != nil, "%s: read past them faults (%s)", name, m);
+	faults(name, p+len-Pg, Write, RFMEM, 1);
+	faults(name, p+(len>>1), Read, 0, 1);
+	check(segprot(p+2*Pg, 2*Pg, SEGPREAD|SEGPWRITE) == 0, "%s: grown by two pages (%r)", name);
+	faults(name, p+3*Pg, Write, RFMEM, 0);
+	faults(name, p+4*Pg, Write, RFMEM, 1);
+	check(segprot(p+8*Pg, Pg, SEGPDEFAULT) == 0, "%s: SEGPDEFAULT on a page (%r)", name);
+	faults(name, p+8*Pg, Write, RFMEM, 0);
+	faults(name, p+9*Pg, Read, RFMEM, 1);
+	check(segprot(p, 2*Pg, SEGPREAD) == 0, "%s: read only (%r)", name);
+	faults(name, p, Write, RFMEM, 1);
+	check(p[2*Pg-1] == 2, "%s: still read", name);
+	check(segprot(p, len, SEGPDEFAULT) == 0, "%s: SEGPDEFAULT on all (%r)", name);
+	check(p[0] == 1, "%s: the pages kept", name);
+	faults(name, p+Pg, Write, RFMEM, 0);
+	faults(name, p+len-Pg, Write, RFMEM, 0);
+	segdetach(p);
+}
+
 void
 main(int, char**)
 {
@@ -298,6 +344,8 @@ main(int, char**)
 	else
 		faults(name, p+3*Pg, Write, 0, 0);
 	segdetach(p);
+
+	whole();
 
 	/* the bss (malloc's memory) */
 	q = sbrk(6*Pg);

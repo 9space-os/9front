@@ -86,6 +86,17 @@ takes them away with its pages.
 Pages of data, bss, stack and shared segments have rights of their own;
 a text segment's (shared by every process running the program) and
 physical, fixed and sticky segments' do not.
+A range covering a whole segment gives the segment itself the rights:
+they hold for each page without rights of its own, at no cost per page,
+so a large reservation without access (a guard region) is one call
+.RB ( SEGPNONE
+over a segment of
+.IR segment (3)),
+and the pages then given rights of their own are its accessible part;
+.B SEGPDEFAULT
+over the whole segment takes both away, over a part of such a
+segment it gives the pages read and write (only read in a read-only
+segment).
 Write is given only in a segment that has it, execute only in one that
 is not marked no-execute (the stack);
 on 386, which has no no-execute bit in its page tables, a page is

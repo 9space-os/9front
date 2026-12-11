@@ -480,6 +480,7 @@ struct Segment
 	uintptr	flen;		/* length of segment in file */
 
 	int	flushme;	/* maintain icache for this segment */
+	uchar	prot;		/* 9space: segprot(2) of the whole segment: the rights of each page without its own (0: the type's) */
 	Image	*image;		/* text in file attached to this segment */
 	Physseg *pseg;
 	ulong	*profile;	/* Tick profile area */

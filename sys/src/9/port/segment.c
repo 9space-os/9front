@@ -80,6 +80,7 @@ newseg(int type, uintptr base, ulong size)
 	s->firstproc = conf.nproc;
 	s->lastproc = -1;
 	s->segno = -1;
+	s->prot = 0;
 
 	switch(type & SG_TYPE){
 	case SG_TEXT:
@@ -590,6 +591,7 @@ dupseg(int segno, int share)
 	n->used = s->used;
 	n->swapped = s->swapped;
 	n->flushme = s->flushme;
+	n->prot = s->prot;	/* 9space: the whole segment's rights (segprot) */
 	if(s->Ref.ref > 1)
 		procflushseg(s);
 	qunlock(&s->QLock);
@@ -1684,7 +1686,48 @@ segfree1(Segment *s, uintptr from, uintptr to, int)
  * range is there (the other processes of the segment have their TLBs
  * flushed here, the caller flushes its own), else 0; -1 without memory
  * (the rights of the range before it are set).
+ *
+ * A range that is the whole segment sets Segment.prot, the rights of
+ * every page without its own, and drops the pages' own: so a large
+ * reservation without access (a wasm memory's guard region, gigabytes)
+ * costs no byte per page; the pages then given rights of their own (the
+ * memory's accessible part) have them in Pte.prot as before.  v 0 on a
+ * part of such a segment gives the pages read and write (unless the
+ * segment is read only), not Segment.prot.
  */
+static int
+setwhole(Segment *s, int v)
+{
+	int i, j, flush;
+	Pte *pte;
+	Page *p;
+
+	flush = 0;
+	if(s->prot != v)
+		flush = s->used != 0;
+	s->prot = v;
+	for(i = 0; i < s->mapsize; i++){
+		if((pte = s->map[i]) == nil)
+			continue;
+		for(j = 0; j < PTEPERTAB; j++){
+			p = pte->pages[j];
+			if(pagedout(p))
+				continue;
+			if(pte->prot != nil && pte->prot[j] != v)
+				flush = 1;
+			if((v & SPexec) != 0 && (pte->prot == nil || pte->prot[j] != v))
+				settxtflush(p, 1);	/* written before, executed now: the icache */
+		}
+		if(pte->prot != nil){
+			free(pte->prot);
+			pte->prot = nil;
+		}
+	}
+	if(flush != 0 && s->Ref.ref > 1)
+		procflushseg(s);
+	return flush;
+}
+
 static int
 setprot(Segment *s, uintptr from, uintptr to, int v)
 {
@@ -1695,6 +1738,8 @@ setprot(Segment *s, uintptr from, uintptr to, int v)
 
 	from &= ~(BY2PG-1);
 	to = PGROUND(to);
+	if(from <= s->base && to >= s->top)
+		return setwhole(s, v);
 	flush = 0;
 	for(; from < to; from += BY2PG){
 		soff = from - s->base;
@@ -1744,7 +1789,7 @@ setprot(Segment *s, uintptr from, uintptr to, int v)
 	return flush;
 }
 
-/* 9space: a page's rights of its own (0: the segment's); s locked */
+/* 9space: a page's rights (segprot): its own, else the whole segment's (0: the type's); s locked */
 int
 segpageprot(Segment *s, uintptr addr)
 {
@@ -1753,10 +1798,10 @@ segpageprot(Segment *s, uintptr addr)
 
 	soff = addr - s->base;
 	if(soff/PTEMAPMEM >= s->mapsize)
-		return 0;
+		return s->prot;
 	pte = s->map[soff/PTEMAPMEM];
-	if(pte == nil || pte->prot == nil)
-		return 0;
+	if(pte == nil || pte->prot == nil || pte->prot[(soff & (PTEMAPMEM-1))/BY2PG] == 0)
+		return s->prot;
 	return pte->prot[(soff & (PTEMAPMEM-1))/BY2PG];
 }
 
@@ -1779,8 +1824,12 @@ segprot1(Segment *s, uintptr from, uintptr to, int prot)
 		/* text (its pages and their map shared by every process of the image), physical, fixed, sticky */
 		return Segbadtype;
 	}
-	if(prot == SPdefault)
+	if(prot == SPdefault){
+		/* on a part of a segment with rights of its own (Segment.prot): read and write */
+		if(s->prot != 0 && (from > s->base || to < s->top))
+			return setprot(s, from, to, SPset|SPread|((s->type & SG_RONLY) != 0? 0: SPwrite));
 		return setprot(s, from, to, 0);
+	}
 	if(((prot & SPwrite) != 0 && (s->type & SG_RONLY) != 0)
 	|| ((prot & SPexec) != 0 && (s->type & SG_NOEXEC) != 0))
 		return Segbadright;	/* only narrower than the segment's */
