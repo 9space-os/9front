@@ -43,7 +43,9 @@
 # the browser (BROWSER_DIR: its out/$objtype, ./build.sh there) as /$objtype/bin/servoshell
 # and webfs-rs, /rc/bin/browser (browser(1)) and /sys/lib/browser (its licences, the MPL's
 # source offer); it needs the ui and gpu groups (PROFILE full: wsys and the fonts, a GPU
-# driver for Servo's drawing).
+# driver for Servo's drawing). KEEN=1: keen, the coding agent (KEEN_DIR, tools/keen: its
+# scripts/cd-files.sh builds it with 9space's Go) as /$objtype/bin/keenfs and Keen (its
+# acme client), with /sys/lib/keen (an example configuration, the licences).
 # /lib/firmware: linux-firmware's WLAN and GPU firmware (sys/src/build/host/guest/firmware.spec,
 # checked against firmware.list; the GPUs' in the gpu group); FIRMWARE=0: none
 # (dist/bin/mkfirmware makes an archive of the firmware alone).
@@ -55,11 +57,11 @@
 # public key, the replica's db and log as of this CD). dir.list: each path's
 # mode and owners as the CD has them (sys/src/build/host/guest/proto.py -l).
 #
-# usage: [objtype=386|riscv64] [PROFILE=p] [DEV=list] [MCP=1] [BROWSER=1] [FIRMWARE=0] [REPLICA_DIR=d REPLICA_KEY=k REPLICA_URL=u]
+# usage: [objtype=386|riscv64] [PROFILE=p] [DEV=list] [MCP=1] [BROWSER=1] [KEEN=1] [FIRMWARE=0] [REPLICA_DIR=d REPLICA_KEY=k REPLICA_URL=u]
 #        sys/src/build/host/guest/stage-dist.sh dir
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
-. "$ROOT/sys/src/build/lib/paths.sh"	# GCC_DIR, RUST_DIR, GO_DIR, CLANG_DIR, MCP_DIR, DISTFILES (the distribution's paths.env)
+. "$ROOT/sys/src/build/lib/paths.sh"	# GCC_DIR, RUST_DIR, GO_DIR, CLANG_DIR, MCP_DIR, KEEN_DIR, DISTFILES (the distribution's paths.env)
 OUT=${1:?usage: stage-dist.sh dir}
 DIST=$ROOT/sys/lib/dist
 VIEW=$(mktemp -d)
@@ -369,18 +371,35 @@ if [ "${BROWSER:-0}" = 1 ]; then
 	LC_ALL=C sort -u -o "$OUT.list" "$OUT.list"
 	echo "stage-dist: the browser: $(tr '\n' ' ' < "$OUT.browser")" >&2
 fi
+# keen (KEEN=1; KEEN_DIR, tools/keen): the agent as a file system (keenfs, /mnt/keen) and
+# Keen in acme; any profile (acme is in all). Its scripts/cd-files.sh builds them with
+# 9space's Go for objtype and names its files
+if [ "${KEEN:-0}" = 1 ]; then
+	[ -f "$KEEN_DIR/scripts/cd-files.sh" ] || { echo "stage-dist: KEEN=1: no keen in $KEEN_DIR (dist/bin/repos keen)" >&2; exit 1; }
+	bash "$KEEN_DIR/scripts/cd-files.sh" "$OUT" "$A" > "$OUT.keen" || exit 1
+	{
+		echo "sys/lib/keen	20000000775	sys	sys"
+		sed 's#^/##' "$OUT.keen" | while read -r p; do
+			case $p in */bin/*) m=775 ;; *) m=664 ;; esac
+			printf '%s\t%s\tsys\tsys\n' "$p" "$m"
+		done
+	} >> "$OUT.list"
+	LC_ALL=C sort -u -o "$OUT.list" "$OUT.list"
+	echo "stage-dist: keen: $(tr '\n' ' ' < "$OUT.keen")" >&2
+fi
 # the expected files of the tree's build (check-install.py -l) for
 # check-install.rc on the installed system, which builds itself (the
 # mkfile parser is python's): its build's step install checks against it
 objtype=$A python3 "$ROOT/sys/src/build/step/check-install.py" -l > "$OUT/sys/src/build/check-install.$A"
 printf 'sys/src/build/check-install.%s\t664\tsys\tsys\n' "$A" >> "$OUT.list"
 LC_ALL=C sort -u -o "$OUT.list" "$OUT.list"
-# the CA roots, with Rust, Go or the browser: /sys/lib/tls/ca.pem, where Go's crypto/x509
+# the CA roots, with Rust, Go, the browser or keen: /sys/lib/tls/ca.pem, where Go's crypto/x509
 # and our crates (rustls-native-certs, curl-sys; webfs-rs' rustls) look; cargo and go reach
-# crates.io and the module proxy over https with them, the browser the web. Mozilla's
+# crates.io and the module proxy over https with them, the browser the web, keen its
+# providers' APIs. Mozilla's
 # list as curl extracts it (MPL-2.0):
 # like firmware a file of its own, not in the tree (DISTFILES, dist/distfiles.list)
-if [ -n "$RUST_OUT" ] || [ -n "$GO_OUT" ] || [ "${BROWSER:-0}" = 1 ]; then
+if [ -n "$RUST_OUT" ] || [ -n "$GO_OUT" ] || [ "${BROWSER:-0}" = 1 ] || [ "${KEEN:-0}" = 1 ]; then
 	ca=$(ls "$DISTFILES"/cacert-*.pem 2>/dev/null | sort | tail -1)
 	if [ -n "$ca" ]; then
 		mkdir -p "$OUT/sys/lib/tls"

@@ -55,6 +55,14 @@ if [ "${BROWSER:-0}" = 1 ]; then
 			xorriso -osirrox on -indev '$IMG' -find \$f 2>/dev/null | grep -q . || { echo missing \$f; exit 1; }
 		done"
 fi
+# keen (stage-dist.sh KEEN=1, mkcd -keen): when keenfs is on the CD, so is the rest
+if xorriso -indev "$IMG" -find /${objtype:-amd64}/bin/keenfs 2>/dev/null | grep -q keenfs; then
+	check "keen on the CD: keenfs, Keen, its example configuration and licences, the CA roots" bash -c "
+		for f in /${objtype:-amd64}/bin/Keen /sys/lib/keen/configs.example.json /sys/lib/keen/LICENSE \
+			/sys/lib/keen/LICENSES /sys/lib/tls/ca.pem; do
+			xorriso -osirrox on -indev '$IMG' -find \$f 2>/dev/null | grep -q . || { echo missing \$f; exit 1; }
+		done"
+fi
 check "hybrid MBR: active ESP partition" python3 -c "
 import sys
 m = open('$IMG', 'rb').read(512)
