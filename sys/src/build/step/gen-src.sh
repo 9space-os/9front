@@ -52,7 +52,7 @@ cmd/[0-9a-z]c|cmd/[0-9a-z]l)
 	*l)	d=$(sed -n 's,^\.\./\([0-9a-z]c\)/enam\.c:.*,../\1,p' mkfile | head -1) ;;
 	esac
 	# made again on every build; one that comes out as it was keeps its
-	# time (build.exe -D: 9l's and ql's cnam.c are checked in, not Clean)
+	# time, so build.exe -D does not take it as changed
 	K=$(mktemp -d)
 	trap 'rm -rf "$K"' EXIT
 	for f in $d/enam.c cnam.c; do [ -f "$f" ] && cp -p "$f" "$K/$(echo $f | tr / _)"; done

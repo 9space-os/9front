@@ -6,8 +6,8 @@ gencmds.py.
 
 clean(pre, d): globs relative to d (an absolute source directory) for
 the Pre commands pre. cp and mv targets are not listed: the build tool
-knows those itself. Files the repository tracks are never listed (9l's
-cnam.c is checked in although its mkfile has a rule for it).
+knows those itself. Files the repository tracks are never listed: not
+ours to remove, even where a rule regenerates them.
 """
 import glob
 import os
