@@ -42,6 +42,14 @@ fail(){ echo "  FAIL $*"; nfail=$((nfail+1)); }
 # where a build's error is: its warnings come first)
 check(){ local n=$1; shift; if "$@" > "$TMPD/out" 2>&1; then pass "$n"; else fail "$n"; failout "$TMPD/out"; return 1; fi; }
 failout(){ if [ "$(wc -l < "$1")" -le 15 ]; then sed 's/^/       /' "$1"; else head -5 "$1" | sed 's/^/       /'; echo "       ..."; tail -10 "$1" | sed 's/^/       /'; fi; }
+# conslog status raw log: after boot-cli.sh > raw: log is the console without \r;
+# returns boot-cli.sh's status, and when it failed prints, for check, what
+# boot-cli.sh said (why no guest started, no prompt) and the console's end
+conslog(){
+	tr -d '\r' < "$2" > "$3"
+	[ "$1" = 0 ] || { grep '^boot-cli: ' "$3"; grep -v '^boot-cli: ' "$3" | tail -12; }
+	return "$1"
+}
 # skip name reason
 skip(){ echo "  SKIP $1 ($2)"; }
 # skipall name reason: the whole category skipped (a prerequisite missing,

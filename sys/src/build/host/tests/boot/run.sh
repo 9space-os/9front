@@ -19,7 +19,7 @@ boot(){
 		'sleep 5 & sleep 1; s=`{cat /proc/$apid/status}; echo state $s(3)' \
 		${pc:+"bind -a '#v' /dev; aux/realemu && aux/vga -m vesa -l 1024x768x16 && grep size /dev/vgactl"} \
 		> "$TMPD/console" 2>&1
-	tr -d '\r' < "$TMPD/console" > "$TMPD/log"
+	conslog $? "$TMPD/console" "$TMPD/log"
 }
 check "boot to the console" boot || { done_tests; exit; }
 L=$TMPD/log
@@ -60,7 +60,7 @@ scsi(){
 		'dd -if /dev/sd00/data -count 1 -quiet 1 | sed 1q' \
 		'echo written-by-9front | dd -of /dev/sd00/data -oseek 8 -quiet 1' \
 		'dd -if /dev/sd00/data -of /dev/null -count 4096 -bs 8192' > "$TMPD/scsi-console" 2>&1
-	tr -d '\r' < "$TMPD/scsi-console" > "$TMPD/scsi"
+	conslog $? "$TMPD/scsi-console" "$TMPD/scsi"
 }
 check "boot with an NCR 53C810 SCSI disk" scsi || { done_tests; exit; }
 L=$TMPD/scsi
