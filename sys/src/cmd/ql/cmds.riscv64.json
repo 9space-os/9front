@@ -70,7 +70,8 @@
 			"compat.c"
 		],
 		"Clean": [
-			"../qc/enam.c"
+			"../qc/enam.c",
+			"cnam.c"
 		]
 	}
 ]
