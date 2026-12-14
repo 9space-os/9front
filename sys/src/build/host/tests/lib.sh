@@ -22,6 +22,14 @@ pass(){ echo "  PASS $*"; npass=$((npass+1)); }
 fail(){ echo "  FAIL $*"; nfail=$((nfail+1)); }
 # check name command...: PASS if the command succeeds
 check(){ local n=$1; shift; if "$@" > "$TMPD/out" 2>&1; then pass "$n"; else fail "$n"; sed 's/^/       /' "$TMPD/out" | head -15; return 1; fi; }
+# conslog status raw log: after boot-cli.sh > raw: log is the console without \r;
+# returns boot-cli.sh's status, and when it failed prints, for check, what
+# boot-cli.sh said (why no guest started, no prompt) and the console's end
+conslog(){
+	tr -d '\r' < "$2" > "$3"
+	[ "$1" = 0 ] || { grep '^boot-cli: ' "$3"; grep -v '^boot-cli: ' "$3" | tail -12; }
+	return "$1"
+}
 # skip name reason
 skip(){ echo "  SKIP $1 ($2)"; }
 done_tests(){ echo "  -- $npass passed, $nfail failed"; [ $nfail -eq 0 ]; }
