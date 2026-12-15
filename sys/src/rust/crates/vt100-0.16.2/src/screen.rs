@@ -6,6 +6,13 @@ const MODE_APPLICATION_CURSOR: u8 = 0b0000_0010;
 const MODE_HIDE_CURSOR: u8 = 0b0000_0100;
 const MODE_ALTERNATE_SCREEN: u8 = 0b0000_1000;
 const MODE_BRACKETED_PASTE: u8 = 0b0001_0000;
+const MODE_INSERT: u8 = 0b0010_0000;
+const MODE_NO_AUTOWRAP: u8 = 0b0100_0000;
+
+// the tab stops a terminal starts with: every 8 columns, as xterm's (terminfo it#8)
+fn default_tabs(cols: u16) -> Vec<bool> {
+    (0..cols).map(|c| c % 8 == 0).collect()
+}
 
 /// The xterm mouse handling mode currently in use.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Default)]
@@ -62,6 +69,9 @@ pub struct Screen {
     modes: u8,
     mouse_protocol_mode: MouseProtocolMode,
     mouse_protocol_encoding: MouseProtocolEncoding,
+
+    tabs: Vec<bool>,
+    last_char: Option<char>,
 }
 
 impl Screen {
@@ -81,6 +91,9 @@ impl Screen {
             modes: 0,
             mouse_protocol_mode: MouseProtocolMode::default(),
             mouse_protocol_encoding: MouseProtocolEncoding::default(),
+
+            tabs: default_tabs(size.cols),
+            last_char: None,
         }
     }
 
@@ -89,6 +102,12 @@ impl Screen {
         self.grid.set_size(crate::grid::Size { rows, cols });
         self.alternate_grid
             .set_size(crate::grid::Size { rows, cols });
+        // the tab stops set stay; new columns get xterm's every 8
+        let old = self.tabs.len();
+        self.tabs.resize(usize::from(cols), false);
+        for c in old..self.tabs.len() {
+            self.tabs[c] = c % 8 == 0;
+        }
     }
 
     /// Returns the current size of the terminal.
@@ -717,6 +736,19 @@ impl Screen {
             .try_into()
             // width() can only return 0, 1, or 2
             .unwrap();
+        if width > 0 {
+            self.last_char = Some(c);
+        }
+
+        // without autowrap (DECAWM off) the last columns are written over
+        if self.mode(MODE_NO_AUTOWRAP)
+            && width > 0
+            && size.cols >= width
+            && pos.col > size.cols - width
+        {
+            self.grid_mut().col_set(size.cols - width);
+        }
+        let pos = self.grid().pos();
 
         // it doesn't make any sense to wrap if the last column in a row
         // didn't already have contents. don't try to handle the case where a
@@ -744,6 +776,10 @@ impl Screen {
         }
         self.grid_mut().col_wrap(width, wrap);
         let pos = self.grid().pos();
+        // insert mode (IRM): the rest of the line moves right, off its end
+        if self.mode(MODE_INSERT) && width > 0 {
+            self.grid_mut().insert_cells(width);
+        }
 
         if width == 0 {
             if pos.col > 0 {
@@ -948,7 +984,13 @@ impl Screen {
     }
 
     pub(crate) fn tab(&mut self) {
-        self.grid_mut().col_tab();
+        self.cht(1);
+    }
+
+    // the column a cursor at col (past the end: the last one) is in
+    fn tab_col(&self) -> usize {
+        let cols = self.grid().size().cols;
+        usize::from(self.grid().pos().col.min(cols.saturating_sub(1)))
     }
 
     pub(crate) fn lf(&mut self) {
@@ -994,6 +1036,14 @@ impl Screen {
         self.grid_mut().row_dec_scroll(1);
     }
 
+    // ESC H
+    pub(crate) fn hts(&mut self) {
+        let c = self.tab_col();
+        if let Some(t) = self.tabs.get_mut(c) {
+            *t = true;
+        }
+    }
+
     // ESC c
     pub(crate) fn ris(&mut self) {
         *self = Self::new(self.grid.size(), self.grid.scrollback_len());
@@ -1036,6 +1086,78 @@ impl Screen {
     pub(crate) fn cpl(&mut self, offset: u16) {
         self.grid_mut().col_set(0);
         self.grid_mut().row_dec_clamp(offset);
+    }
+
+    // CSI I: to the next tab stop, count times; without one to the last column
+    pub(crate) fn cht(&mut self, count: u16) {
+        let cols = usize::from(self.grid().size().cols);
+        let mut c = self.tab_col();
+        for _ in 0..count {
+            c = (c + 1..cols).find(|&i| self.tabs[i]).unwrap_or(cols - 1);
+        }
+        // c < cols, a u16
+        self.grid_mut().col_set(c.try_into().unwrap());
+    }
+
+    // CSI Z: to the tab stop before, count times; without one to column 0
+    pub(crate) fn cbt(&mut self, count: u16) {
+        let mut c = self.tab_col();
+        for _ in 0..count {
+            c = (0..c).rev().find(|&i| self.tabs[i]).unwrap_or(0);
+        }
+        // c < cols, a u16
+        self.grid_mut().col_set(c.try_into().unwrap());
+    }
+
+    // CSI g: 0 clears the tab stop at the cursor, 3 all of them
+    pub(crate) fn tbc(&mut self, what: u16) {
+        match what {
+            0 => {
+                let c = self.tab_col();
+                if let Some(t) = self.tabs.get_mut(c) {
+                    *t = false;
+                }
+            }
+            3 => self.tabs.iter_mut().for_each(|t| *t = false),
+            _ => {}
+        }
+    }
+
+    // CSI b: the character drawn last, count times more
+    pub(crate) fn rep(&mut self, count: u16) {
+        if let Some(c) = self.last_char {
+            for _ in 0..count {
+                self.text(c);
+            }
+        }
+    }
+
+    // CSI h: of ECMA-48's modes only IRM (4)
+    pub(crate) fn sm(
+        &mut self,
+        params: &vte::Params,
+        mut unhandled: impl FnMut(&mut Self),
+    ) {
+        for param in params {
+            match param {
+                [4] => self.set_mode(MODE_INSERT),
+                _ => unhandled(self),
+            }
+        }
+    }
+
+    // CSI l
+    pub(crate) fn rm(
+        &mut self,
+        params: &vte::Params,
+        mut unhandled: impl FnMut(&mut Self),
+    ) {
+        for param in params {
+            match param {
+                [4] => self.clear_mode(MODE_INSERT),
+                _ => unhandled(self),
+            }
+        }
     }
 
     // CSI G
@@ -1145,6 +1267,7 @@ impl Screen {
             match param {
                 [1] => self.set_mode(MODE_APPLICATION_CURSOR),
                 [6] => self.grid_mut().set_origin_mode(true),
+                [7] => self.clear_mode(MODE_NO_AUTOWRAP),
                 [9] => self.set_mouse_mode(MouseProtocolMode::Press),
                 [25] => self.clear_mode(MODE_HIDE_CURSOR),
                 [47] => self.enter_alternate_grid(),
@@ -1182,6 +1305,7 @@ impl Screen {
             match param {
                 [1] => self.clear_mode(MODE_APPLICATION_CURSOR),
                 [6] => self.grid_mut().set_origin_mode(false),
+                [7] => self.set_mode(MODE_NO_AUTOWRAP),
                 [9] => self.clear_mouse_mode(MouseProtocolMode::Press),
                 [25] => self.set_mode(MODE_HIDE_CURSOR),
                 [47] => {

@@ -42,6 +42,35 @@ fn y { echo $y0+$ch'*'$1+$ch/2 | hoc | sed 's/\..*//' }	# row n's middle
 wait1 test -s $scr || fail no screen: `{cat /tmp/term.err}
 sleep 1
 
+# tabs as xterm's (terminfo it#8, what curses and ssh's far side count
+# with): every 8 columns, and $tabstop says so to Plan 9's programs (mc)
+key 'awk ''BEGIN{printf "\nA\tB\n"}'''; nl
+wait1 on '^A       B$' || fail tab: `{cat $scr}
+key 'echo tabstop is $tabstop'; nl
+wait1 on '^tabstop is 8$' || fail tabstop: `{cat $scr}
+echo ok a tab stops every 8 columns, tabstop is 8
+# HTS and TBC: all stops cleared, one set at column 4; then every 8 again
+key 'awk ''BEGIN{printf "\n\033[3g    \033H\rT\tU\n"}'''; nl
+wait1 on '^T   U$' || fail hts tbc: `{cat $scr}
+key 'awk ''BEGIN{printf "\033[3g"; for(i=9; i<=300; i+=8) printf "\033[%dG\033H", i; printf "\nstops %s\n", "again"}'''; nl
+wait1 on '^stops again$' || fail tab stops again: `{cat $scr}
+# CBT back to the stop before; REP; IRM
+key 'awk ''BEGIN{printf "\n\033[20GX\033[ZY\n"}'''; nl
+wait1 on '^                Y  X$' || fail cbt: `{cat $scr}
+key 'awk ''BEGIN{printf "\nR\033[3bS\n"}'''; nl
+wait1 on '^RRRRS$' || fail rep: `{cat $scr}
+key 'awk ''BEGIN{printf "\nABCD\r\033[4hXY\033[4lZ\n"}'''; nl
+wait1 on '^XYZBCD$' || fail irm: `{cat $scr}
+# DECAWM off: a long line stays in its row, the last column written over
+key 'awk ''BEGIN{printf "\n\033[?7l"; for(i=0; i<'$cols'+3; i++) printf "w"; printf "E\n\033[?7h"}'''; nl
+p=`{awk 'BEGIN{for(i=1; i<'$cols'; i++) printf "w"; print "E"}'}
+wait1 on '^'$p'$' || fail decawm: `{cat $scr}
+echo ok HTS, TBC, CBT, REP, IRM, DECAWM
+# a clean screen for what follows (the shell's line is looked for on it)
+key 'awk ''BEGIN{printf "\033[H\033[2J"}'''; nl
+wait1 noton '^RRRRS$' || fail clear: `{cat $scr}
+sleep 1
+
 # echo
 key 'echo hello term'; nl
 wait1 on '^hello term$' || fail echo: `{cat $scr}

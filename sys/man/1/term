@@ -52,6 +52,23 @@ POSIX programs (APE) find a terminal with
 and
 .B TERM=xterm-256color.
 The pty knows the window's size in rows and columns.
+Tabs stop every eight columns, as xterm's (terminfo's
+.BR it#8 ,
+which curses programs, also on a remote host through
+.IR ssh (1),
+lay out with); programs change them with HTS and TBC
+.RB ( tabs ,
+.BR "tput init" ).
+.I Term
+sets
+.B tabstop=8
+for its program, so that Plan 9's programs that read it, as
+.IR mc (1),
+line up with the screen (in
+.IR rio (1)
+and
+.IR wsys (4)
+a tab is 4 wide).
 .PP
 Text is drawn with a TrueType font,
 .B /lib/font/ttf/Go-Mono.ttf
@@ -151,3 +168,14 @@ window term
 A program learns of a new size only when it asks: the pty posts no note
 .RB ( SIGWINCH ).
 There is no Alt (Meta) key: Plan 9's Alt composes characters.
+.PP
+A graphics program run in
+.I term
+.RI ( vt (1),
+.IR acme (1))
+draws in
+.IR term 's
+window and reads its mouse, as
+.I term
+does: run it in a window of its own
+.RB ( window ).

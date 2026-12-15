@@ -106,7 +106,9 @@ impl Pty {
         Ok(Pty { master: Arc::new(master), n, ctl })
     }
 
-    /// the program on the slave: argv, rc -i without one
+    /// the program on the slave: argv, rc -i without one; TERM says xterm, whose
+    /// tabs stop every 8 columns (terminfo's it#8): tabstop says so to the
+    /// Plan 9 programs that lay out with it (mc, fmt)
     pub fn spawn(&self, argv: &[String]) -> io::Result<Child> {
         let n = self.n;
         let slave = || std::fs::OpenOptions::new().read(true).write(true).open(format!("/dev/ptty{n}"));
@@ -117,7 +119,7 @@ impl Pty {
         };
         let script = format!(
             "rfork ns; bind /dev/ptty{n} /dev/cons; bind /dev/pconsctl{n} /dev/consctl; \
-             echo IOW note $pid >/dev/ptyctl{n}; TERM=xterm-256color; {cmd}"
+             echo IOW note $pid >/dev/ptyctl{n}; TERM=xterm-256color; tabstop=8; {cmd}"
         );
         Command::new("/bin/rc")
             .arg("-c")

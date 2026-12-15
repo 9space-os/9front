@@ -10,9 +10,6 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-autotests = false
-autobenches = false
-autoexamples = false
 edition = "2021"
 rust-version = "1.70"
 name = "vt100"
@@ -27,6 +24,9 @@ include = [
 ]
 autolib = false
 autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
 description = "Library for parsing terminal data"
 homepage = "https://github.com/doy/vt100-rust"
 readme = "README.md"

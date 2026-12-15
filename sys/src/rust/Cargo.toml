@@ -18,6 +18,8 @@ wgpu-hal = { path = "crates/wgpu-hal-28.0.1" }
 # present with damage (gfx-rs/wgpu PR #10152, backported): wgpu::Rect is wgpu-types'
 wgpu-types = { path = "crates/wgpu-types-28.0.0" }
 imaging_vello = { path = "crates/imaging_vello-0.0.1" }
+# term: tab stops (HTS, TBC, CBT), REP, IRM, DECAWM as xterm's terminfo says
+vt100 = { path = "crates/vt100-0.16.2" }
 
 # Xilem's crates (git) changed here: xilem/ (README.md)
 [patch."https://github.com/linebender/xilem"]
