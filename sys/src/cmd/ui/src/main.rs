@@ -31,6 +31,7 @@ use masonry::core::{CollectionWidget, ErasedAction, LayerType, NewWidget, TextEv
 use masonry::peniko::Blob;
 use masonry::properties::{Background, BorderColor, BorderWidth, ContentColor, CornerRadius, Gap, Padding};
 use masonry::core::{PropertySet, WidgetMut};
+use masonry::core::keyboard::{Key, KeyState, NamedKey};
 use masonry::peniko::color::{AlphaColor, Srgb};
 use masonry::properties::types::CrossAxisAlignment;
 use masonry::layout::Length;
@@ -91,7 +92,13 @@ pub fn mark(what: &str) {
 /// files named as it up to the first '-': Inter-Bold beside Inter-Regular),
 /// read at once; the others' paths, read later (they are fallbacks: reading
 /// and registering all of them took ~115 ms of each start, 2026-11-20)
-fn fonts(first: &str) -> (Vec<Vec<u8>>, Vec<std::path::PathBuf>) {
+fn fonts(first: &str) -> (Vec<Blob<u8>>, Vec<std::path::PathBuf>) {
+    let (now, later) = fontfiles(first);
+    (now.iter().filter_map(|p| std::fs::read(p).ok()).map(blob).collect(), later)
+}
+
+/// fonts' files: the UI font's family, the others
+fn fontfiles(first: &str) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
     let mut names: Vec<std::path::PathBuf> = std::fs::read_dir("/lib/font/ttf")
         .map(|d| d.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
@@ -105,16 +112,19 @@ fn fonts(first: &str) -> (Vec<Vec<u8>>, Vec<std::path::PathBuf>) {
         stem.split('-').next().unwrap_or(stem).to_string()
     };
     let fam = names.first().map(|p| family(p));
-    let (now, later): (Vec<_>, Vec<_>) = names.into_iter().partition(|p| Some(family(p)) == fam);
-    (now.iter().filter_map(|p| std::fs::read(p).ok()).collect(), later)
+    names.into_iter().partition(|p| Some(family(p)) == fam)
+}
+
+fn blob(b: Vec<u8>) -> Blob<u8> {
+    Blob::new(Arc::new(b))
 }
 
 /// the other fonts read in a thread of their own, for the main loop to
 /// register after the first frame (it hears of them by UserEvent::Fonts)
-fn laterfonts(paths: Vec<std::path::PathBuf>, proxy: EventLoopProxy<UserEvent>) -> mpsc::Receiver<Vec<Vec<u8>>> {
+fn laterfonts(paths: Vec<std::path::PathBuf>, proxy: EventLoopProxy<UserEvent>) -> mpsc::Receiver<Vec<Blob<u8>>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(paths.iter().filter_map(|p| std::fs::read(p).ok()).collect());
+        let _ = tx.send(paths.iter().filter_map(|p| std::fs::read(p).ok()).map(blob).collect());
         let _ = proxy.send_event(UserEvent::Fonts);
     });
     rx
@@ -122,16 +132,20 @@ fn laterfonts(paths: Vec<std::path::PathBuf>, proxy: EventLoopProxy<UserEvent>) 
 
 /// window g's other fonts registered, once they are read and its first frame
 /// is shown; all of it laid out again (as on a theme change), so that text
-/// that wanted one of them has it
-fn registerlater(g: &mut Gui) {
+/// that wanted one of them has it. Kept in kept for the windows made later
+/// (read once: a dialog reads no font file)
+fn registerlater(kept: &mut Option<Vec<Blob<u8>>>, g: &mut Gui) {
     if g.drawn.is_none() {
         return;
     }
     let Some(rx) = &g.later else { return };
     let Ok(fonts) = rx.try_recv() else { return };
     g.later = None;
-    for b in fonts {
-        g.root.register_fonts(Blob::new(Arc::new(b)));
+    for b in &fonts {
+        g.root.register_fonts(b.clone());
+    }
+    if kept.is_none() {
+        *kept = Some(fonts);
     }
     let palette = look::Palette::from_theme(&desk::theme::current());
     g.root.set_default_properties(Arc::new(look::property_set(&palette)));
@@ -275,6 +289,7 @@ fn styles(n: &scene::Node) -> PropertySet {
 
 /// the look of a widget there already, as the node's keys say now (a key gone: the theme's)
 fn restyle(w: &mut WidgetMut<'_, dyn Widget>, n: &scene::Node) {
+    w.ctx.set_disabled(n.prop("disabled") == Some("1"));
     match n.prop("background").and_then(colour) {
         Some(c) => {
             w.insert_prop(Background::Color(c));
@@ -571,7 +586,8 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
             NewWidget::new(b).erased()
         }
     };
-    let w = w.with_props(styles(n));
+    let mut w = w.with_props(styles(n));
+    w.options.disabled = n.prop("disabled") == Some("1");
     ids.node.insert(w.id(), id.to_string());
     ids.widget.insert(id.to_string(), w.id());
     w
@@ -800,6 +816,12 @@ fn ease(a: &Anim) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// the device all windows on the GPU share (gpu::Shared)
+#[cfg(feature = "gpu")]
+type Device = std::rc::Rc<gpu::Shared>;
+#[cfg(not(feature = "gpu"))]
+type Device = ();
+
 /// what draws the window
 enum Painter {
     #[cfg(feature = "gpu")]
@@ -812,12 +834,13 @@ enum Painter {
 }
 
 impl Painter {
-    /// the GPU's, unless -p or there is none; else the processor's
+    /// the GPU's, unless -p or there is none (on the device of the other
+    /// windows, dev, if it is there); else the processor's
     #[allow(unused_variables)]
-    fn new(window: &Arc<Window>, cpu: bool) -> (Painter, String) {
+    fn new(window: &Arc<Window>, cpu: bool, dev: Option<Device>) -> (Painter, String) {
         #[cfg(feature = "gpu")]
         if !cpu {
-            match gpu::Gpu::new(window.clone()) {
+            match gpu::Gpu::new(window.clone(), dev) {
                 Ok(g) => {
                     let name = format!("gpu {}", g.name);
                     return (Painter::Gpu(g), name);
@@ -837,6 +860,15 @@ impl Painter {
             #[cfg(feature = "gpu")]
             Painter::Gpu(g) => g.lost(),
             Painter::Cpu { .. } => false,
+        }
+    }
+
+    /// its device, for the next window to share
+    fn device(&self) -> Option<Device> {
+        match self {
+            #[cfg(feature = "gpu")]
+            Painter::Gpu(g) => Some(g.shared()),
+            Painter::Cpu { .. } => None,
         }
     }
 
@@ -906,6 +938,7 @@ impl Painter {
 /// a window: the root's (the process's) or a window node's
 struct Gui {
     node: String, // ROOT, or the window node's id
+    kind: (String, bool, Option<(f64, f64)>), // a window node's role, modal and x y as its window has them
     window: Arc<Window>,
     painter: Painter,
     root: RenderRoot,
@@ -918,7 +951,7 @@ struct Gui {
     b3at: Option<(f64, f64)>,            // button 3 pressed there: a click plumbs (as acme)
     wheel: (f64, f64),                   // the wheel's pixels not given to the widgets yet
     layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip): their roots, kinds
-    later: Option<mpsc::Receiver<Vec<Vec<u8>>>>, // its other fonts, being read (laterfonts)
+    later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
     gpuretry: Option<std::time::Instant>, // on the processor since the GPU was lost: the GPU tried again then
     gpuloss: Option<(std::time::Instant, u32)>, // the GPU's last loss, and how many came close together (the retry's backoff)
 }
@@ -979,6 +1012,38 @@ fn asksize(g: &mut Gui, n: &scene::Node) {
     let _ = g.window.request_inner_size(winit::dpi::LogicalSize::new(want.0, want.1));
 }
 
+/// the widget at wid or under it (depth first) that takes the keyboard's focus
+fn focusable(root: &RenderRoot, wid: WidgetId) -> Option<WidgetId> {
+    fn down(w: masonry::core::WidgetRef<'_, dyn masonry::core::Widget>) -> Option<WidgetId> {
+        if w.ctx().accepts_focus() {
+            return Some(w.id());
+        }
+        w.children().into_iter().find_map(down)
+    }
+    down(root.get_widget(wid)?)
+}
+
+/// whether node id is node r or under it
+fn within(sc: &Scene, id: &str, r: &str) -> bool {
+    let mut p = Some(id.to_string());
+    while let Some(q) = p {
+        if q == r {
+            return true;
+        }
+        p = sc.nodes.get(&q).and_then(|n| n.parent.clone());
+    }
+    false
+}
+
+/// a window node's role, modal, and where it asked to be (x y), as made
+fn winkind(n: &scene::Node) -> (String, bool, Option<(f64, f64)>) {
+    let at = match (n.num("x"), n.num("y")) {
+        (Some(x), Some(y)) => Some((x, y)),
+        _ => None,
+    };
+    (n.prop("role").unwrap_or("window").to_string(), n.num("modal").unwrap_or(0.0) != 0.0, at)
+}
+
 struct App {
     anims: HashMap<(String, &'static str), Anim>,
     shownv: HashMap<(String, &'static str), f64>, // the animated properties as the widgets show them
@@ -994,6 +1059,9 @@ struct App {
     lastframe: Option<std::time::Instant>, // the last frame of something moving (Masonry's AnimFrame: the time since)
     due: Option<std::time::Instant>,       // the next frame of something moving, not before then (FRAME)
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
+    device: Option<Device>,                // the GPU's device the windows share (the first made it)
+    fonts: Option<(String, Vec<Blob<u8>>)>, // the theme's UI font and its family as read, for the next window
+    laterfonts: Option<Vec<Blob<u8>>>,     // the other fonts, once read
 }
 
 impl App {
@@ -1049,7 +1117,10 @@ impl App {
             }
         };
         mark("window made");
-        let (painter, renderer) = Painter::new(&window, self.cpu);
+        let (painter, renderer) = Painter::new(&window, self.cpu, self.device.clone());
+        if let Some(d) = painter.device() {
+            self.device = Some(d);
+        }
         mark("painter made");
         if node == ROOT {
             self.fs.renderer = renderer;
@@ -1060,7 +1131,30 @@ impl App {
         // the desktop's theme: colours (look.rs), the UI font
         let theme = desk::theme::current();
         let palette = look::Palette::from_theme(&theme);
-        let (now, later) = fonts(&theme.uifont);
+        // the fonts as read for the windows before (the same UI font), else
+        // read; the others as soon as they are read once
+        let (now, later) = match &self.fonts {
+            Some((f, now)) if *f == theme.uifont => (now.clone(), None),
+            _ => {
+                let (now, later) = fonts(&theme.uifont);
+                self.fonts = Some((theme.uifont.clone(), now.clone()));
+                self.laterfonts = None;
+                (now, Some(later))
+            }
+        };
+        let later = match (&self.laterfonts, later) {
+            (Some(f), _) => {
+                let (tx, rx) = mpsc::channel();
+                let _ = tx.send(f.clone());
+                Some(rx)
+            }
+            (None, Some(l)) => (!l.is_empty()).then(|| laterfonts(l, self.proxy.clone())),
+            // still being read for the window before: read for this one too
+            (None, None) => {
+                let l = fontfiles(&theme.uifont).1;
+                (!l.is_empty()).then(|| laterfonts(l, self.proxy.clone()))
+            }
+        };
         let mut fonts = now.into_iter();
         mark("fonts read");
         let first = fonts.next();
@@ -1081,19 +1175,21 @@ impl App {
                 size_policy: WindowSizePolicy::User,
                 size,
                 scale_factor: window.scale_factor(),
-                test_font: first.map(|b| Blob::new(Arc::new(b))),
+                test_font: first,
             },
         );
         mark("widgets, the first font");
         for b in fonts {
-            root.register_fonts(Blob::new(Arc::new(b)));
+            root.register_fonts(b);
         }
         mark("fonts and widgets");
         if node == ROOT {
             self.fs.size = (size.width, size.height);
         }
+        let kind = self.fs.scene.nodes.get(node).filter(|_| node != ROOT).map_or_else(|| (String::new(), false, None), winkind);
         let mut g = Gui {
             node: node.to_string(),
+            kind,
             window,
             painter,
             root,
@@ -1106,7 +1202,7 @@ impl App {
             b3at: None,
             wheel: (0.0, 0.0),
             layers: Vec::new(),
-            later: (!later.is_empty()).then(|| laterfonts(later, self.proxy.clone())),
+            later,
             gpuretry: None,
             gpuloss: None,
         };
@@ -1219,18 +1315,30 @@ impl App {
             }
             self.shownv.retain(|(id, _), _| self.fs.scene.nodes.contains_key(id));
             self.anims.retain(|(id, _), _| self.fs.scene.nodes.contains_key(id));
+            let mut remake = Vec::new();
+            let focus = props.clone();
             for id in props {
                 if created.contains(&id) {
                     continue;
                 }
                 let Some(n) = self.fs.scene.nodes.get(&id) else { continue };
                 if n.kind == Kind::Window || id == ROOT {
-                    // a window's size (the root's, a window node's), a window node's title
+                    // a window's size (the root's, a window node's), a window
+                    // node's title, place; another role or modal: made anew
                     let n = n.clone();
                     if let Some(g) = self.guis.iter_mut().find(|g| g.node == id) {
                         asksize(g, &n);
                         if n.kind == Kind::Window {
                             g.window.set_title(n.prop("title").unwrap_or(&id));
+                            let k = winkind(&n);
+                            if (&k.0, k.1) != (&g.kind.0, g.kind.1) {
+                                remake.push(id.clone());
+                            } else if k.2 != g.kind.2 {
+                                if let Some((x, y)) = k.2 {
+                                    g.window.set_outer_position(winit::dpi::LogicalPosition::new(x, y));
+                                }
+                                g.kind.2 = k.2;
+                            }
                         }
                     }
                     if n.kind == Kind::Window {
@@ -1420,6 +1528,40 @@ impl App {
                     Kind::Scroll | Kind::List | Kind::Divider | Kind::Spinner | Kind::RadioGroup | Kind::Window => {}
                     }
                 });
+            }
+            // focus 1: the keyboard's focus to the node's widget, once (the
+            // property is not kept: set again, it takes the focus again)
+            let want: Vec<String> = focus.into_iter().chain(created.iter().cloned()).collect();
+            for id in want {
+                if self.fs.scene.nodes.get(&id).and_then(|n| n.prop("focus")) != Some("1") {
+                    continue;
+                }
+                if let Some(n) = self.fs.scene.nodes.get_mut(&id) {
+                    n.props.remove("focus");
+                }
+                // a window's (the root's, a window node's): its window current
+                if let Some(g) = self.guis.iter().find(|g| g.node == id) {
+                    g.window.focus_window();
+                    continue;
+                }
+                let Some(&wid) = self.ids.widget.get(&id) else { continue };
+                let o = owner(&self.fs.scene, &id);
+                if let Some(g) = self.guis.iter_mut().find(|g| g.node == o) {
+                    // the widget that takes it: the node's, or the first in it
+                    // (a text box's is its text area, inside)
+                    let wid = focusable(&g.root, wid).unwrap_or(wid);
+                    if !g.root.focus_on(Some(wid)) {
+                        eprintln!("ui: focus {id}: it takes no focus");
+                    }
+                }
+            }
+            // the windows of another role or modal made anew (wsys sets them
+            // when a window is made), the window nodes in them too (their
+            // parent window goes)
+            if !remake.is_empty() {
+                let sc = &self.fs.scene;
+                self.guis.retain(|g| g.node == ROOT || !remake.iter().any(|r| within(sc, &g.node, r)));
+                self.windows(el);
             }
         }
         for g in &self.guis {
@@ -1736,7 +1878,7 @@ impl App {
             if first {
                 mark(&format!("frame {} painted", self.fs.frames));
             }
-            registerlater(g);
+            registerlater(&mut self.laterfonts, g);
         }
         // the GPU's device lost (gpu(4)'s driver killed and started again):
         // a painter anew, on the GPU if it is back, else on the processor and
@@ -1756,7 +1898,10 @@ impl App {
                 g.gpuloss = Some((now, n));
             }
             let cpu = self.cpu || (n > 0 && !retry);
-            let (p, name) = Painter::new(&g.window, cpu);
+            let (p, name) = Painter::new(&g.window, cpu, self.device.clone());
+            if let Some(d) = p.device() {
+                self.device = Some(d);
+            }
             let gpu = p.gpu();
             g.painter = p;
             g.drawn = None;
@@ -1867,7 +2012,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::ClientGone => el.exit(),
             UserEvent::Fonts => {
                 for g in &mut self.guis {
-                    registerlater(g);
+                    registerlater(&mut self.laterfonts, g);
                 }
             }
             UserEvent::GpuRetry => {
@@ -1904,7 +2049,20 @@ impl ApplicationHandler<UserEvent> for App {
                     if self.debug {
                         eprintln!("ui: key {k:?}");
                     }
-                    let h = g.root.handle_text_event(TextEvent::Keyboard(k));
+                    // ^V (and shift-Insert): the snarf buffer into the text box
+                    // with the focus, as text pasted; Masonry's text boxes copy
+                    // and cut by ^C, ^X into it themselves (ClipboardStore)
+                    let paste = k.state == KeyState::Down
+                        && match &k.key {
+                            Key::Character(c) => k.modifiers.ctrl() && c.eq_ignore_ascii_case("v"),
+                            Key::Named(NamedKey::Insert) => k.modifiers.shift(),
+                            _ => false,
+                        };
+                    let h = match paste.then(p9win::snarf) {
+                        Some(Ok(t)) if !t.is_empty() => g.root.handle_text_event(TextEvent::ClipboardPaste(t)),
+                        Some(_) => masonry::core::Handled::Yes,
+                        None => g.root.handle_text_event(TextEvent::Keyboard(k)),
+                    };
                     if self.debug {
                         eprintln!("ui: key handled {h:?}");
                     }
@@ -2119,6 +2277,9 @@ fn main() {
         lastframe: None,
         due: None,
         proxy: fontproxy,
+        device: None,
+        fonts: None,
+        laterfonts: None,
     };
     let r = el.run_app(&mut app);
     if let Err(e) = r {

@@ -4,22 +4,24 @@
 # wsys -g on venus (virtio-gpu-gl: the GPU composes, ui draws on the GPU).
 # Each prints uilat's lines: the start (ready, first frame, its pixels
 # composed) and per click the times to the client's event, to ui's frame
-# and to the pixels as wsys composed them, then median and most.
+# and to the pixels as wsys composed them, per dialog (a window node) the
+# times to ui's frame and to its window's pixels, then median and most.
 # The root is sys/src/build/host/tests/uiserver/run.sh's (ui, wsys, uilat built there).
 #
-# usage: sys/src/build/host/tests/uiserver/measure.sh [clicks]
+# usage: sys/src/build/host/tests/uiserver/measure.sh [clicks [dialogs]]
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../../../../.." && pwd)
 . "$ROOT/sys/src/build/lib/paths.sh"
 n=${1:-20}
+d=${2:-10}
 [ -x "$HERE/root/tests/uilat" ] && [ -x "$HERE/root/tests/ui" ] && [ -x "$HERE/root/tests/wsys" ] ||
 	{ echo "measure: no uilat/ui/wsys in $HERE/root/tests: sys/src/build/host/tests/uiserver/run.sh first" >&2; exit 1; }
 M="timeout 400 python3 $ROOT/sys/src/build/host/guest/mcp.py"
 run() { # name wsys-flags: one guest, uilat in its wsys
 	$M wait 600 >/dev/null || { echo "measure $1: no guest"; return; }
-	$M rc "bind /tests/ui /bin/ui; /tests/wsys $2 -x -i '/tests/uilat -n $n' >/tmp/lat.log >[2=1] </dev/null; cat /tmp/lat.log" 300 |
-		grep -E '^(start|click|latency|uilat)' | sed "s/^/$1: /"
+	$M rc "bind /tests/ui /bin/ui; /tests/wsys $2 -x -i '/tests/uilat -n $n -d $d' >/tmp/lat.log >[2=1] </dev/null; cat /tmp/lat.log" 300 |
+		grep -E '^(start|click|dialog|latency|uilat)' | sed "s/^/$1: /"
 }
 
 # the processor composing, a VESA screen

@@ -13,7 +13,11 @@
  *		after it, until the window as composed changed
  * Lines "start ...", "click i: ...", then "latency ..." (median and
  * most, ms), "uilat: done". An alarm ends it after 120 s.
- *	uilat [-n clicks]
+ *	dialog	with -d k, k times a window node (a dialog of ui's window
+ *		with a label) made: until ui drew a frame after it, until
+ *		wsys has a window of its title whose pixels are not all one
+ *		colour; then deleted, until wsys' window is gone
+ *	uilat [-n clicks] [-d dialogs]
  */
 #include <u.h>
 #include <libc.h>
@@ -177,6 +181,55 @@ mouse(int fd, int x, int y, int b)
 	fprint(fd, "A %d %d %d\n", x, y, b);
 }
 
+static void report(char*, vlong*, int);
+
+/* k dialogs opened and closed: lines "dialog i: ...", then their medians */
+static void
+dialogs(int k)
+{
+	static vlong tfr[Maxn], tpx[Maxn], tgo[Maxn];
+	char title[32], dir[64];
+	uchar *b;
+	vlong t0, f0;
+	long nb;
+	int i;
+
+	if((b = malloc(16<<20)) == nil)
+		sysfatal("malloc: %r");
+	strcpy(dir, win);
+	for(i = 0; i < k; i++){
+		sleep(200);
+		snprint(title, sizeof title, "uilatdlg%d", i);
+		f0 = frames();
+		t0 = nsec();
+		if(uictl(u, "new d%d window\nset d%d role dialog\nset d%d title %s\n"
+			"set d%d width 300\nset d%d height 120\nnew d%dl label d%d\nset d%dl text a dialog\n",
+			i, i, i, title, i, i, i, i, i) < 0)
+			sysfatal("uictl: %r");
+		while(frames() <= f0 && nsec() - t0 < 10*1000000000LL)
+			sleep(0);
+		tfr[i] = nsec() - t0;
+		while(findwin(title) < 0 && nsec() - t0 < 10*1000000000LL)
+			sleep(0);
+		while(((nb = snapshot(b, 16<<20)) < 0 || !drawn(b, nb)) && nsec() - t0 < 10*1000000000LL)
+			sleep(0);
+		tpx[i] = nsec() - t0;
+		t0 = nsec();
+		if(uictl(u, "del d%d", i) < 0)
+			sysfatal("uictl: %r");
+		while(access(win, AEXIST) == 0 && nsec() - t0 < 10*1000000000LL)
+			sleep(0);
+		tgo[i] = nsec() - t0;
+		print("dialog %d: ui's frame %.1f ms, pixels composed %.1f ms, gone %.1f ms\n",
+			i, ms(tfr[i]), ms(tpx[i]), ms(tgo[i]));
+		strcpy(win, dir);
+	}
+	report("dialog to ui's frame", tfr, k);
+	report("dialog to pixels composed", tpx, k);
+	report("dialog deleted to gone", tgo, k);
+	free(b);
+}
+
 static int
 cmp(void *a, void *b)
 {
@@ -190,7 +243,7 @@ static void
 report(char *what, vlong *t, int n)
 {
 	qsort(t, n, sizeof t[0], cmp);
-	print("latency %s: median %.1f ms, most %.1f ms (%d clicks)\n", what, ms(t[n/2]), ms(t[n-1]), n);
+	print("latency %s: median %.1f ms, most %.1f ms (%d times)\n", what, ms(t[n/2]), ms(t[n-1]), n);
 }
 
 void
@@ -201,18 +254,22 @@ main(int argc, char **argv)
 	long c0;
 	uchar *before, *after;
 	long nb, na, max;
-	int n, i, k, x, y, mfd, label;
+	int n, nd, i, k, x, y, mfd, label;
 
 	n = 20;
+	nd = 0;
 	ARGBEGIN{
 	case 'n':
-		n = atoi(EARGF(sysfatal("usage: uilat [-n clicks]")));
+		n = atoi(EARGF(sysfatal("usage: uilat [-n clicks] [-d dialogs]")));
+		break;
+	case 'd':
+		nd = atoi(EARGF(sysfatal("usage: uilat [-n clicks] [-d dialogs]")));
 		break;
 	default:
-		sysfatal("usage: uilat [-n clicks]");
+		sysfatal("usage: uilat [-n clicks] [-d dialogs]");
 	}ARGEND
-	if(n < 1 || n > Maxn)
-		sysfatal("clicks: 1 to %d", Maxn);
+	if(n < 1 || n > Maxn || nd < 0 || nd > Maxn)
+		sysfatal("clicks, dialogs: 1 to %d", Maxn);
 	alarm(120*1000);
 	if((mfd = open("/dev/mousein", OWRITE)) < 0)
 		sysfatal("/dev/mousein: %r");
@@ -288,6 +345,8 @@ main(int argc, char **argv)
 	report("click to event", tev, n);
 	report("click to ui's frame", tfr, n);
 	report("click to pixels composed", tpx, n);
+	if(nd > 0)
+		dialogs(nd);
 	print("uilat: done\n");
 	uiclose(u);
 	exits(nil);

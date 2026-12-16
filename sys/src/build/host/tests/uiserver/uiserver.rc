@@ -133,7 +133,6 @@ aux/kbdtype 'hi'
 waitfor /tmp/ev '^text f hi$'
 grep -s '^text f hi$' /tmp/ev && ok 'event: text f hi' || fail no text event: `{grep '^text' /tmp/ev}
 grep -s '^text hi$' /mnt/ui/nodes/f/props && ok 'the typed text in nodes/f/props' || fail nodes/f/props: `{cat /mnt/ui/nodes/f/props}
-
 # the tree's shape changed (a node made, then deleted): the other widgets stay,
 # the text box with its focus and text (before, all were made again)
 echo 'new extra label' >/mnt/ui/ctl
@@ -146,6 +145,39 @@ sleep 0.3
 aux/kbdtype '?'
 waitfor /tmp/ev '^text f hi!\?$'
 grep -s '^text f hi!\?$' /tmp/ev && ok 'a node deleted: the text box keeps its focus and text' || fail after del: `{grep '^text' /tmp/ev}
+
+# the snarf buffer: ^V pastes it into the text box, ^A ^C copy all of the
+# text back (Masonry's text boxes on plan9 too)
+fn ctlkey { aux/kbdtype -p f017; aux/kbdtype -p $1; aux/kbdtype -r $1; aux/kbdtype -r f017; sleep 0.2 }
+snarf=/mnt/wsys/1/snarf	# (wsys' snarf buffer; ui's window is 1)
+echo -n ' there' >$snarf
+ctlkey 76
+waitfor /tmp/ev '^text f hi!\? there$'
+grep -s '^text f hi!\? there$' /tmp/ev && ok 'paste: ^V the snarf buffer into the text box' || fail 'paste: no text event:' `{grep '^text' /tmp/ev}
+echo -n x >$snarf
+ctlkey 61
+ctlkey 63
+sn=`{cat $snarf}
+check 'copy: ^A ^C the text box''s text into the snarf buffer' 'hi!? there' $"sn
+# disabled 1: the button takes no click; 0: it does again
+fn clickb { b=`{at b}; { m $b(1) $b(2) 0; m $b(1) $b(2) 1; m $b(1) $b(2) 0 } >/dev/mousein; sleep 0.5 }
+nb=`{grep -c '^click b$' /tmp/ev}
+echo 'set b disabled 1' >/mnt/ui/ctl
+sleep 0.3
+clickb
+check 'disabled 1: the button takes no click' $nb `{grep -c '^click b$' /tmp/ev}
+echo 'set b disabled 0' >/mnt/ui/ctl
+sleep 0.3
+clickb
+check 'disabled 0: the button takes clicks again' `{echo $nb+1 | hoc} `{grep -c '^click b$' /tmp/ev}
+# focus 1: the keyboard's focus to the text box (the click gave it to the
+# button), what is typed goes there
+echo 'set f focus 1' >/mnt/ui/ctl
+sleep 0.3
+aux/kbdtype 'Z'
+waitfor /tmp/ev '^text f .*Z'
+grep -s '^text f .*Z' /tmp/ev && ok 'focus 1: typed into the text box' || fail 'focus 1: no text event:' `{grep '^text' /tmp/ev | tail -2}
+grep -s '^set f focus' /mnt/ui/tree && fail 'focus 1 kept in the tree' || ok 'focus 1 not kept in the tree'
 
 # a read of event let go (its process killed: the kernel's Tflush): ui answers on
 echo kill >/proc/$evpid/note
@@ -309,6 +341,37 @@ n=0
 while(! hasrect dl && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
 if(hasrect dl) ok 'window node: its label laid out' `{cat /mnt/ui/nodes/dl/rect}
 if not fail 'window node: its label has no place'
+# x and y changed: the window moves there (its contents below the border
+# and title bar)
+dw=$top(1)
+c0=`{cat /mnt/wsys/$dw/ctl}
+echo 'set dlg x 300
+set dlg y 260' >/mnt/ui/ctl
+c1=$c0
+n=0
+while(~ $c1(2) $c0(2) && test $n -lt 50){ sleep 0.1; c1=`{cat /mnt/wsys/$dw/ctl}; n=`{echo $n+1 | hoc} }
+if(test $c1(2) -ge 300 && test $c1(2) -le 330 && test $c1(3) -ge 260 && test $c1(3) -le 310) ok 'window node: x y 300 260 moved its window to' $c1(2) $c1(3)
+if not fail 'window node: x y 300 260, its window at' $c1(2) $c1(3)
+# role changed: the window made anew (wsys sets a role when it makes a
+# window), its title and label in it again; and back to a dialog
+fn remade { # role: until another window than $dw is on top
+	echo 'set dlg role '$1 >/mnt/ui/ctl
+	top=$dw
+	n=0
+	while(~ $top(1) $dw && test $n -lt 50){ sleep 0.1; top=`{tail -1 /mnt/wsys/stack}; n=`{echo $n+1 | hoc} }
+	n=0
+	while(test `{wc -l </mnt/wsys/stack} -ne $n1 && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+	lab=`{cat /mnt/wsys/$top(1)^/label}
+	if(! ~ $top(1) $dw && ~ $"lab 'a dialog' && test `{wc -l </mnt/wsys/stack} -eq $n1) ok 'window node: role '$1' made its window anew:' $top(1)
+	if not fail 'window node: role '$1': top' $top 'label' $lab 'windows' `{wc -l </mnt/wsys/stack}
+	dw=$top(1)
+}
+remade window
+remade dialog
+n=0
+while(! hasrect dl && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(hasrect dl) ok 'window node made anew: its label laid out'
+if not fail 'window node made anew: its label has no place'
 echo 'del dlg' >/mnt/ui/ctl
 n=0
 while(test `{wc -l </mnt/wsys/stack} -gt $n0 && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }

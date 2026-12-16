@@ -71,7 +71,9 @@ Their master is this tree (crates.sh leaves `xilem/` alone).
   layout (masonry's CollapsePanel). An upstream candidate.
 - `masonry-0.4.0` (Apache-2.0): ProgressBar's min-content is its label's
   width, not its default 400 pixels (its preferred width): a bar with flex
-  in a row no longer keeps the row wider than a narrower window.
+  in a row no longer keeps the row wider than a narrower window. TextArea's
+  ^X and ^C (cut, copy to the clipboard) on plan9 too (upstream: windows,
+  macos, linux only); ^V is the driver's (ui reads /dev/snarf).
 - `masonry_imaging-0.4.0` (Apache-2.0): wgpu and imaging_wgpu only with the
   GPU backends (feature `wgpu`, which `imaging_vello`, `imaging_vello_hybrid`
   and `imaging_skia` turn on): `imaging_vello_cpu` alone links no Vulkan, so

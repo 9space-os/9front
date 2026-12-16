@@ -570,7 +570,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                 let mut edited = false;
                 match &key_event.key {
                     // Cut
-                    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "plan9"))]
                     Key::Character(x)
                         if EDITABLE && action_mod && x.as_str().eq_ignore_ascii_case("x") =>
                     {
@@ -584,7 +584,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                         }
                     }
                     // Copy
-                    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "plan9"))]
                     Key::Character(c) if action_mod && c.as_str().eq_ignore_ascii_case("c") => {
                         if let Some(text) = self.editor.selected_text()
                             && !text.is_empty()

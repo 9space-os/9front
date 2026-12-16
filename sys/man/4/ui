@@ -105,6 +105,13 @@ A node's own look (below) goes over the theme's.
 A click of button 3 on a label or a text box plumbs its text, as in
 .IR acme (1),
 from ui's directory (all of the text: Masonry tells no word or selection in it).
+In a text box
+.B ^C
+and
+.B ^X
+copy and cut the selection to the snarf buffer,
+.B ^V
+and shift-Insert paste it.
 .SS Files
 .TF nodes/id/children
 .TP
@@ -341,7 +348,8 @@ shown from 0),
 .B window
 (a window of its own under
 .IR wsys (4),
-a child of the root only, its one child its contents:
+anywhere in the tree (in another window node: a dialog of that window),
+its one child its contents:
 .B title
 (else its id),
 .B width
@@ -352,16 +360,20 @@ resized to them),
 .B x
 and
 .B y
-(where on the screen),
+(where on the screen; changed, the window moves there),
 .B role
 .RB ( window :
 one of its own;
 .BR dialog :
-a dialog of ui's window, above it, moving and hidden with it;
+a dialog of the window it is in, above it, moving and hidden with it;
 .BR popup :
 a dialog without a border, a menu's or a tooltip's), and
 .B modal
-1 (a dialog that takes ui's window's clicks while it is there); made when
+1 (a dialog that takes its window's clicks while it is there; a
+.B role
+or
+.B modal
+changed makes the window anew, its widgets' state goes); made when
 the node is, gone with it; under
 .IR rio
 none: the node shows nothing);
@@ -433,6 +445,14 @@ or
 (pixels),
 .B color
 (a label's text, a divider's line).
+Of any kind too:
+.B disabled
+1 (greyed, it and what is in it take no input; 0 again: they do) and
+.B focus
+1 (the keyboard's focus to its widget, a text box's say; a window node's or
+the root's: its window current; once: the tree keeps no
+.BR focus ,
+set again it takes the focus again).
 .B animate
 .I ms
 makes a progress bar's or slider's
@@ -510,12 +530,6 @@ The window's events, Masonry's signals and what wgpu logs, on standard error.
 .IR rio (4),
 .IR acme (4)
 .SH BUGS
-A window node's
-.BR x ,
-.B y
-and
-.B role
-count when it is made only.
 .BI nodes/ id /rect
 of a node in a window node is in that window's pixels;
 .B ctl

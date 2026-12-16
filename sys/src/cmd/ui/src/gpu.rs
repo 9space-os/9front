@@ -5,10 +5,12 @@
 // (Mesa's libvulkan.a, VK_PLAN9_surface) into a texture of its own, copied
 // onto the window's surface, presented. After masonry_winit's vello_util.rs
 // and event_loop_runner.rs (the surface, its format and alpha, the
-// intermediate texture vello's compute shaders need, the blit), reduced to
-// one window and one device.
+// intermediate texture vello's compute shaders need, the blit): one device
+// for all of ui's windows (Shared), a surface each.
 
+use std::cell::{Cell, RefCell};
 use std::future::Future;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
@@ -17,21 +19,33 @@ use masonry_imaging::texture_render::{RenderTarget, Renderer};
 use wgpu::util::TextureBlitter;
 use winit::window::Window;
 
-pub struct Gpu {
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
+/// what all of ui's windows on the GPU share: one device and its queue,
+/// vello's renderer (its pipelines and image atlas, made once), the blits.
+/// Made by the first window; another window takes it (a dialog: its surface
+/// only, no Vulkan instance, device or pipelines of its own: ~all of the
+/// time it took to open), unless its device is lost or cannot present there
+pub struct Shared {
+    instance: wgpu::Instance,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    renderer: RefCell<Renderer>,
+    blitters: RefCell<Vec<(wgpu::TextureFormat, TextureBlitter)>>, // by the surface's format
+    pub name: String,
+    cache: RefCell<Option<(wgpu::PipelineCache, std::path::PathBuf, Option<Vec<u8>>)>>, // vello's pipelines, kept across starts (with the data read)
+    saved: Cell<bool>, // the cache's data written after the first frame
+    lost: Arc<std::sync::atomic::AtomicBool>, // the device lost (its driver gone): ui makes its painters anew
+}
+
+/// a window on the GPU: its surface, vello's picture of it
+pub struct Gpu {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
     target: wgpu::Texture,
     view: wgpu::TextureView,
     part: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>, // a damaged part's (its size), drawn alone
-    blitter: TextureBlitter,
-    renderer: Renderer,
     pub name: String,
-    cache: Option<(wgpu::PipelineCache, std::path::PathBuf, Option<Vec<u8>>)>, // vello's pipelines, kept across starts (with the data read)
-    saved: bool, // the cache's data written after the first frame
-    lost: Arc<std::sync::atomic::AtomicBool>, // the device lost (its driver gone): ui makes its painter anew
+    shared: Rc<Shared>, // last: the surface goes before the device it was made on
 }
 
 /// where the pipeline cache of this adapter is kept: $home/lib/ui/cache (the
@@ -114,22 +128,19 @@ fn target(device: &wgpu::Device, w: u32, h: u32) -> (wgpu::Texture, wgpu::Textur
     (t, v)
 }
 
-impl Gpu {
-    /// the window's surface on an adapter that can present to it; an error
-    /// (no GPU, no Vulkan driver) leaves the window to the processor
-    pub fn new(window: Arc<Window>) -> Result<Gpu, String> {
-        let size = window.inner_size();
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..Default::default()
-        });
-        crate::mark("gpu: instance");
-        let surface = instance.create_surface(window).map_err(|e| format!("surface: {e}"))?;
-        crate::mark("gpu: surface");
+impl Shared {
+    /// the device lost: no window draws with it any more
+    pub fn lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// an instance, an adapter that can present to surface (made by the
+    /// instance), its device and queue, vello's pipeline cache
+    fn new(instance: wgpu::Instance, surface: &wgpu::Surface<'static>) -> Result<Shared, String> {
         let adapter = now(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::default(),
             force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
+            compatible_surface: Some(surface),
         }))
         .map_err(|e| {
             // what Vulkan has, for the message: none, or none that can present here
@@ -158,7 +169,7 @@ impl Gpu {
         });
         // wgpu's errors are fatal (its default) but those of a lost device and
         // its memory gone (venus with a dead renderer fails allocations as out
-        // of memory, before the device-lost callback): the painter is made
+        // of memory, before the device-lost callback): the painters are made
         // anew instead, on the processor if the GPU cannot
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
@@ -186,7 +197,63 @@ impl Gpu {
             None
         };
         masonry_imaging::vello::set_pipeline_cache(cache.as_ref().map(|c| c.0.clone()));
-        let caps = surface.get_capabilities(&adapter);
+        let name = adapter.get_info().name;
+        Ok(Shared {
+            instance,
+            adapter,
+            device,
+            queue,
+            renderer: RefCell::new(Renderer::new()),
+            blitters: RefCell::new(Vec::new()),
+            name,
+            cache: RefCell::new(cache),
+            saved: Cell::new(false),
+            lost,
+        })
+    }
+
+    /// the blit from vello's texture onto a surface of format f (made once a format)
+    fn blit(&self, f: wgpu::TextureFormat, enc: &mut wgpu::CommandEncoder, from: &wgpu::TextureView, to: &wgpu::TextureView) {
+        let mut b = self.blitters.borrow_mut();
+        if !b.iter().any(|(g, _)| *g == f) {
+            b.push((f, TextureBlitter::new(&self.device, f)));
+        }
+        let (_, t) = b.iter().find(|(g, _)| *g == f).unwrap();
+        t.copy(&self.device, enc, from, to);
+    }
+}
+
+impl Gpu {
+    /// the window's surface on the device of shared (the other windows'),
+    /// else on one of its own: an adapter that can present to it; an error
+    /// (no GPU, no Vulkan driver) leaves the window to the processor
+    pub fn new(window: Arc<Window>, shared: Option<Rc<Shared>>) -> Result<Gpu, String> {
+        let size = window.inner_size();
+        let shared = shared.filter(|s| !s.lost());
+        let (shared, surface) = match shared {
+            Some(sh) => {
+                let surface = sh.instance.create_surface(window.clone()).map_err(|e| format!("surface: {e}"))?;
+                crate::mark("gpu: surface (the device shared)");
+                if sh.adapter.is_surface_supported(&surface) {
+                    (sh, surface)
+                } else {
+                    drop(surface);
+                    return Gpu::new(window, None);
+                }
+            }
+            None => {
+                let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                    backends: wgpu::Backends::VULKAN,
+                    ..Default::default()
+                });
+                crate::mark("gpu: instance");
+                let surface = instance.create_surface(window).map_err(|e| format!("surface: {e}"))?;
+                crate::mark("gpu: surface");
+                let sh = Shared::new(instance, &surface)?;
+                (Rc::new(sh), surface)
+            }
+        };
+        let caps = surface.get_capabilities(&shared.adapter);
         let format = caps
             .formats
             .iter()
@@ -209,39 +276,28 @@ impl Gpu {
             alpha_mode,
             view_formats: vec![],
         };
-        surface.configure(&device, &config);
+        surface.configure(&shared.device, &config);
         crate::mark("gpu: swapchain");
-        let (target, view) = target(&device, config.width, config.height);
-        let blitter = TextureBlitter::new(&device, format);
-        let i = adapter.get_info();
-        Ok(Gpu {
-            surface,
-            config,
-            adapter,
-            device,
-            queue,
-            target,
-            view,
-            part: None,
-            blitter,
-            renderer: Renderer::new(),
-            name: i.name,
-            cache,
-            saved: false,
-            lost,
-        })
+        let (target, view) = target(&shared.device, config.width, config.height);
+        let name = shared.name.clone();
+        Ok(Gpu { surface, config, target, view, part: None, name, shared })
+    }
+
+    /// the device all windows on the GPU share, for the next window
+    pub fn shared(&self) -> Rc<Shared> {
+        self.shared.clone()
     }
 
     /// the device is lost: this Gpu draws no more
     pub fn lost(&self) -> bool {
-        self.lost.load(std::sync::atomic::Ordering::Relaxed)
+        self.shared.lost()
     }
 
     fn resize(&mut self, w: u32, h: u32) {
         self.config.width = w;
         self.config.height = h;
-        self.surface.configure(&self.device, &self.config);
-        (self.target, self.view) = target(&self.device, w, h);
+        self.surface.configure(&self.shared.device, &self.config);
+        (self.target, self.view) = target(&self.shared.device, w, h);
         self.part = None;
     }
 
@@ -261,15 +317,16 @@ impl Gpu {
             }
             Err(e) => return Err(format!("surface: {e}")),
         };
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui blit") });
+        let sh = &*self.shared;
+        let mut renderer = sh.renderer.borrow_mut();
+        let mut enc = sh.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui blit") });
         match part {
-            None => self
-                .renderer
+            None => renderer
                 .render_to_texture(
                     RenderTarget {
-                        adapter: &self.adapter,
-                        device: &self.device,
-                        queue: &self.queue,
+                        adapter: &sh.adapter,
+                        device: &sh.device,
+                        queue: &sh.queue,
                         texture: &self.target,
                         view: &self.view,
                     },
@@ -279,13 +336,13 @@ impl Gpu {
             Some((x, y, pw, ph)) => {
                 // the part alone (vello's work as big as it), then into the picture kept
                 if !matches!(&self.part, Some((cw, ch, _, _)) if (*cw, *ch) == (pw, ph)) {
-                    let (t, v) = target(&self.device, pw, ph);
+                    let (t, v) = target(&sh.device, pw, ph);
                     self.part = Some((pw, ph, t, v));
                 }
                 let (_, _, pt, pv) = self.part.as_ref().unwrap();
-                self.renderer
+                renderer
                     .render_to_texture(
-                        RenderTarget { adapter: &self.adapter, device: &self.device, queue: &self.queue, texture: pt, view: pv },
+                        RenderTarget { adapter: &sh.adapter, device: &sh.device, queue: &sh.queue, texture: pt, view: pv },
                         frame.region(x, y, pw, ph),
                     )
                     .map_err(|e| format!("vello: {e}"))?;
@@ -302,8 +359,9 @@ impl Gpu {
             }
         }
         let out = tex.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.blitter.copy(&self.device, &mut enc, &self.view, &out);
-        self.queue.submit([enc.finish()]);
+        drop(renderer);
+        sh.blit(self.config.format, &mut enc, &self.view, &out);
+        sh.queue.submit([enc.finish()]);
         // the damage of this present (VK_KHR_incremental_present through
         // wgpu's present_with_damage, wsys composing only that): what changed
         // since the last present is the part drawn now, as the image presented
@@ -313,11 +371,11 @@ impl Gpu {
         // then had to be the union since that image was presented. All of it
         // (a new target, a resize, the first frame): no rects.
         let damage = part.map(|(x, y, w, h)| wgpu::Rect { x, y, w, h });
-        self.queue.present_with_damage(tex, damage.as_slice());
+        sh.queue.present_with_damage(tex, damage.as_slice());
         // the first frame's pipelines into the cache's file, once
-        if !self.saved {
-            self.saved = true;
-            if let Some((c, p, read)) = self.cache.as_mut() {
+        if !sh.saved.get() {
+            sh.saved.set(true);
+            if let Some((c, p, read)) = sh.cache.borrow_mut().as_mut() {
                 savecache(c.clone(), p.clone(), read.take());
             }
         }
