@@ -1467,6 +1467,9 @@ impl App {
                 sync(&mut g.root, sc, ids, &created, &g.node.clone());
             }
             // (the root's sync dropped the nodes gone; the windows' ids stay)
+            // the layers of the windows gone with them
+            let sc = &self.fs.scene;
+            self.fs.layers.retain(|w, _| w == ROOT || sc.nodes.get(w).is_some_and(|n| n.kind == Kind::Window));
             for (id, old, h) in kept {
                 let Some(&w) = self.ids.widget.get(&id) else { continue };
                 if w != old && !created.contains(&id) {
@@ -2143,21 +2146,22 @@ impl App {
             }
         }
         winrect(&mut self.fs, g);
-        // the layers open and their items (a select's options), where they are:
-        // the root's window's
-        if g.node == ROOT {
-            self.fs.layers.clear();
-        }
-        for (n, (lid, kind)) in g.layers.iter().enumerate().filter(|_| g.node == ROOT) {
+        // the layers open in this window and their items (a select's options),
+        // where they are in its pixels; the windows gone, theirs with them
+        let mut ls = Vec::new();
+        for (n, (lid, kind)) in g.layers.iter().enumerate() {
             let Some(w) = g.root.get_widget(*lid) else { continue };
             let px = |v: f64| (v * scale).round() as i32;
             let b = w.ctx().bounding_box();
-            self.fs.layers.push(format!("{n} {kind} {} {} {} {}", px(b.x0), px(b.y0), px(b.x1), px(b.y1)));
+            ls.push(format!("{n} {kind} {} {} {} {}", px(b.x0), px(b.y0), px(b.x1), px(b.y1)));
             for (i, c) in w.children().iter().enumerate() {
                 let b = c.ctx().bounding_box();
-                self.fs.layers.push(format!("{n} item {i} {} {} {} {}", px(b.x0), px(b.y0), px(b.x1), px(b.y1)));
+                ls.push(format!("{n} item {i} {} {} {} {}", px(b.x0), px(b.y0), px(b.x1), px(b.y1)));
             }
         }
+        self.fs.layers.insert(node.clone(), ls);
+        let sc = &self.fs.scene;
+        self.fs.layers.retain(|w, _| w == ROOT || sc.nodes.get(w).is_some_and(|n| n.kind == Kind::Window));
         if moving {
             self.another();
         }

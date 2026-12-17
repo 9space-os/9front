@@ -417,6 +417,35 @@ if not fail 'after the dialog: a click lost:' `{cat /tmp/ev5}
 echo kill >/proc/$evpid5/note
 echo 'del db' >/mnt/ui/ctl
 
+# a select in a window node clicked: its list in layers, the window node's
+# id last, in that window's pixels (its rect: where the window is)
+echo 'new lw window
+set lw title layers
+set lw width 220
+set lw height 160
+new lsel select lw
+set lsel options one|two|three' >/mnt/ui/ctl
+n=0
+while(! hasrect lsel && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+sleep 0.5
+k=0
+while(! grep -s '^0 item 2 .* lw$' /mnt/ui/layers && test $k -lt 3){
+	wr=`{cat /mnt/ui/nodes/lw/rect}
+	r=`{cat /mnt/ui/nodes/lsel/rect}
+	x=`{echo 'int('$wr(1)'+('$r(1)+$r(3)')/2)' | hoc}
+	y=`{echo 'int('$wr(2)'+('$r(2)+$r(4)')/2)' | hoc}
+	{ m $x $y 0; m $x $y 1; m $x $y 0 } >/dev/mousein
+	waitfor /mnt/ui/layers '^0 item 2 .* lw$'
+	k=`{echo $k+1 | hoc}
+}
+if(grep -s '^0 select .* lw$' /mnt/ui/layers) ok 'layers: a window node''s select list, its id last'
+if not fail 'layers: no list of lw:' `{cat /mnt/ui/layers}
+echo 'del lw' >/mnt/ui/ctl
+n=0
+while(grep -s ' lw$' /mnt/ui/layers && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(! grep -s ' lw$' /mnt/ui/layers) ok 'layers: the window node gone, its lines too'
+if not fail 'layers: lw''s lines left:' `{cat /mnt/ui/layers}
+
 # a node's look: a label's background red, then blue in place (its widget stays)
 echo clear >/mnt/ui/ctl
 echo 'new st label

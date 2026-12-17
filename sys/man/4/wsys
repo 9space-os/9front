@@ -936,7 +936,7 @@ shown, it takes the focus with
 makes the window a dialog or popup of window
 .I p
 (as made by
-.IB p /cloneR),
+.IB p /clone \fR),
 or of none.
 .TP
 .BR modal " [" 0|1 ]

@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use ninep::{self, Dir, Qid, R, T, DMDIR, QTDIR};
-use crate::scene::{Change, Scene};
+use crate::scene::{Change, Scene, ROOT};
 
 const MAXEVENTS: usize = 256;
 
@@ -66,7 +66,7 @@ pub struct Fs {
     pub renderer: String, // "gpu adapter" or "cpu"
     pub frames: u64,      // the frames drawn (frames: the pace of what moves, for tests)
     pub rects: HashMap<String, [i32; 4]>, // the widgets' places, as the last frame had them
-    pub layers: Vec<String>, // Masonry's layers open, as the last frame had them (main.rs)
+    pub layers: BTreeMap<String, Vec<String>>, // Masonry's layers open, by window (its node), as its last frame had them (main.rs)
     uid: String,
     msize: u32,
 }
@@ -87,7 +87,7 @@ impl Fs {
             renderer: String::new(),
             frames: 0,
             rects: HashMap::new(),
-            layers: Vec::new(),
+            layers: BTreeMap::new(),
             uid: uid.to_string(),
             msize: 8192 + ninep::IOHDRSZ,
         }
@@ -194,7 +194,19 @@ impl Fs {
             Path::Tree => self.scene.dump().into_bytes(),
             Path::Renderer => format!("{}\n", self.renderer).into_bytes(),
             Path::Frames => format!("{}\n", self.frames).into_bytes(),
-            Path::Layers => self.layers.iter().map(|l| format!("{l}\n")).collect::<String>().into_bytes(),
+            // ui's window's first, then each window node's, its id last
+            Path::Layers => {
+                let mut s = String::new();
+                for l in self.layers.get(ROOT).into_iter().flatten() {
+                    s += &format!("{l}\n");
+                }
+                for (w, ls) in self.layers.iter().filter(|(w, _)| w.as_str() != ROOT) {
+                    for l in ls {
+                        s += &format!("{l} {w}\n");
+                    }
+                }
+                s.into_bytes()
+            }
             Path::NodeFile(id, f) => {
                 let Some(n) = self.scene.nodes.get(id) else { return vec![] };
                 match *f {
