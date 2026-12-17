@@ -344,6 +344,14 @@ impl<ChildA: Widget + ?Sized, ChildB: Widget + ?Sized> Split<ChildA, ChildB> {
     }
 }
 
+// --- MARK: METHODS
+impl<ChildA: Widget + ?Sized, ChildB: Widget + ?Sized> Split<ChildA, ChildB> {
+    /// Returns the split point, as last set or dragged to (plan9).
+    pub fn get_split_point(&self) -> SplitPoint {
+        self.split_point_chosen
+    }
+}
+
 // --- MARK: WIDGETMUT
 impl<ChildA, ChildB> Split<ChildA, ChildB>
 where

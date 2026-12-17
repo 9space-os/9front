@@ -156,7 +156,9 @@ Read: what the user did, a line each, from the open on:
 .BI page " id page
 (pages),
 .B close
-(the user closes ui's window: it ends),
+(the user closes ui's window, or wsys deletes it or ends, its note
+.BR hangup :
+ui ends),
 .BI close " id
 (the user closes the window of window node
 .IR id :
@@ -471,6 +473,10 @@ milliseconds, slow at both ends, a frame at a time in
 The node and what is under it.
 .TP
 .BI move " id parent \fR[\fPindex\fR]
+Its widgets are made again in the new place (also in another window node's
+window); what they hold that the scene does not is given to the new ones:
+the focus, a text's cursor and selection, a scroll's place, a split's bar,
+a collapse's fold, a list's first item shown.
 .TP
 .BI title " text
 .TP
@@ -536,11 +542,6 @@ of a node in a window node is in that window's pixels;
 and
 .B layers
 are ui's window's.
-Deleting ui's window ends
-.I ui
-with a note: the clients' reads of
-.B event
-end without
-.BR close .
-A node moved is made again in its new place (its widgets' state, such
-as the focus, goes).
+A node moved keeps only the state listed under
+.BR move :
+a widget's other state (a select's open menu, a slider being dragged) goes.

@@ -315,6 +315,11 @@ impl VirtualScroll {
         self.items.len()
     }
 
+    /// The index of the item at the start of the viewport (plan9).
+    pub fn anchor_index(&self) -> usize {
+        self.anchor_index
+    }
+
     /// Scroll by the specified amount of pixels.
     ///
     /// Returns `true` if the children needs to be laid out again as a result of the scroll.

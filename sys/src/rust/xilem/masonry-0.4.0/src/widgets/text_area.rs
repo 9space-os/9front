@@ -244,6 +244,11 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
         self.editor.text()
     }
 
+    /// Returns the selection as a byte range of the text; empty: the cursor (plan9).
+    pub fn selection_byte_range(&self) -> std::ops::Range<usize> {
+        self.editor.raw_selection().text_range()
+    }
+
     /// Check if this text area holds nothing, including IME preedit content.
     pub fn is_empty(&self) -> bool {
         self.editor.raw_text().is_empty()

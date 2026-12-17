@@ -377,6 +377,14 @@ impl<W: Widget + FromDynWidget + ?Sized> Portal<W> {
         pos_changed
     }
 
+    /// Sets the scrolling "position" the container takes at its next layout,
+    /// clamped then: for a portal made anew that keeps an old one's place,
+    /// whose content has no size yet (plan9).
+    pub fn set_viewport_pos_after_layout(this: &mut WidgetMut<'_, Self>, position: Point) {
+        this.widget.viewport_pos = position;
+        this.ctx.request_layout();
+    }
+
     /// Translates the scrolling "position" of the container.
     pub fn pan_viewport_by(this: &mut WidgetMut<'_, Self>, translation: Vec2) -> bool {
         Self::set_viewport_pos(this, this.widget.viewport_pos + translation)
@@ -791,6 +799,8 @@ impl<W: Widget + FromDynWidget + ?Sized> Widget for Portal<W> {
             let (scrollbar, mut sb_ctx) = ctx.get_raw_mut(&mut self.scrollbar_horizontal);
             scrollbar.portal_size = size.width;
             scrollbar.content_size = content_size.width;
+            // plan9: the cursor where the place is (it may have been clamped, or set before a layout)
+            scrollbar.cursor_progress = self.viewport_pos.x / (content_size.width - size.width);
             sb_ctx.request_render();
             drop(sb_ctx);
 
@@ -814,6 +824,8 @@ impl<W: Widget + FromDynWidget + ?Sized> Widget for Portal<W> {
             let (scrollbar, mut sb_ctx) = ctx.get_raw_mut(&mut self.scrollbar_vertical);
             scrollbar.portal_size = size.height;
             scrollbar.content_size = content_size.height;
+            // plan9: as above
+            scrollbar.cursor_progress = self.viewport_pos.y / (content_size.height - size.height);
             sb_ctx.request_render();
             drop(sb_ctx);
 

@@ -66,6 +66,7 @@ enum UserEvent {
     ClientGone,     // ui -c: the program that started it ended (its lifeline closed)
     Fonts,          // a window's other fonts are read (laterfonts)
     GpuRetry,       // a window on the processor since its GPU was lost: the GPU tried again
+    WindowGone,     // the note hangup: wsys deleted ui's window, or wsys ends
 }
 
 /// UITIME=file: the start's phases appended to file, ms since main ("ui:
@@ -1023,6 +1024,86 @@ fn focusable(root: &RenderRoot, wid: WidgetId) -> Option<WidgetId> {
     down(root.get_widget(wid)?)
 }
 
+/// what a node's widget holds that the scene does not, kept when the
+/// widget is made anew (a node moved, a stack's children changed): a text's
+/// selection or cursor, a scroll's place, a split's bar, a fold, a list's
+/// first item shown
+enum Held {
+    Sel(std::ops::Range<usize>),
+    Place(masonry::kurbo::Point),
+    Bar(SplitPoint),
+    Folded(bool),
+    Anchor(usize),
+}
+
+/// the text area at or under widget wid (a text box's, a prose's)
+fn area(root: &RenderRoot, wid: WidgetId) -> Option<(WidgetId, bool)> {
+    fn down(w: masonry::core::WidgetRef<'_, dyn Widget>) -> Option<(WidgetId, bool)> {
+        if w.downcast::<TextArea<true>>().is_some() {
+            return Some((w.id(), true));
+        }
+        if w.downcast::<TextArea<false>>().is_some() {
+            return Some((w.id(), false));
+        }
+        w.children().into_iter().find_map(down)
+    }
+    down(root.get_widget(wid)?)
+}
+
+fn held(root: &RenderRoot, kind: Kind, wid: WidgetId) -> Option<Held> {
+    if !matches!(kind, Kind::TextBox | Kind::TextArea | Kind::Prose | Kind::Scroll | Kind::Split | Kind::Collapse | Kind::List) {
+        return None;
+    }
+    let w = root.get_widget(wid)?;
+    match kind {
+        Kind::TextBox | Kind::TextArea | Kind::Prose => {
+            let (a, ed) = area(root, wid)?;
+            let a = root.get_widget(a)?;
+            let r = if ed {
+                a.downcast::<TextArea<true>>()?.inner().selection_byte_range()
+            } else {
+                a.downcast::<TextArea<false>>()?.inner().selection_byte_range()
+            };
+            Some(Held::Sel(r))
+        }
+        Kind::Scroll => Some(Held::Place(w.downcast::<Portal<dyn Widget>>()?.inner().get_viewport_pos())),
+        Kind::Split => Some(Held::Bar(w.downcast::<Split<dyn Widget, dyn Widget>>()?.inner().get_split_point())),
+        Kind::Collapse => w
+            .children()
+            .into_iter()
+            .find_map(|c| c.downcast::<masonry::widgets::DisclosureButton>().map(|d| Held::Folded(!d.inner().is_disclosed()))),
+        Kind::List => Some(Held::Anchor(w.downcast::<VirtualScroll>()?.inner().anchor_index())),
+        _ => None,
+    }
+}
+
+/// what held kept, into node's new widget wid
+fn give(root: &mut RenderRoot, wid: WidgetId, h: Held) {
+    if root.get_widget(wid).is_none() {
+        return;
+    }
+    match h {
+        Held::Sel(r) => {
+            let Some((a, ed)) = area(root, wid) else { return };
+            root.edit_widget(a, |mut w| {
+                if ed {
+                    TextArea::<true>::select_byte_range(&mut w.downcast(), r.start, r.end);
+                } else {
+                    TextArea::<false>::select_byte_range(&mut w.downcast(), r.start, r.end);
+                }
+            });
+        }
+        Held::Place(p) => root.edit_widget(wid, |mut w| {
+            Portal::set_viewport_pos_after_layout(&mut w.downcast::<Portal<dyn Widget>>(), p)
+        }),
+        Held::Bar(b) => root.edit_widget(wid, |mut w| {
+            Split::set_split_point(&mut w.downcast::<Split<dyn Widget, dyn Widget>>(), b)
+        }),
+        Held::Folded(f) => root.edit_widget(wid, |mut w| CollapsePanel::set_collapsed(&mut w.downcast::<CollapsePanel>(), f)),
+        Held::Anchor(i) => root.edit_widget(wid, |mut w| VirtualScroll::scroll_to(&mut w.downcast::<VirtualScroll>(), i)),
+    }
+}
+
 /// whether node id is node r or under it
 fn within(sc: &Scene, id: &str, r: &str) -> bool {
     let mut p = Some(id.to_string());
@@ -1295,12 +1376,47 @@ impl App {
         // the shape first: the nodes made have their properties already; the
         // windows as the window nodes are (made, gone), then each one's widgets
         if structure {
+            // what the widgets hold that the scene does not, and which node
+            // has the focus in each window: given back to the widgets made anew
+            let mut kept = Vec::new();
+            let mut focused = Vec::new();
+            for g in &self.guis {
+                if let Some(n) = g.root.focused_widget().and_then(|f| self.ids.node.get(&f)) {
+                    if let Some(&w) = self.ids.widget.get(n) {
+                        focused.push((n.clone(), w));
+                    }
+                }
+                for (id, &w) in &self.ids.widget {
+                    let Some(n) = self.fs.scene.nodes.get(id) else { continue };
+                    if let Some(h) = held(&g.root, n.kind, w) {
+                        kept.push((id.clone(), w, h));
+                    }
+                }
+            }
             self.windows(el);
             let (sc, ids) = (&self.fs.scene, &mut self.ids);
             for g in self.guis.iter_mut() {
                 sync(&mut g.root, sc, ids, &created, &g.node.clone());
             }
             // (the root's sync dropped the nodes gone; the windows' ids stay)
+            for (id, old, h) in kept {
+                let Some(&w) = self.ids.widget.get(&id) else { continue };
+                if w != old && !created.contains(&id) {
+                    if let Some(g) = self.gui_of(&id) {
+                        give(&mut g.root, w, h);
+                    }
+                }
+            }
+            for (id, old) in focused {
+                let Some(&w) = self.ids.widget.get(&id) else { continue };
+                if w != old {
+                    if let Some(g) = self.gui_of(&id) {
+                        if let Some(f) = focusable(&g.root, w) {
+                            g.root.focus_on(Some(f));
+                        }
+                    }
+                }
+            }
         }
         {
             // what the new nodes show: where their animations start from
@@ -2010,6 +2126,11 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Hangup => {}
             UserEvent::ClientGone => el.exit(),
+            // as the close button: the clients hear close, then ui ends
+            UserEvent::WindowGone => {
+                self.event("close".to_string());
+                el.exit();
+            }
             UserEvent::Fonts => {
                 for g in &mut self.guis {
                     registerlater(&mut self.laterfonts, g);
@@ -2258,6 +2379,18 @@ fn main() {
             while matches!(fd.read(&mut b), Ok(n) if n > 0) {}
             let _ = p.send_event(UserEvent::ClientGone);
         });
+    }
+    // hangup, which wsys posts when it deletes ui's window (or ends), would
+    // end ui at once: caught, the clients read close first
+    match std::os::plan9::note::catch("hangup") {
+        Ok(n) => {
+            let p = proxy.clone();
+            std::thread::spawn(move || {
+                n.wait();
+                let _ = p.send_event(UserEvent::WindowGone);
+            });
+        }
+        Err(e) => eprintln!("ui: hangup: {e}"),
     }
     let fontproxy = proxy.clone();
     std::thread::spawn(move || reader(input, proxy));

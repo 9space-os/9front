@@ -178,6 +178,15 @@ aux/kbdtype 'Z'
 waitfor /tmp/ev '^text f .*Z'
 grep -s '^text f .*Z' /tmp/ev && ok 'focus 1: typed into the text box' || fail 'focus 1: no text event:' `{grep '^text' /tmp/ev | tail -2}
 grep -s '^set f focus' /mnt/ui/tree && fail 'focus 1 kept in the tree' || ok 'focus 1 not kept in the tree'
+# a node moved: its widget made again in the new place keeps the focus and
+# where the cursor is (at the end: M after the Z, not before the text)
+echo 'new mv column
+move f mv' >/mnt/ui/ctl
+sleep 0.3
+check 'move: f in its new parent' mv `{grep '^new f ' /mnt/ui/tree | awk '{print $4}'}
+aux/kbdtype 'M'
+waitfor /tmp/ev '^text f .*ZM$'
+grep -s '^text f .*ZM$' /tmp/ev && ok 'move: the text box keeps its focus and cursor' || fail 'move: after it:' `{grep '^text' /tmp/ev | tail -2}
 
 # a read of event let go (its process killed: the kernel's Tflush): ui answers on
 echo kill >/proc/$evpid/note
@@ -494,6 +503,16 @@ for(y in $ys){
 }
 if(~ $d 120 && test $between -gt 0) ok 'wheel: 120 pixels over frames, seen on the way' $between times
 if not fail wheel: scrolled $d, on the way $between times: $ys
+# the scroll moved into a column: its place kept (the first line as far
+# above the scroll's top as before)
+e0=`{echo `{top sv}'-('`{top s0}')' | hoc}
+echo 'new mw column
+set mw flex 1
+move sv mw' >/mnt/ui/ctl
+sleep 0.5
+e1=`{echo `{top sv}'-('`{top s0}')' | hoc}
+if(~ $e0 $e1 && test $e1 -gt 100) ok 'move: the scroll keeps its place,' $e1 pixels down
+if not fail 'move: the scroll''s place' $e0 before, $e1 after
 
 # the picture inside a scroll when its content changes, the scroll's own size
 # the same (masonry's layout pass paints again only what asked for layout or
@@ -768,8 +787,8 @@ if(issize '300 200' && ! ~ $#pb 0 && test $pb(3) -le 300) ok 'a progress bar in 
 if not fail 'a progress bar in a 300 wide window:' rect $pb, window `{wsize}
 echo clear >/mnt/ui/ctl
 
-# the window deleted: wsys ends ui with a note (as rio); its /srv/uitest goes
-# with it (ORCLOSE), a read of event ends
+# the window deleted: wsys posts hangup (as rio); ui tells its clients
+# close and ends, its /srv/uitest goes with it (ORCLOSE), a read of event ends
 cat /mnt/ui/event >/tmp/ev2 &
 sleep 0.2
 # ui's window: the only one (wsys' /mnt/wsys/1)
@@ -779,6 +798,7 @@ while(test -e /srv/uitest && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
 test -e /srv/uitest && fail '/srv/uitest left after the window went' || ok '/srv/uitest gone with the window'
 sleep 0.3
 ps | grep -s ' ui$' && fail 'ui still running' || ok 'ui gone, the reader of event let go'
+grep -s '^close$' /tmp/ev2 && ok 'the window deleted: the clients read close' || fail 'the window deleted: no close:' `{cat /tmp/ev2}
 
 unmount /mnt/ui >[2]/dev/null
 
