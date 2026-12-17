@@ -101,13 +101,13 @@ power(char *p, char *e, struct amdgpu_device *a)
 	p += temp(p, e, "hotspot", sensor(a, AMDGPU_PP_SENSOR_HOTSPOT_TEMP), a->pm.dpm.thermal.max_hotspot_crit_temp);
 	p += temp(p, e, "mem", sensor(a, AMDGPU_PP_SENSOR_MEM_TEMP), a->pm.dpm.thermal.max_mem_crit_temp);
 	p += scnprintf(p, e - p, "\n");
-	w = sensor(a, AMDGPU_PP_SENSOR_GPU_AVG_POWER);	/* watts, 8 bits of fraction */
+	w = sensor(a, AMDGPU_PP_SENSOR_GPU_AVG_POWER);	/* milliwatts (swsmu: value * MILLIWATT_PER_WATT) */
 	sclk = sensor(a, AMDGPU_PP_SENSOR_GFX_SCLK);	/* 10 kHz */
 	mclk = sensor(a, AMDGPU_PP_SENSOR_GFX_MCLK);
 	load = sensor(a, AMDGPU_PP_SENSOR_GPU_LOAD);
 	t = amdgpu_dpm_get_fan_speed_rpm(a, &rpm) == 0 ? rpm : -1;
 	p += scnprintf(p, e - p, "power %lld.%02lld W, gfx %lld MHz, mem %lld MHz, load %lld%%, fan %lld rpm\n",
-	    w < 0 ? -1 : w >> 8, w < 0 ? 0 : ((w & 0xff) * 100) >> 8,
+	    w < 0 ? -1 : w / 1000, w < 0 ? 0 : (w % 1000) / 10,
 	    sclk < 0 ? -1 : sclk / 100, mclk < 0 ? -1 : mclk / 100, load, t);
 	return p;
 }
