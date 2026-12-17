@@ -256,6 +256,22 @@ amdgpu_cg(void)
 	    (unsigned long long)a->cg_flags, (unsigned long long)a->pg_flags,
 	    a->gfx.rlc.in_safe_mode[0], a->gfx.gfx_off_state ? "on" : "off",
 	    a->gfx.gfx_off_req_count, sclk < 0 ? -1 : sclk / 100);
+	/* the SMU's features, as Linux's pp_features shows them: compare */
+	{
+		char *buf, *l, *n;
+
+		buf = kzalloc(PAGE_SIZE, GFP_KERNEL);
+		if (buf && amdgpu_dpm_get_ppfeature_status(a, buf) > 0)
+			for (l = buf; *l; l = n) {
+				n = strchr(l, '\n');
+				if (n)
+					*n++ = 0;
+				else
+					n = l + strlen(l);
+				pr_info("amdgpu: smu %s\n", l);
+			}
+		kfree(buf);
+	}
 	if (sclk <= 0) {
 		pr_info("amdgpu: cg: gfx clock off, registers not read\n");
 		return 0;

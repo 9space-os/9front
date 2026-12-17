@@ -1061,7 +1061,9 @@ writes the shader waves the GPU has (where they are, their state and
 trap status) and the GPU's last page fault to the log: for hangs;
 .B cg
 writes the clock and power gating the chip supports, the RLC's safe
-mode, GFXOFF and, while the gfx clock runs, the clock gating the GFX
+mode, GFXOFF, the SMU's features (as Linux's
+.B pp_features
+lists them) and, while the gfx clock runs, the clock gating the GFX
 block has now;
 .BI "rreg " "off n"
 writes
