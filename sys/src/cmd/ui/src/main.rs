@@ -1227,6 +1227,33 @@ fn keyed(sc: &Scene, from: Option<&str>, gw: &str, chord: &str) -> Option<String
     None
 }
 
+/// two presses of a button this close together: a double click
+const DOUBLE: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// the node of window gw that asks for the mouse (mouse 1) at at (the
+/// window's pixels), the deepest of them, and where in it
+fn pointed(fs: &Fs, gw: &str, at: (f64, f64)) -> Option<(String, i32, i32)> {
+    let sc = &fs.scene;
+    let (px, py) = (at.0.floor() as i32, at.1.floor() as i32);
+    let depth = |id: &str| {
+        let mut d = 0;
+        let mut p = sc.nodes.get(id).and_then(|n| n.parent.clone());
+        while let Some(q) = p {
+            d += 1;
+            p = sc.nodes.get(&q).and_then(|n| n.parent.clone());
+        }
+        d
+    };
+    sc.nodes
+        .iter()
+        .filter(|(id, n)| n.kind != Kind::Window && n.prop("mouse") == Some("1") && owner(sc, id) == gw)
+        .filter_map(|(id, _)| {
+            let r = fs.rects.get(id)?;
+            (px >= r[0] && px < r[2] && py >= r[1] && py < r[3]).then(|| (id.clone(), px - r[0], py - r[1]))
+        })
+        .max_by_key(|(id, _, _)| depth(id))
+}
+
 /// whether node id is node r or under it
 fn within(sc: &Scene, id: &str, r: &str) -> bool {
     let mut p = Some(id.to_string());
@@ -1264,6 +1291,7 @@ struct App {
     due: Option<std::time::Instant>,       // the next frame of something moving, not before then (FRAME)
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
     device: Option<Device>,                // the GPU's device the windows share (the first made it)
+    lastpress: Option<(String, u8, std::time::Instant, (f64, f64))>, // the last press on a node with mouse 1: a second one soon is a double click
     #[cfg(feature = "gpu")]
     early: Option<std::thread::JoinHandle<Result<gpu::Parts, String>>>, // that device, being made since main
     fonts: Option<(String, Vec<Blob<u8>>)>, // the theme's UI font and its family as read, for the next window
@@ -2376,6 +2404,36 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
+        // a press on a node that asks for the mouse (mouse 1): mouse id b n x
+        // y, as well as to its widget; button 3 then not plumbed
+        let mut claimed = false;
+        if let WinitWindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = &event {
+            let b = match button {
+                winit::event::MouseButton::Left => 1,
+                winit::event::MouseButton::Middle => 2,
+                winit::event::MouseButton::Right => 3,
+                _ => 0,
+            };
+            if let Some((id, x, y)) = (b > 0).then(|| pointed(&self.fs, &g.node, g.pointer)).flatten() {
+                let now = std::time::Instant::now();
+                let n = match &self.lastpress {
+                    Some((lid, lb, t, (lx, ly)))
+                        if *lid == id && *lb == b && now.duration_since(*t) < DOUBLE && (lx - g.pointer.0).abs() < 4.0 && (ly - g.pointer.1).abs() < 4.0 =>
+                    {
+                        2
+                    }
+                    _ => 1,
+                };
+                // a third press is a first again
+                self.lastpress = (n == 1).then(|| (id.clone(), b, now, g.pointer));
+                for m in self.fs.event(format!("mouse {id} {b} {n} {x} {y}")) {
+                    if self.out.write1(&m).is_err() {
+                        break;
+                    }
+                }
+                claimed = b == 3;
+            }
+        }
         match event {
             WinitWindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 g.root.handle_window_event(WindowEvent::Rescale(scale_factor));
@@ -2401,7 +2459,7 @@ impl ApplicationHandler<UserEvent> for App {
             // word nor a selection, so the label's or text box's text, all of it
             WinitWindowEvent::MouseInput { state, button: winit::event::MouseButton::Right, .. } => {
                 if state.is_pressed() {
-                    g.b3at = Some(g.pointer);
+                    g.b3at = (!claimed).then_some(g.pointer);
                 } else if let Some(at) = g.b3at.take() {
                     if (at.0 - g.pointer.0).abs() < 3.0 && (at.1 - g.pointer.1).abs() < 3.0 {
                         // the pointer's physical pixels, Masonry's logical
@@ -2589,6 +2647,7 @@ fn main() {
         due: None,
         proxy: fontproxy,
         device: None,
+        lastpress: None,
         #[cfg(feature = "gpu")]
         early: (!cpu && gpu::present()).then(|| std::thread::spawn(gpu::early)),
         fonts: None,

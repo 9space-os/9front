@@ -159,6 +159,18 @@ Read: what the user did, a line each, from the open on:
 (a key of node
 .IR id 's
 .BR keys ),
+.BI mouse " id b n x y
+(button
+.I b
+pressed on a node with
+.B mouse
+1, at
+.IR x ,
+.I y
+in its pixels;
+.I n
+2 for a second press of the same button there within 0.4 seconds, a
+double click),
 .B close
 (the user closes ui's window, or wsys deletes it or ends, its note
 .BR hangup :
@@ -497,7 +509,13 @@ to
 those with
 .B shift-
 too, as
-.BR alt-^s ).
+.BR alt-^s ),
+and
+.B mouse
+1 (the node's presses of a button come as
+.B mouse
+events too, the deepest such node's under the pointer; its widget
+still takes them; button 3 on it does not plumb).
 .B animate
 .I ms
 makes a progress bar's or slider's

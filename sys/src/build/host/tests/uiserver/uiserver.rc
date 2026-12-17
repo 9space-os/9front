@@ -207,6 +207,28 @@ waitfor /tmp/ev '^key f \^s$'
 grep -s '^key f \^s$' /tmp/ev && ok 'keys: the focused node''s own first: key f ^s' || fail 'keys: no key f ^s:' `{grep '^key' /tmp/ev}
 echo 'set root keys
 set f keys' >/mnt/ui/ctl
+# mouse 1: a node's presses as events (mouse id button n x y), n 2 for a
+# second one soon after (a double click); button 3 then not plumbed
+echo 'new mb box
+set mb width 120
+set mb height 60
+set mb background #3060a0ff
+set mb mouse 1' >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/mb/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+sleep 0.3
+p=`{at mb}
+{ m $p(1) $p(2) 0; m $p(1) $p(2) 1; m $p(1) $p(2) 0; m $p(1) $p(2) 1; m $p(1) $p(2) 0 } >/dev/mousein
+waitfor /tmp/ev '^mouse mb 1 2 '
+grep -s '^mouse mb 1 1 [0-9]+ [0-9]+$' /tmp/ev && ok 'mouse: a press on mb: mouse mb 1 1 x y' || fail 'mouse: no press:' `{grep '^mouse' /tmp/ev}
+grep -s '^mouse mb 1 2 ' /tmp/ev && ok 'mouse: a second press soon: n 2, a double click' || fail 'mouse: no double click:' `{grep '^mouse' /tmp/ev}
+xy=`{grep '^mouse mb 1 1 ' /tmp/ev | sed 1q}
+if(~ $#xy 6 && test $xy(5) -ge 50 && test $xy(5) -le 70 && test $xy(6) -ge 20 && test $xy(6) -le 40) ok 'mouse: x y in the node, its middle:' $xy(5) $xy(6)
+if not fail 'mouse: x y not the middle of 120x60:' $xy
+{ m $p(1) $p(2) 0; m $p(1) $p(2) 4; m $p(1) $p(2) 0 } >/dev/mousein
+waitfor /tmp/ev '^mouse mb 3 1 '
+grep -s '^mouse mb 3 1 ' /tmp/ev && ok 'mouse: button 3: mouse mb 3 1' || fail 'mouse: no button 3:' `{grep '^mouse' /tmp/ev}
+echo 'del mb' >/mnt/ui/ctl
 
 # a read of event let go (its process killed: the kernel's Tflush): ui answers on
 echo kill >/proc/$evpid/note
