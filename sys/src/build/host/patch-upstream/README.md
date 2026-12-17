@@ -12,8 +12,8 @@ in `git format-patch` form, one change per patch, without the port's
 They stay on the branch they come from as well (marked there) until
 9front has taken or declined them.
 
-- Base: `origin/front` at `cb9e5e7e9` (2026-11-18, "ssh: fix buffer
-  size off-by-one, add early size check to make sure padding fits").
+- Base: `origin/front` at `4bd1d4ba0` (2026-12-17, "sshnet: respond to
+  MSG_CHANNEL_REQUESTS with `"want_reply"` flag set (thanks ieliedon)").
 - Source: branch `upstream` of this repository (worktree
   `../tree-upstream`, see `dist/docs/upstream.md`), one commit per patch on top of `origin/front`.
 - The numbers stay: a patch keeps its number for good (they are quoted in
@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`.
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -96,7 +96,8 @@ made with an AI assistant); drop it if 9front does not want it.
 ## Archive
 
 `archive/` holds the patches 9front has taken (as they were sent; 9front's
-commit is its own form of the fix). On `upstream` and in the branches the
+commit is its own form of the fix), and those a change of 9front's made
+needless (marked "superseded"). On `upstream` and in the branches the
 change is then front's.
 
 | # | 9front's commit | |
@@ -109,6 +110,8 @@ change is then front's.
 | 0046 | `9bff2eaa5` nusb/cam: fix skipping the '-' dash in pformatwrite() | 2026-11-22 |
 | 0049 | `74016e4ec` pc, pc64: default to 0 for pcibusno() when _BBN is missing from root bridge | 2026-11-22 |
 | 0061 | `11e6a6201` auth/factotum: fix wpapsk ptk calculation | 2026-11-22 |
+| 0064 | superseded by `72e203661` kernel: new Mount/Mhead data structure (avoid holding Mhead lock during walks and unionreads) | 2026-12-17 |
+| 0065 | superseded by `72e203661` (the same commit: `createdir` takes no lock across the clone) | 2026-12-17 |
 
 ## The patches
 
@@ -177,8 +180,8 @@ change is then front's.
 | 0061 | factotum: wpapsk ordered the nonces by 6 bytes, not 32 | bug fix, taken (`11e6a6201`, archive/) |
 | 0062 | ip/tftpfs, ip/socksd: sizeof(Udphdr) is 56 under 6c, udp(3) wants 52 | bug fix |
 | 0063 | pipe(3): writes are atomic up to 65536 bytes, not "typically 32768" | documentation |
-| 0064 | shr(3): a walk held the share's lock across the RPC to the mounted server: deadlock with a server removing its ORCLOSE entry at exit | bug fix |
-| 0065 | chan.c: createdir held the mount head's lock across cclone (a walk RPC): the same deadlock | bug fix |
+| 0064 | shr(3): a walk held the share's lock across the RPC to the mounted server: deadlock with a server removing its ORCLOSE entry at exit | bug fix, superseded (`72e203661`, archive/) |
+| 0065 | chan.c: createdir held the mount head's lock across cclone (a walk RPC): the same deadlock | bug fix, superseded (`72e203661`, archive/) |
 | 0066 | kernel: locals set after waserror() and read in its handler are volatile (mntwalk leaked a chan per failed walk) | bug fix |
 | 0067 | ape: _dirfstat's second try with room for the stat's count (fstat failed for long names) | bug fix |
 | 0068 | devvmx: eventparse frees the copy it made, not where q moved to | bug fix |
@@ -239,6 +242,7 @@ change is then front's.
 | 0123 | gefs: a tail superblock that is not a block does not stop the load (gefs -g on a partition grown over old data: "invalid block type") | bug |
 | 0124 | sdmmc: sdswitchfunc reads the switch status before changing the clock (the SD spec's CMD6 order, as Linux) | spec conformance |
 | 0125 | kernel: the mount cache is coherent within the machine: a write drops what other opens of the file cached (with mount -C a reader kept a stale copy for good) | bug |
+| 0126 | sdmmc: one block by the single-block commands (CMD17/CMD24), with the same retries | spec conformance |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -994,6 +998,10 @@ least since the sources of 2011 (the first import); the page still said
 
 ### 0064 shr(3): a walk into a share's mounts without the share's lock
 
+Superseded by 9front's `72e203661` (2026-12-16): the unions are arrays,
+`uniondir` gives a reference to one member without holding the head's
+lock across the walk; archived.
+
 `shrwalk` held the share's `rlock` across the walk into each mount, an
 RPC to the file server mounted there. A server that removes its entry
 as it exits (ORCLOSE: `shrremove`'s `wlock`) then waited for that
@@ -1009,6 +1017,9 @@ as `findmount` does with a name space: with it no hang in ten runs of
 the loop that hung two in three.
 
 ### 0065 chan.c: createdir clones the mount without the mount head's lock
+
+Superseded by 9front's `72e203661` (2026-12-16): `createdir` returns a
+reference to the MCREATE mount, the caller clones it; archived.
 
 `createdir` held the head's `rlock` across `cclone` of the MCREATE
 mount, a walk: an RPC to the server mounted there. An unmount or a
@@ -1027,8 +1038,9 @@ walk: 300 failed walks leaked 524 KB in a union directory, a gcc-built
 kernel ran out of heap during a build; a kencc kernel of the same source
 leaked nothing. The others of the pattern, found by reading each handler
 (tree's sys/src/build/host/check/find-clobbered.py lists the candidates): write (n:
-the chan's offset not restored), shrcreate (nc), tlswstat (d), wifictl
-(cb), pcmread/pcmwrite (m). namec's c is not among them: its address goes
+the chan's offset not restored), tlswstat (d), wifictl
+(cb), pcmread/pcmwrite (m). shrcreate's nc was one too until 9front's
+`72e203661` (since then it is set before the waserror only). namec's c is not among them: its address goes
 to walk and domount, so it lives in memory. Tested: the walk leak with a
 gcc kernel on an installed 9space (gone, and a whole gccmk build kept the
 kernel heap at 5.7-7.1 MB); the six files with `6c -FTVw` in a guest
@@ -1426,3 +1438,22 @@ crashed writer, the boot and guest tests. Compiled with 9front's own
 compilers: the pc64 kernel and its libraries from `upstream`'s sources with
 6c in the guest (`build-kencc.sh kernel` with `KENCC_SRC=../tree-upstream`,
 no warning). Not run as a kencc kernel. Written on `upstream` (dd79e64d7).
+
+### 0126 sdmmc: one block by the single-block commands, with the same retries
+
+mmcbio read and wrote a single block with the multi-block commands
+(CMD18/CMD25) and a stop (CMD12). Without a block count a multi-block
+read goes on sending the next block until the stop comes (the SD spec's
+CMD18); the single-block commands (CMD17/CMD24) need no stop, and
+OpenBSD's dwmmc.c, like the other reference drivers, uses them for one
+block. Now one block goes by CMD17/CMD24, several by CMD18/CMD25 and
+the stop as before (mmcxfer). The three tries, which only the
+multi-block path had, now cover both paths: a host without multi-block
+writes (nomultiwrite) gets them too. tries is volatile: it changes after
+waserror. Tested on the VisionFive 2 (riscv64, dw_mmc): 20 boots and the
+card's reads and writes with it. It is not the cause of the dma read
+errors seen there (a fix in that host's driver ends them without this
+change). Compiled with 6c (pc64) and 8c (pc), and with gcc. Not compiled
+or tested here: the other hosts that use sdmmc (bcm, bcm64, imx8, zynq).
+Written on `upstream` (`15caf999e` before the rebase of 2026-12-17);
+exported 2026-12-17.

@@ -1,4 +1,4 @@
-From b192afea9f8feec02ca27f87edbdd8194b3dabbd Mon Sep 17 00:00:00 2001
+From 94032b2974223cdb019b7ebcc35f514963fde671 Mon Sep 17 00:00:00 2001
 From: Stefan Hertenberger <erde74@gmail.com>
 Date: Sun, 29 Nov 2026 12:44:53 +0100
 Subject: [PATCH] gefs: ctl's admin messages sent after the mutlk, not while
@@ -168,10 +168,10 @@ index 45a11ea00..b4c930f37 100644
  
  void	btupsert(Tree*, Msg*, int);
 diff --git a/sys/src/cmd/gefs/fs.c b/sys/src/cmd/gefs/fs.c
-index 21bad0145..319815911 100644
+index d55502e21..4b6280404 100644
 --- a/sys/src/cmd/gefs/fs.c
 +++ b/sys/src/cmd/gefs/fs.c
-@@ -2375,7 +2375,7 @@ fsread(Fmsg *m)
+@@ -2396,7 +2396,7 @@ fsread(Fmsg *m)
  }
  
  static void
@@ -180,7 +180,7 @@ index 21bad0145..319815911 100644
  {
  	char sbuf[Wstatmax], kbuf[Max9p/Blksz+2][Offksz], vbuf[Max9p/Blksz+2][Ptrsz];
  	Bptr bp[Max9p/Blksz + 2];
-@@ -2407,7 +2407,7 @@ fswrite(Fmsg *m)
+@@ -2428,7 +2428,7 @@ fswrite(Fmsg *m)
  		if(f->dent->qid.type & QTAUTH)
  			authwrite(f, m);
  		else if(f->dent->qid.path == Qctl)
@@ -189,15 +189,15 @@ index 21bad0145..319815911 100644
  		else
  			error(Eperm);
  		putfid(f);
-@@ -2723,7 +2723,7 @@ runmutate(int, void *)
+@@ -2745,7 +2745,7 @@ runmutate(int, void *)
  			 */
  			switch(m->type){
  			case Tcreate:	fscreate(m);		break;
 -			case Twrite:	fswrite(m);		break;
-+			case Twrite:	fswrite(m, &a);	break;
- 			case Twstat:	fswstat(m, &a);	break;
++			case Twrite:	fswrite(m, &a);		break;
+ 			case Twstat:	fswstat(m, &a);		break;
  			case Tremove:	fsremove(m, &a);	break;
- 			case Topen:	fsopen(m, &a);	break;
+ 			case Topen:	fsopen(m, &a);		break;
 -- 
 2.56.1
 
