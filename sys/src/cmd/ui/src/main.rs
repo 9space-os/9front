@@ -1143,6 +1143,18 @@ fn give(root: &mut RenderRoot, wid: WidgetId, h: Held) {
     }
 }
 
+/// a window node's own rect: where its window's contents are on the screen
+/// (as ctl's for the root's), its nodes' rects inside it
+fn winrect(fs: &mut Fs, g: &Gui) {
+    if g.node == ROOT {
+        return;
+    }
+    if let Ok(p) = g.window.inner_position() {
+        let s = g.window.inner_size();
+        fs.rects.insert(g.node.clone(), [p.x, p.y, p.x + s.width as i32, p.y + s.height as i32]);
+    }
+}
+
 /// whether node id is node r or under it
 fn within(sc: &Scene, id: &str, r: &str) -> bool {
     let mut p = Some(id.to_string());
@@ -2130,6 +2142,7 @@ impl App {
                 self.fs.rects.insert(id.clone(), [px(b.x0), px(b.y0), px(b.x1), px(b.y1)]);
             }
         }
+        winrect(&mut self.fs, g);
         // the layers open and their items (a select's options), where they are:
         // the root's window's
         if g.node == ROOT {
@@ -2287,6 +2300,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if main {
                     self.fs.origin = (p.x, p.y);
                 }
+                winrect(&mut self.fs, g);
             }
             WinitWindowEvent::CursorMoved { position, .. } => {
                 g.pointer = (position.x, position.y);

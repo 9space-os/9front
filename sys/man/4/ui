@@ -211,7 +211,11 @@ for each line.
 Where it is in the window,
 .I x0 y0 x1 y1
 (as the last frame had it; empty without a widget, as a long list's children
-not shown).
+not shown); a node in a window node: in that window's pixels. A window
+node's own: where its window's contents are on the screen (as
+.B ctl
+for ui's window), so that a node's place on the screen is its rect moved
+by its window's.
 .TP
 .BI nodes/ id /image
 An image node's picture: written, PNG or
@@ -536,12 +540,8 @@ The window's events, Masonry's signals and what wgpu logs, on standard error.
 .IR rio (4),
 .IR acme (4)
 .SH BUGS
-.BI nodes/ id /rect
-of a node in a window node is in that window's pixels;
-.B ctl
-and
 .B layers
-are ui's window's.
+are ui's window's only, not a window node's.
 A node moved keeps only the state listed under
 .BR move :
 a widget's other state (a select's open menu, a slider being dragged) goes.

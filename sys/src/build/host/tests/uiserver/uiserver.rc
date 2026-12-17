@@ -361,6 +361,14 @@ n=0
 while(~ $c1(2) $c0(2) && test $n -lt 50){ sleep 0.1; c1=`{cat /mnt/wsys/$dw/ctl}; n=`{echo $n+1 | hoc} }
 if(test $c1(2) -ge 300 && test $c1(2) -le 330 && test $c1(3) -ge 260 && test $c1(3) -le 310) ok 'window node: x y 300 260 moved its window to' $c1(2) $c1(3)
 if not fail 'window node: x y 300 260, its window at' $c1(2) $c1(3)
+# the window node's own rect: where its window's contents are on the screen
+# (wsys' ctl: id x0 y0 x1 y1)
+cr=$c1(2-5)
+fn dlgat { r=`{cat /mnt/ui/nodes/dlg/rect}; ~ $"r $"cr }
+n=0
+while(! dlgat && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+dr=`{cat /mnt/ui/nodes/dlg/rect}
+check 'window node: its rect where its window''s contents are' $"cr $"dr
 # role changed: the window made anew (wsys sets a role when it makes a
 # window), its title and label in it again; and back to a dialog
 fn remade { # role: until another window than $dw is on top
