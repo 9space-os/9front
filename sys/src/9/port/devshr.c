@@ -89,8 +89,7 @@ putmpt(Mpt *mpt)
 {
 	if(decref(&mpt->Ent.Ref))
 		return;
-	if(mpt->m.to != nil)
-		cclose(mpt->m.to);
+	ccloseq(mpt->m.to);
 	free(mpt->Ent.name);
 	free(mpt->Ent.owner);
 	free(mpt);
@@ -176,14 +175,13 @@ static Walkqid*
 shrwalk(Chan *c, Chan *nc, char **name, int nname)
 {
 	Walkqid *wq, *wq2;
-	int alloc, j, i, nto;
+	int alloc, i, j;
 	char *nam;
-	Chan **to;
 	Sch *sch;
 	Shr *shr;
 	Mpt *mpt;
-	Mount *m;
 	Mhead *h;
+	Chan *to;
 	
 	alloc = 0;
 	if(nc == nil){
@@ -243,54 +241,30 @@ shrwalk(Chan *c, Chan *nc, char **name, int nname)
 			shr = sch->shr;
 			h = &shr->umh;
 			rlock(&h->lock);
-			for(m = h->mount; m != nil; m = m->next){
-				mpt = tompt(m);
+			for(i = 0; i < h->nmount; i++) {
+				mpt = tompt(h->mount[i]);
 				if(strcmp(nam, mpt->Ent.name) == 0){
 					incref(&mpt->Ent.Ref);
 					break;
 				}
+				mpt = nil;
 			}
 			runlock(&h->lock);
-			if(m == nil)
+			if(mpt == nil)
 				error(Enonexist);
 			sch->mpt = mpt;
 			nc->qid = shrqid(sch->level = Qcmpt, mpt->Ent.id);
 		} else if(sch->level == Qshr) {
-			/*
-			 * the walk into the mounts goes on without the
-			 * share's lock, on references taken under it (as
-			 * findmount does with a name space): a walk is an RPC
-			 * to the file server mounted there, and the server
-			 * removing its entry as it exits (ORCLOSE, shrremove's
-			 * wlock) waited for this rlock while this walk waited
-			 * for the server's answer: both forever (a 9front
-			 * bug, patch-upstream 0064)
-			 */
 			shr = sch->shr;
 			h = &shr->umh;
 			wq2 = nil;
-			rlock(&h->lock);
-			nto = 0;
-			for(m = h->mount; m != nil; m = m->next)
-				if(m->to != nil)
-					nto++;
-			to = smalloc((nto + 1) * sizeof(Chan*));
-			nto = 0;
-			for(m = h->mount; m != nil; m = m->next)
-				if(m->to != nil){
-					incref(&m->to->Ref);
-					to[nto++] = m->to;
+			for(i = 0; wq2 == nil && (to = uniondir(h, i)) != nil; i++) {
+				if(!waserror()){
+					wq2 = devtab[to->type]->walk(to, nil, name + j, nname - j);
+					poperror();
 				}
-			runlock(&h->lock);
-			for(i = 0; i < nto && wq2 == nil; i++){
-				if(waserror())
-					continue;
-				wq2 = devtab[to[i]->type]->walk(to[i], nil, name + j, nname - j);
-				poperror();
+				cclose(to);
 			}
-			for(i = 0; i < nto; i++)
-				cclose(to[i]);
-			free(to);
 			if(wq2 == nil)
 				error(Enonexist);
 			memmove(wq->qid + wq->nqid, wq2->qid, wq2->nqid * sizeof(Qid));
@@ -316,7 +290,6 @@ shrgen(Chan *c, char*, Dirtab*, int, int s, Dir *dp)
 	Sch *sch;
 	Shr *shr;
 	Mhead *h;
-	Mount *m;
 
 	sch = tosch(c);
 	switch(sch->level){
@@ -344,13 +317,11 @@ shrgen(Chan *c, char*, Dirtab*, int, int s, Dir *dp)
 		shr = sch->shr;
 		h = &shr->umh;
 		rlock(&h->lock);
-		for(m = h->mount; m != nil && s > 0; m = m->next)
-			s--;
-		if(m == nil){
+		if((uint)s >= h->nmount){
 			runlock(&h->lock);
 			return -1;
 		}
-		mpt = tompt(m);
+		mpt = tompt(h->mount[s]);
 		kstrcpy(up->genbuf, mpt->Ent.name, sizeof up->genbuf);
 		devdir(c, shrqid(Qcmpt, mpt->Ent.id), up->genbuf, 0, mpt->Ent.owner, mpt->Ent.perm, dp);
 		runlock(&h->lock);
@@ -425,11 +396,11 @@ shropen(Chan *c, int omode)
 		mpt = sch->mpt;
 		devpermcheck(mpt->Ent.owner, mpt->Ent.perm, mode);
 		rlock(&shr->umh.lock);
-		if(mpt->m.to == nil || mpt->m.to->mchan == nil){
+		nc = mpt->m.to->mchan;
+		if(nc == nil){
 			runlock(&shr->umh.lock);
 			error(Eshutdown);
 		}
-		nc = mpt->m.to->mchan;
 		incref(&nc->Ref);
 		runlock(&shr->umh.lock);
 		if(mode != nc->mode){
@@ -445,9 +416,6 @@ shropen(Chan *c, int omode)
 	return c;
 }
 
-/* chan.c */
-Chan* createdir(Chan *c, Mhead *m);
-
 static Chan*
 shrcreate(Chan *c, char *name, int omode, ulong perm)
 {
@@ -455,9 +423,9 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 	Shr *shr;
 	Mpt *mpt;
 	Mhead *h;
-	Mount *m;
-	Chan *volatile nc;
-	int mode;
+	Mount **nm;
+	Chan *nc;
+	int mode, i;
 
 	mode = openmode(omode);
 	sch = tosch(c);
@@ -471,13 +439,8 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 	default:
 		error(Eperm);
 	case Qshr:
-		incref(&c->Ref);
-		if(waserror()){
-			cclose(c);
-			nexterror();
-		}
-		nc = createdir(c, &sch->shr->umh);
-		poperror();
+		if((nc = createdir(&sch->shr->umh)) == nil)
+			error(Enocreate);
 		if(waserror()){
 			cclose(nc);
 			nexterror();
@@ -534,33 +497,50 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 		if(strlen(name) >= sizeof(up->genbuf))
 			error(Etoolong);
 
+		/* get a dummy file to put until it gets mounted */
+		nc = namec("#c/mordor", Aopen, OREAD, 0);
+		if(waserror()){
+			cclose(nc);
+			nexterror();
+		}
+
 		h = &shr->umh;
 		wlock(&h->lock);
 		if(waserror()){
 			wunlock(&h->lock);
 			nexterror();
 		}
-		for(m = h->mount; m != nil; m = m->next){
-			mpt = tompt(m);
+		for(i = 0; i < h->nmount; i++) {
+			mpt = tompt(h->mount[i]);
 			if(strcmp(name, mpt->Ent.name) == 0)
 				error(Eexist);
 		}
 
 		mpt = smalloc(sizeof(*mpt));
-		incref(&mpt->Ent.Ref);
+		mpt->Ent.Ref.ref = 2;	/* one for shr->mpt, one for h->mount[x] */
 		mpt->Ent.id = mptid++;
 
 		kstrdup(&mpt->Ent.name, name);
 		kstrdup(&mpt->Ent.owner, up->user);
 		mpt->Ent.perm = perm;
 
-		incref(&mpt->Ent.Ref);
-		mpt->m.mflag = (h->mount == nil) ? MCREATE : 0;
-		mpt->m.next = h->mount;
-		h->mount = &mpt->m;
+		mpt->m.to = nc;
 
-		poperror();
+		if(h->nmount > 0) {
+			nm = smalloc((h->nmount+1)*sizeof(Mount*));
+			memmove(nm, h->mount, h->nmount*sizeof(Mount*));
+		} else {
+			mpt->m.mflag = MCREATE;
+			nm = &h->simple;
+		}
+		nm[h->nmount++] = &mpt->m;
+		if(h->mount != &h->simple)
+			free(h->mount);
+		h->mount = nm;
+
 		wunlock(&h->lock);
+		poperror();	/* h->lock */
+		poperror();	/* nc */
 
 		c->qid = shrqid(sch->level = Qcmpt, mpt->Ent.id);
 		sch->mpt = mpt;
@@ -574,12 +554,11 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 static void
 shrremove(Chan *c)
 {
-	Mount *m, **ml;
 	Shr *shr, **sl;
 	Sch *sch;
 	Mpt *mpt;
 	Mhead *h;
-	Chan *bc;
+	int i;
 
 	sch = tosch(c);
 	if(waserror()){
@@ -603,7 +582,7 @@ shrremove(Chan *c)
 		h = &shr->umh;
 		qlock(&shrslk);
 		rlock(&h->lock);
-		if(h->mount != nil){
+		if(h->nmount > 0){
 			runlock(&h->lock);
 			qunlock(&shrslk);
 			error("directory not empty");
@@ -619,23 +598,17 @@ shrremove(Chan *c)
 		qunlock(&shrslk);
 		break;
 	case Qcmpt:
-		bc = nil;
 		mpt = sch->mpt;
-		m = &mpt->m;
 		h = &shr->umh;
 		wlock(&h->lock);
-		for(ml = &h->mount; *ml != nil; ml = &((*ml)->next))
-			if(*ml == m){
-				*ml = m->next;
-				m->next = nil;
-				bc = m->to;
-				m->to = nil;
+		for(i = 0; i < h->nmount; i++) {
+			if(h->mount[i] == &mpt->m) {
+				memmove(h->mount+i, h->mount+i+1, (--h->nmount-i)*sizeof(Mount*));
 				putmpt(mpt);
 				break;
 			}
+		}
 		wunlock(&h->lock);
-		if(bc != nil)
-			cclose(bc);
 		break;
 	}
 	poperror();
@@ -796,9 +769,7 @@ shrwrite(Chan *c, void *va, long n, vlong)
 	bc = m->to;
 	m->to = c0;
 	wunlock(&h->lock);
-
-	if(bc != nil)
-		cclose(bc);
+	cclose(bc);
 
 	return n;
 }
@@ -844,13 +815,13 @@ void
 shrrenameuser(char *old, char *new)
 {
 	Shr *shr;
-	Mount *m;
+	int i;
 
 	qlock(&shrslk);
 	for(shr = shrs; shr != nil; shr = shr->next){
 		wlock(&shr->umh.lock);
-		for(m = shr->umh.mount; m != nil; m = m->next)
-			chowner(&tompt(m)->Ent, old, new);
+		for(i = 0; i < shr->umh.nmount; i++)
+			chowner(&tompt(shr->umh.mount[i])->Ent, old, new);
 		wunlock(&shr->umh.lock);
 		chowner(&shr->Ent,old,new);
 	}
