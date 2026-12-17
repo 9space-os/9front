@@ -460,6 +460,13 @@ sys	d775
 	src	d775
 		skip=\.(out|orig|([ao]?[0125678vqki]?))$
 		+
+		# 9space: the Rust sources again, whole: the skip above, for
+		# objects and patch leftovers, took the crates whose version ends
+		# in a digit (accesskit-0.24.1, masonry-0.4.0) and cargo's
+		# Cargo.toml.orig (in each crate's checksums): no Rust build then
+		rust	d775
+			skip=^$
+			+
 
 tmp	d555
 
