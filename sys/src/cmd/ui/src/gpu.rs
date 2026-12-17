@@ -96,6 +96,16 @@ fn writecache(data: &[u8], path: &std::path::Path) {
     }
 }
 
+/// whether a GPU driver serves a GPU (gpu(4): /shr/gpu.user/N, else
+/// /shr/gpu/N, as Mesa's plan9_gpudir looks): without one, Vulkan's try
+/// (an instance, no adapter: ~30 ms on VESA) is left out
+pub fn present() -> bool {
+    let user = std::fs::read_to_string("/dev/user").unwrap_or_default();
+    ["/shr/gpu.".to_string() + user.trim(), "/shr/gpu".to_string()]
+        .iter()
+        .any(|d| std::fs::read_dir(d).is_ok_and(|mut e| e.next().is_some()))
+}
+
 /// wgpu's futures on native backends are ready when first polled
 fn now<F: Future>(f: F) -> F::Output {
     let mut f = std::pin::pin!(f);
@@ -128,29 +138,54 @@ fn target(device: &wgpu::Device, w: u32, h: u32) -> (wgpu::Texture, wgpu::Textur
     (t, v)
 }
 
-impl Shared {
-    /// the device lost: no window draws with it any more
-    pub fn lost(&self) -> bool {
-        self.lost.load(std::sync::atomic::Ordering::Relaxed)
-    }
+/// what Shared is made of: made in a thread of its own (early) while ui's
+/// first window, its widgets and fonts are made (on venus ~150 ms)
+pub struct Parts {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    cache: Option<(wgpu::PipelineCache, std::path::PathBuf, Option<Vec<u8>>)>,
+    lost: Arc<std::sync::atomic::AtomicBool>,
+}
 
-    /// an instance, an adapter that can present to surface (made by the
-    /// instance), its device and queue, vello's pipeline cache
-    fn new(instance: wgpu::Instance, surface: &wgpu::Surface<'static>) -> Result<Shared, String> {
-        let adapter = now(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
-            force_fallback_adapter: false,
-            compatible_surface: Some(surface),
-        }))
-        .map_err(|e| {
-            // what Vulkan has, for the message: none, or none that can present here
-            let all: Vec<String> = now(instance.enumerate_adapters(wgpu::Backends::VULKAN))
-                .iter()
-                .map(|a| a.get_info().name)
-                .collect();
-            format!("adapter: {e}; Vulkan's adapters: {all:?}")
-        })?;
-        crate::mark("gpu: adapter");
+fn instance() -> wgpu::Instance {
+    let i = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::VULKAN, ..Default::default() });
+    crate::mark("gpu: instance");
+    i
+}
+
+/// the adapter (one that can present to surface, if there is one), the
+/// message when there is none
+fn adapter(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'static>>) -> Result<wgpu::Adapter, String> {
+    let a = now(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::default(),
+        force_fallback_adapter: false,
+        compatible_surface: surface,
+    }))
+    .map_err(|e| {
+        // what Vulkan has, for the message: none, or none that can present here
+        let all: Vec<String> = now(instance.enumerate_adapters(wgpu::Backends::VULKAN))
+            .iter()
+            .map(|a| a.get_info().name)
+            .collect();
+        format!("adapter: {e}; Vulkan's adapters: {all:?}")
+    })?;
+    crate::mark("gpu: adapter");
+    Ok(a)
+}
+
+/// the parts of a Shared before there is a window: the adapter the first
+/// window's surface is checked against (Gpu::new)
+pub fn early() -> Result<Parts, String> {
+    let i = instance();
+    let a = adapter(&i, None)?;
+    Parts::new(i, a)
+}
+
+impl Parts {
+    /// adapter's device and queue, vello's pipeline cache
+    fn new(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<Parts, String> {
         let features = adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE);
         let (device, queue) = now(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ui"),
@@ -196,20 +231,31 @@ impl Shared {
         } else {
             None
         };
-        masonry_imaging::vello::set_pipeline_cache(cache.as_ref().map(|c| c.0.clone()));
-        let name = adapter.get_info().name;
-        Ok(Shared {
-            instance,
-            adapter,
-            device,
-            queue,
+        Ok(Parts { instance, adapter, device, queue, cache, lost })
+    }
+}
+
+impl Shared {
+    /// the device lost: no window draws with it any more
+    pub fn lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn from(p: Parts) -> Shared {
+        masonry_imaging::vello::set_pipeline_cache(p.cache.as_ref().map(|c| c.0.clone()));
+        let name = p.adapter.get_info().name;
+        Shared {
+            instance: p.instance,
+            adapter: p.adapter,
+            device: p.device,
+            queue: p.queue,
             renderer: RefCell::new(Renderer::new()),
             blitters: RefCell::new(Vec::new()),
             name,
-            cache: RefCell::new(cache),
+            cache: RefCell::new(p.cache),
             saved: Cell::new(false),
-            lost,
-        })
+            lost: p.lost,
+        }
     }
 
     /// the blit from vello's texture onto a surface of format f (made once a format)
@@ -242,14 +288,11 @@ impl Gpu {
                 }
             }
             None => {
-                let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-                    backends: wgpu::Backends::VULKAN,
-                    ..Default::default()
-                });
-                crate::mark("gpu: instance");
+                let instance = instance();
                 let surface = instance.create_surface(window).map_err(|e| format!("surface: {e}"))?;
                 crate::mark("gpu: surface");
-                let sh = Shared::new(instance, &surface)?;
+                let a = adapter(&instance, Some(&surface))?;
+                let sh = Shared::from(Parts::new(instance, a)?);
                 (Rc::new(sh), surface)
             }
         };

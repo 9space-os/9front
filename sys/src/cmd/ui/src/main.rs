@@ -840,7 +840,7 @@ impl Painter {
     #[allow(unused_variables)]
     fn new(window: &Arc<Window>, cpu: bool, dev: Option<Device>) -> (Painter, String) {
         #[cfg(feature = "gpu")]
-        if !cpu {
+        if !cpu && (dev.is_some() || gpu::present()) {
             match gpu::Gpu::new(window.clone(), dev) {
                 Ok(g) => {
                     let name = format!("gpu {}", g.name);
@@ -1141,6 +1141,8 @@ struct App {
     due: Option<std::time::Instant>,       // the next frame of something moving, not before then (FRAME)
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
     device: Option<Device>,                // the GPU's device the windows share (the first made it)
+    #[cfg(feature = "gpu")]
+    early: Option<std::thread::JoinHandle<Result<gpu::Parts, String>>>, // that device, being made since main
     fonts: Option<(String, Vec<Blob<u8>>)>, // the theme's UI font and its family as read, for the next window
     laterfonts: Option<Vec<Blob<u8>>>,     // the other fonts, once read
 }
@@ -1198,14 +1200,6 @@ impl App {
             }
         };
         mark("window made");
-        let (painter, renderer) = Painter::new(&window, self.cpu, self.device.clone());
-        if let Some(d) = painter.device() {
-            self.device = Some(d);
-        }
-        mark("painter made");
-        if node == ROOT {
-            self.fs.renderer = renderer;
-        }
         let size = window.inner_size();
         let tx = self.signal_tx.clone();
         let tag = node.to_string();
@@ -1264,7 +1258,30 @@ impl App {
             root.register_fonts(b);
         }
         mark("fonts and widgets");
+        // the painter last: the GPU's device made meanwhile (early); none
+        // there (no adapter): this window on the processor without a try
+        #[allow(unused_mut)]
+        let mut cpu = self.cpu;
+        #[cfg(feature = "gpu")]
+        if self.device.is_none() {
+            if let Some(h) = self.early.take() {
+                match h.join() {
+                    Ok(Ok(p)) => self.device = Some(std::rc::Rc::new(gpu::Shared::from(p))),
+                    Ok(Err(e)) => {
+                        eprintln!("ui: no GPU ({e}): on the processor");
+                        cpu = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        let (painter, renderer) = Painter::new(&window, cpu, self.device.clone());
+        if let Some(d) = painter.device() {
+            self.device = Some(d);
+        }
+        mark("painter made");
         if node == ROOT {
+            self.fs.renderer = renderer;
             self.fs.size = (size.width, size.height);
         }
         let kind = self.fs.scene.nodes.get(node).filter(|_| node != ROOT).map_or_else(|| (String::new(), false, None), winkind);
@@ -2411,6 +2428,8 @@ fn main() {
         due: None,
         proxy: fontproxy,
         device: None,
+        #[cfg(feature = "gpu")]
+        early: (!cpu && gpu::present()).then(|| std::thread::spawn(gpu::early)),
         fonts: None,
         laterfonts: None,
     };

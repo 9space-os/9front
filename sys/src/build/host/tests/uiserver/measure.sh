@@ -8,7 +8,10 @@
 # times to ui's frame and to its window's pixels, then median and most.
 # The root is sys/src/build/host/tests/uiserver/run.sh's (ui, wsys, uilat built there).
 #
-# usage: sys/src/build/host/tests/uiserver/measure.sh [clicks [dialogs]]
+# With UITIME=1 in the environment also ui's phases (ui's UITIME marks: "ui:
+# time ms what", ms since its main).
+#
+# usage: [UITIME=1] sys/src/build/host/tests/uiserver/measure.sh [clicks [dialogs]]
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../../../../.." && pwd)
@@ -18,10 +21,12 @@ d=${2:-10}
 [ -x "$HERE/root/tests/uilat" ] && [ -x "$HERE/root/tests/ui" ] && [ -x "$HERE/root/tests/wsys" ] ||
 	{ echo "measure: no uilat/ui/wsys in $HERE/root/tests: sys/src/build/host/tests/uiserver/run.sh first" >&2; exit 1; }
 M="timeout 400 python3 $ROOT/sys/src/build/host/guest/mcp.py"
+ut=
+[ -n "$UITIME" ] && ut='UITIME=/tmp/uitime'
 run() { # name wsys-flags: one guest, uilat in its wsys
 	$M wait 600 >/dev/null || { echo "measure $1: no guest"; return; }
-	$M rc "bind /tests/ui /bin/ui; /tests/wsys $2 -x -i '/tests/uilat -n $n -d $d' >/tmp/lat.log >[2=1] </dev/null; cat /tmp/lat.log" 300 |
-		grep -E '^(start|click|dialog|latency|uilat)' | sed "s/^/$1: /"
+	$M rc "bind /tests/ui /bin/ui; rm -f /tmp/uitime; $ut /tests/wsys $2 -x -i '/tests/uilat -n $n -d $d' >/tmp/lat.log >[2=1] </dev/null; cat /tmp/lat.log; cat /tmp/uitime >[2]/dev/null" 300 |
+		grep -E '^(start|click|dialog|latency|uilat|ui: time)' | sed "s/^/$1: /"
 }
 
 # the processor composing, a VESA screen
