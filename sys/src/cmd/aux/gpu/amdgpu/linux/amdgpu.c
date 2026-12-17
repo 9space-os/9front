@@ -11,6 +11,7 @@
 #include <drm/drm_connector.h>
 #include "amdgpu.h"
 #include "amdgpu_dpm.h"
+#include "amdgpu_smu.h"
 #include "../amdgpu.h"
 
 int	kpi_init_drm_sched_fence_slab_init(void);	/* drivers/gpu/drm/scheduler/sched_fence.c */
@@ -108,6 +109,33 @@ power(char *p, char *e, struct amdgpu_device *a)
 	p += scnprintf(p, e - p, "power %lld.%02lld W, gfx %lld MHz, mem %lld MHz, load %lld%%, fan %lld rpm\n",
 	    w < 0 ? -1 : w >> 8, w < 0 ? 0 : ((w & 0xff) * 100) >> 8,
 	    sclk < 0 ? -1 : sclk / 100, mclk < 0 ? -1 : mclk / 100, load, t);
+	return p;
+}
+
+/*
+ * what keeps the clocks up: GFXOFF (on, and the requests against it: 0
+ * allows it), the power profile the rings' use set (amdgpu_gfx.c's
+ * idle work drops it once no fence is pending), the submissions under
+ * way, the SMU's workload mask and profile, and the delayed works that
+ * change them (pending or not)
+ */
+static char *
+pmstate(char *p, char *e, struct amdgpu_device *a)
+{
+	p += scnprintf(p, e - p, "pm gfxoff %s req %u, profile %s, submissions %d",
+	    a->gfx.gfx_off_state ? "on" : "off", a->gfx.gfx_off_req_count,
+	    a->gfx.workload_profile_active ? "active" : "idle",
+	    atomic_read(&a->gfx.total_submission_cnt));
+	if (is_support_sw_smu(a)) {
+		struct smu_context *smu = a->powerplay.pp_handle;
+
+		p += scnprintf(p, e - p, ", smu workload mask %#x mode %u",
+		    smu->workload_mask, smu->power_profile_mode);
+	}
+	p += scnprintf(p, e - p, "; pending:%s%s%s\n",
+	    delayed_work_pending(&a->delayed_init_work) ? " init" : "",
+	    delayed_work_pending(&a->gfx.gfx_off_delay_work) ? " gfxoff" : "",
+	    delayed_work_pending(&a->gfx.idle_work) ? " idle" : "");
 	return p;
 }
 
@@ -234,8 +262,10 @@ amdgpu_status(void)
 	    a->gmc.real_vram_size >> 20, a->gmc.visible_vram_size >> 20, a->gmc.gart_size >> 20);
 	p += amdgpu_pagerstatus(p, e - p);	/* ctx.c */
 	p += scnprintf(p, e - p, "accel %s\n", a->accel_working ? "working" : "not working");
-	if (a->pm.dpm_enabled)
+	if (a->pm.dpm_enabled) {
 		p = power(p, e, a);
+		p = pmstate(p, e, a);
+	}
 	if (a->irq.installed)
 		p = ihstate(p, e, a);
 	p += kpi_timeout_status(p, e - p);
