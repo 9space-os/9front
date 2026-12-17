@@ -172,14 +172,28 @@ fn registerlater(kept: &mut Option<Vec<Blob<u8>>>, g: &mut Gui) {
 /// searched down from the root through what holds p (Masonry's own search
 /// skips labels, which take no pointer), the deepest
 fn textat(root: &RenderRoot, p: (f64, f64)) -> Option<String> {
-    fn text(w: &masonry::core::WidgetRef<'_, dyn masonry::core::Widget>) -> Option<String> {
-        if let Some(l) = w.downcast::<masonry::widgets::Label>() {
-            Some(l.inner().text().to_string())
+    // a text box's selection, if it has one; else the word at the point
+    // (what is between blanks, as plumb(1) is given it), else all of it
+    fn text(w: &masonry::core::WidgetRef<'_, dyn masonry::core::Widget>, pt: masonry::kurbo::Point) -> Option<String> {
+        let at = w.ctx().window_transform().inverse() * pt;
+        let (x, y) = (at.x as f32, at.y as f32);
+        let (t, sel, b) = if let Some(l) = w.downcast::<masonry::widgets::Label>() {
+            (l.inner().text().to_string(), 0..0, l.inner().byte_at(x, y))
         } else if let Some(a) = w.downcast::<masonry::widgets::TextArea<true>>() {
-            Some(a.inner().text().to_string())
+            let a = a.inner();
+            (a.text().to_string(), a.selection_byte_range(), a.byte_at(x, y))
         } else {
-            w.downcast::<masonry::widgets::TextArea<false>>().map(|a| a.inner().text().to_string())
+            let a = w.downcast::<masonry::widgets::TextArea<false>>()?;
+            let a = a.inner();
+            (a.text().to_string(), a.selection_byte_range(), a.byte_at(x, y))
+        };
+        if !sel.is_empty() && t.get(sel.clone()).is_some() {
+            return Some(t[sel].to_string());
         }
+        Some(match b {
+            Some(b) => word(&t, b).to_string(),
+            None => t,
+        })
     }
     fn down(w: masonry::core::WidgetRef<'_, dyn masonry::core::Widget>, pt: masonry::kurbo::Point) -> Option<String> {
         for c in w.children() {
@@ -189,11 +203,30 @@ fn textat(root: &RenderRoot, p: (f64, f64)) -> Option<String> {
                 }
             }
         }
-        text(&w)
+        text(&w, pt)
     }
     let t = down(root.get_layer_root(0), masonry::kurbo::Point::new(p.0, p.1))?;
     let t = t.trim().to_string();
     (!t.is_empty() && t.len() <= 8192).then_some(t)
+}
+
+/// the word of t at byte b: the characters around it up to a blank (b on
+/// a blank, or past the end: the one before it, as a click just after a word)
+fn word(t: &str, b: usize) -> &str {
+    let mut b = b.min(t.len());
+    while !t.is_char_boundary(b) {
+        b -= 1;
+    }
+    let blank = |c: char| c.is_whitespace();
+    if t[b..].chars().next().is_none_or(blank) {
+        match t[..b].chars().next_back() {
+            Some(c) if !blank(c) => b -= c.len_utf8(),
+            _ => return "",
+        }
+    }
+    let s = t[..b].rfind(blank).map_or(0, |i| i + t[i..].chars().next().map_or(1, char::len_utf8));
+    let e = t[b..].find(blank).map_or(t.len(), |i| b + i);
+    &t[s..e]
 }
 
 /// text to the plumber (plumb(6)), from ui's directory

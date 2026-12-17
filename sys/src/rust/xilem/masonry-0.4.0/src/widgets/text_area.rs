@@ -244,6 +244,13 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
         self.editor.text()
     }
 
+    /// Returns the byte of the text at a point of the content box, as laid
+    /// out last; none before the first layout (plan9).
+    pub fn byte_at(&self, x: f32, y: f32) -> Option<usize> {
+        let l = self.editor.try_layout()?;
+        Some(crate::parley::editing::Cursor::from_point(l, x, y).index())
+    }
+
     /// Returns the selection as a byte range of the text; empty: the cursor (plan9).
     pub fn selection_byte_range(&self) -> std::ops::Range<usize> {
         self.editor.raw_selection().text_range()

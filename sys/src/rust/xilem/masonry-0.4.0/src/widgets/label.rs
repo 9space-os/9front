@@ -272,6 +272,13 @@ impl Label {
     pub fn text(&self) -> &ArcStr {
         &self.text
     }
+
+    /// Returns the byte of the text at a point of the content box, as laid
+    /// out last; none before the first layout (plan9).
+    pub fn byte_at(&self, x: f32, y: f32) -> Option<usize> {
+        let l = self.layouts.get(self.active_layout)?;
+        Some(crate::parley::editing::Cursor::from_point(&l.layout, x, y).index())
+    }
 }
 
 // --- MARK: WIDGETMUT

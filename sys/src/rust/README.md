@@ -79,6 +79,8 @@ Their master is this tree (crates.sh leaves `xilem/` alone).
   VirtualScroll::anchor_index), Portal::set_viewport_pos_after_layout (a
   place for a portal whose content has no size yet), and Portal's layout
   sets its scrollbars' cursors to the place (upstream: a TODO).
+  Label::byte_at and TextArea::byte_at: the text's byte at a point (ui
+  plumbs the word under button 3).
 - `masonry_imaging-0.4.0` (Apache-2.0): wgpu and imaging_wgpu only with the
   GPU backends (feature `wgpu`, which `imaging_vello`, `imaging_vello_hybrid`
   and `imaging_skia` turn on): `imaging_vello_cpu` alone links no Vulkan, so

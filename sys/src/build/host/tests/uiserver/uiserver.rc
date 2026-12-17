@@ -544,12 +544,13 @@ red=`{inside st ff0000}
 if(test $blue -gt 200 && ~ $red 0) ok 'look: changed in place to blue,' $blue pixels
 if not fail look: blue $blue red $red
 
-# a click of button 3 on text plumbs it, as in acme (the plumber started before
-# wsys, sys/src/build/host/tests/ui/plumbrules: plumbtest... to testport)
+# a click of button 3 on text plumbs the word under it, as in acme (the
+# plumber started before wsys, sys/src/build/host/tests/ui/plumbrules: the
+# data plumbtest... alone to testport: all of the label's text would not go)
 if(test -e /mnt/plumb/send){
 	echo clear >/mnt/ui/ctl
 	echo 'new pl label
-set pl text plumbtest55' >/mnt/ui/ctl
+set pl text go plumbtest55 now' >/mnt/ui/ctl
 	sleep 1
 	rm -f /tmp/uplumbed
 	cat /mnt/plumb/testport >/tmp/uplumbed >[2]/dev/null </dev/null &
@@ -557,7 +558,7 @@ set pl text plumbtest55' >/mnt/ui/ctl
 	p=`{at pl}
 	{ m $p(1) $p(2) 0; m $p(1) $p(2) 4; m $p(1) $p(2) 0 } >/dev/mousein
 	waitfor /tmp/uplumbed plumbtest55
-	if(grep -s plumbtest55 /tmp/uplumbed && grep -s '^ui$' /tmp/uplumbed) ok 'plumb: button 3 on a label sent its text from ui'
+	if(grep -s '^plumbtest55$' /tmp/uplumbed && grep -s '^ui$' /tmp/uplumbed) ok 'plumb: button 3 on a label sent the word under it from ui'
 	if not fail plumb: `{tr '\012' ' ' </tmp/uplumbed}
 	echo kill >/proc/$ppid/note
 }
