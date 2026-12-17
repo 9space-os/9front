@@ -402,6 +402,66 @@ fn range(a: f64, b: f64) -> (f64, f64) {
     (a.min(b), a.max(b))
 }
 
+/// the text props (ui(4)): font, fontsize, weight, italic
+const TEXTPROPS: [&str; 4] = ["font", "fontsize", "weight", "italic"];
+
+/// a node's text styles: font (families, as CSS's font-family: Go Mono,
+/// Inter), fontsize (logical pixels), weight (1 to 1000), italic 1; each one
+/// unset back to the theme's (keepweight: a varlabel's, which it animates)
+fn textstyles(n: &scene::Node, keepweight: bool) -> Vec<masonry::core::StyleProperty> {
+    use masonry::parley::style::{FontFamily, FontStyle, FontWeight};
+    use masonry::core::StyleProperty as S;
+    let mut v = vec![
+        S::FontFamily(FontFamily::Source(n.prop("font").filter(|f| !f.is_empty()).unwrap_or("sans-serif").to_string().into())),
+        S::FontSize(n.num("fontsize").filter(|z| *z > 0.0).map_or(masonry::theme::TEXT_SIZE_NORMAL, |z| z.min(1000.0) as f32)),
+        S::FontStyle(if n.prop("italic") == Some("1") { FontStyle::Italic } else { FontStyle::Normal }),
+    ];
+    if !keepweight {
+        v.push(S::FontWeight(FontWeight::new(n.num("weight").map_or(400.0, |w| w.clamp(1.0, 1000.0)) as f32)));
+    }
+    v
+}
+
+/// a node's text styles to its widget's text, of the kinds with text
+fn styletext(w: &mut WidgetMut<'_, dyn Widget>, kind: Kind, n: &scene::Node) {
+    macro_rules! set {
+        ($t:ty, $m:expr, $keep:expr) => {
+            for p in textstyles(n, $keep) {
+                <$t>::insert_style(&mut $m, p);
+            }
+        };
+    }
+    match kind {
+        Kind::Label => set!(Label, w.downcast::<Label>(), false),
+        Kind::Button => {
+            let mut b = w.downcast::<Button>();
+            let mut c = Button::child_mut(&mut b);
+            set!(Label, c.downcast::<Label>(), false);
+        }
+        Kind::CheckBox => {
+            let mut c = w.downcast::<Checkbox>();
+            set!(Label, Checkbox::label_mut(&mut c), false);
+        }
+        Kind::Radio => {
+            let mut r = w.downcast::<RadioButton>();
+            set!(Label, RadioButton::label_mut(&mut r), false);
+        }
+        Kind::VarLabel => {
+            let mut v = w.downcast::<VariableLabel>();
+            set!(Label, VariableLabel::label_mut(&mut v), true);
+        }
+        Kind::TextBox | Kind::TextArea => {
+            let mut t = w.downcast::<TextInput>();
+            set!(TextArea<true>, TextInput::text_mut(&mut t), false);
+        }
+        Kind::Prose => {
+            let mut p = w.downcast::<Prose>();
+            set!(TextArea<false>, Prose::text_mut(&mut p), false);
+        }
+        _ => {}
+    }
+}
+
 /// a varlabel's weight, a font's (1 to 1000): finite as an f32 (1e40 was inf, AnimatedF32 asserts)
 fn weight(n: &scene::Node) -> f32 {
     n.num("weight").unwrap_or(400.0).clamp(1.0, 1000.0) as f32
@@ -1506,6 +1566,32 @@ impl App {
         if self.guis.is_empty() {
             return;
         }
+        let before = self.ids.widget.clone();
+        self.apply(el, changes);
+        self.textstyles(&before);
+    }
+
+    /// the text styles of the nodes whose widgets are new since before (made,
+    /// made again: moved, their window remade): Masonry's text widgets take
+    /// them only when made (the props' changes: apply's edit)
+    fn textstyles(&mut self, before: &HashMap<String, WidgetId>) {
+        let sc = &self.fs.scene;
+        for (id, &wid) in &self.ids.widget {
+            if before.get(id) == Some(&wid) {
+                continue;
+            }
+            let Some(n) = sc.nodes.get(id) else { continue };
+            if !TEXTPROPS.iter().any(|k| n.prop(k).is_some()) {
+                continue;
+            }
+            let o = owner(sc, id);
+            if let Some(g) = self.guis.iter_mut().find(|g| g.node == o) {
+                g.root.edit_widget(wid, |mut w| styletext(&mut w, n.kind, n));
+            }
+        }
+    }
+
+    fn apply(&mut self, el: &ActiveEventLoop, changes: Vec<scene::Change>) {
         let mut structure = false;
         let mut created = BTreeSet::new();
         let mut props = Vec::new();
@@ -1657,6 +1743,7 @@ impl App {
                 let Some(g) = self.guis.iter_mut().find(|g| g.node == o) else { continue };
                 g.root.edit_widget(wid, |mut w| {
                     restyle(&mut w, &n);
+                    styletext(&mut w, kind, &n);
                     match kind {
                     Kind::Label => Label::set_text(&mut w.downcast::<Label>(), text),
                     Kind::Button => {
@@ -2287,6 +2374,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.guis.push(g);
         // the window nodes there already
         self.windows(el);
+        self.textstyles(&HashMap::new());
         println!("{}", self.srv);
     }
 

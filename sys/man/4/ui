@@ -516,6 +516,20 @@ and
 .B mouse
 events too, the deepest such node's under the pointer; its widget
 still takes them; button 3 on it does not plumb).
+The text of a label, button, check box, radio, text box, text area,
+prose or varlabel takes
+.B font
+(families, first found first, as CSS's font-family:
+.BR "Go Mono" ,
+.BR Inter ,
+the families of the files in
+.BR /lib/font/ttf ),
+.B fontsize
+(logical pixels),
+.B weight
+(1 to 1000, 400 normal, 700 bold; a varlabel's animated) and
+.B italic
+1; set empty, the theme's again.
 .B animate
 .I ms
 makes a progress bar's or slider's

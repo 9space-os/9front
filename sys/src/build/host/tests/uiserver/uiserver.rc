@@ -229,6 +229,40 @@ if not fail 'mouse: x y not the middle of 120x60:' $xy
 waitfor /tmp/ev '^mouse mb 3 1 '
 grep -s '^mouse mb 3 1 ' /tmp/ev && ok 'mouse: button 3: mouse mb 3 1' || fail 'mouse: no button 3:' `{grep '^mouse' /tmp/ev}
 echo 'del mb' >/mnt/ui/ctl
+# a label's text styles: fontsize 40 makes it taller than one without,
+# unset it is as high again; made with it (a new node) and set later alike;
+# font, weight, italic taken (Go Mono is wider than the theme's face)
+fn hi { r=`{cat /mnt/ui/nodes/$1/rect}; echo `{echo $r(4)-$r(2) | hoc} }
+fn wd { r=`{cat /mnt/ui/nodes/$1/rect}; echo `{echo $r(3)-$r(1) | hoc} }
+echo 'new pl label
+set pl text Hello world
+new bl label
+set bl text Hello world
+set bl fontsize 40
+new ml label
+set ml text Hello world
+set ml font Go Mono
+set ml weight 700
+set ml italic 1' >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/bl/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+sleep 0.3
+h0=`{hi pl}; h1=`{hi bl}
+if(test $h1 -gt `{echo 2*$h0 | hoc}) ok 'text: fontsize 40 made a label taller:' $h0 $h1
+if not fail 'text: fontsize 40: heights' $h0 $h1
+w0=`{wd pl}; w1=`{wd ml}
+if(! ~ $w1 $w0) ok 'text: font Go Mono, bold, italic: another width:' $w0 $w1
+if not fail 'text: font Go Mono: the same width' $w0
+echo 'set bl fontsize' >/mnt/ui/ctl
+sleep 0.5
+check 'text: fontsize unset: as high as a plain label' $h0 `{hi bl}
+echo 'set pl fontsize 40' >/mnt/ui/ctl
+sleep 0.5
+if(test `{hi pl} -gt `{echo 2*$h0 | hoc}) ok 'text: fontsize set on a label made before'
+if not fail 'text: fontsize set later: height' `{hi pl}
+echo 'del pl
+del bl
+del ml' >/mnt/ui/ctl
 
 # a read of event let go (its process killed: the kernel's Tflush): ui answers on
 echo kill >/proc/$evpid/note
