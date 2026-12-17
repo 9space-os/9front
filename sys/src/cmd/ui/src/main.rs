@@ -1255,7 +1255,6 @@ fn chord(k: &masonry::core::keyboard::KeyboardEvent) -> Option<String> {
             .to_string(),
             true,
         ),
-        _ => return None,
     };
     let mut c = String::new();
     if m.alt() {
