@@ -376,8 +376,11 @@ impl Gpu {
                     frame,
                 )
                 .map_err(|e| format!("vello: {e}"))?,
-            Some((x, y, pw, ph)) => {
-                // the part alone (vello's work as big as it), then into the picture kept
+            Some(p) => {
+                // the part alone (vello's work as big as it), then into the
+                // picture kept; a size that repeats: its texture kept (grow)
+                let (x, y, pw, ph) = crate::grow(p, self.part.as_ref().map(|(w, h, _, _)| (*w, *h)), w, h);
+                part = Some((x, y, pw, ph));
                 if !matches!(&self.part, Some((cw, ch, _, _)) if (*cw, *ch) == (pw, ph)) {
                     let (t, v) = target(&sh.device, pw, ph);
                     self.part = Some((pw, ph, t, v));

@@ -13,7 +13,11 @@
 // usage: ui [-p] [-s srvname]	(default ui.$user.$pid; the name on stdout)
 //	-p: on the processor, also with a GPU
 
+mod allocs;
 mod fs;
+
+#[global_allocator]
+static ALLOC: allocs::Counting = allocs::Counting;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod image;
@@ -70,17 +74,27 @@ enum UserEvent {
 }
 
 /// UITIME=file: the start's phases appended to file, ms since main ("ui:
-/// time 12.3 what"), and the first frames' (where the start's time goes);
+/// time 12.3 what"), the first frames' (where the start's time goes), and
+/// each frame's allocations (allocs.rs);
 /// a file, as ui's standard error is its window's (window(1) starts it)
 static START: std::sync::OnceLock<(std::time::Instant, Option<std::sync::Mutex<std::fs::File>>)> = std::sync::OnceLock::new();
 
-pub fn mark(what: &str) {
-    let (t0, f) = START.get_or_init(|| {
+/// whether UITIME is set (the marks written)
+pub fn timing() -> bool {
+    mark_start().1.is_some()
+}
+
+fn mark_start() -> &'static (std::time::Instant, Option<std::sync::Mutex<std::fs::File>>) {
+    START.get_or_init(|| {
         let f = std::env::var_os("UITIME")
             .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
             .map(std::sync::Mutex::new);
         (std::time::Instant::now(), f)
-    });
+    })
+}
+
+pub fn mark(what: &str) {
+    let (t0, f) = mark_start();
     if let Some(f) = f {
         use std::io::Write;
         let line = format!("ui: time {:.1} {what}\n", t0.elapsed().as_secs_f64() * 1000.0);
@@ -817,6 +831,22 @@ fn ease(a: &Anim) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// a part of the window (x y w h) to draw alone, made bigger so that its
+/// size repeats from frame to frame: what draws a part of a size (vello_cpu's
+/// render context, the GPU's texture) is made anew for each new size (vello_cpu:
+/// ~750 allocations). The size have (the last part's) if it covers the part
+/// and is not much bigger, else the part's rounded up to 64 pixels; moved
+/// back into the window (fw x fh) where it would reach past it
+fn grow(part: (u32, u32, u32, u32), have: Option<(u32, u32)>, fw: u32, fh: u32) -> (u32, u32, u32, u32) {
+    let (x, y, w, h) = part;
+    let up = |v: u32, max: u32| v.div_ceil(64).saturating_mul(64).min(max);
+    let (w2, h2) = match have {
+        Some((cw, ch)) if cw >= w && ch >= h && cw <= fw && ch <= fh && (cw as u64 * ch as u64) <= 4 * (up(w, fw) as u64 * up(h, fh) as u64) => (cw, ch),
+        _ => (up(w, fw), up(h, fh)),
+    };
+    (x.min(fw - w2), y.min(fh - h2), w2, h2)
+}
+
 /// the device all windows on the GPU share (gpu::Shared)
 #[cfg(feature = "gpu")]
 type Device = std::rc::Rc<gpu::Shared>;
@@ -829,8 +859,10 @@ enum Painter {
     Gpu(gpu::Gpu),
     Cpu {
         surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
-        renderer: masonry_imaging::vello_cpu::Renderer,
+        renderer: masonry_imaging::vello_cpu::Renderer, // the whole window's
+        partr: masonry_imaging::vello_cpu::Renderer,    // a part's
         rgba: Vec<u8>,
+        size: Option<(u32, u32)>, // partr's (the last part's): grow
     },
 }
 
@@ -852,7 +884,8 @@ impl Painter {
         let ctx = softbuffer::Context::new(window.clone()).expect("softbuffer");
         let surface = softbuffer::Surface::new(&ctx, window.clone()).expect("softbuffer surface");
         let renderer = masonry_imaging::vello_cpu::new_headless_renderer().expect("vello_cpu");
-        (Painter::Cpu { surface, renderer, rgba: Vec::new() }, "cpu".into())
+        let partr = masonry_imaging::vello_cpu::new_headless_renderer().expect("vello_cpu");
+        (Painter::Cpu { surface, renderer, partr, rgba: Vec::new(), size: None }, "cpu".into())
     }
 
     /// the GPU's device is lost (its driver gone): this painter draws no more
@@ -891,7 +924,7 @@ impl Painter {
                     eprintln!("ui: render: {e}");
                 }
             }
-            Painter::Cpu { surface, renderer, rgba } => {
+            Painter::Cpu { surface, renderer, partr, rgba, size } => {
                 let (Some(w), Some(h)) = (NonZeroU32::new(fw), NonZeroU32::new(fh)) else {
                     return;
                 };
@@ -901,7 +934,11 @@ impl Painter {
                 let Ok(mut buf) = surface.buffer_mut() else { return };
                 // the buffer keeps the last frame (age 1): else all of it
                 let (x, y, pw, ph) = match part {
-                    Some(p) if buf.age() == 1 => p,
+                    Some(p) if buf.age() == 1 => {
+                        let p = grow(p, *size, fw, fh);
+                        *size = Some((p.2, p.3));
+                        p
+                    }
                     _ => (0, 0, fw, fh),
                 };
                 let n = pw as usize * ph as usize;
@@ -913,8 +950,10 @@ impl Painter {
                     bytes_per_row: pw as usize * 4,
                     format: ImageBufferFormat::Rgba8Unorm,
                 };
-                let mut frame = if (pw, ph) == (fw, fh) { frame } else { frame.region(x, y, pw, ph) };
-                if let Err(e) = renderer.render_source_into(&mut frame, target) {
+                // the whole window and its parts each by a renderer of its own:
+                // a renderer is made anew for each new size (grow)
+                let (mut frame, r) = if (pw, ph) == (fw, fh) { (frame, renderer) } else { (frame.region(x, y, pw, ph), partr) };
+                if let Err(e) = r.render_source_into(&mut frame, target) {
                     eprintln!("ui: render: {e}");
                     return;
                 }
@@ -1923,6 +1962,7 @@ impl App {
 
     /// window gi's frame (the frame paces what moves in all windows)
     fn redraw(&mut self, gi: usize) {
+        let a0 = allocs::now();
         self.tick();
         let Some(g) = self.guis.get_mut(gi) else { return };
         if g.hidden {
@@ -1966,6 +2006,7 @@ impl App {
             mark("frame: layout");
         }
         let (layers, _access) = g.root.redraw();
+        let a1 = allocs::now();
         if first {
             mark("frame: scene");
         }
@@ -2008,6 +2049,20 @@ impl App {
             g.painter.paint(frame, fw, fh, part);
             g.drawn = Some((fw, fh, g.background.components));
             self.fs.frames += 1;
+            let a2 = allocs::now();
+            // the allocations of each frame (Plan 9's pool: one lock for all
+            // procs): Masonry's, the painter's
+            if timing() {
+                mark(&format!(
+                    "frame {} allocs: masonry {} ({} KB), paint {} ({} KB), part {:?}",
+                    self.fs.frames,
+                    a1.0 - a0.0,
+                    (a1.1 - a0.1) / 1024,
+                    a2.0 - a1.0,
+                    (a2.1 - a1.1) / 1024,
+                    part
+                ));
+            }
             if first {
                 mark(&format!("frame {} painted", self.fs.frames));
             }
