@@ -11,6 +11,8 @@ char	*amdgpu_status(void);	/* amdgpu_freestr */
 int	amdgpu_pagerstatus(char *p, int n);	/* its line on the processor's view of VRAM */
 int	amdgpu_ih_kick(void);	/* ctl "ih process" */
 int	amdgpu_waves(void);	/* ctl "waves": the SQ's waves to the log */
+int	amdgpu_cg(void);	/* ctl "cg": clock gating and the RLC's state to the log */
+int	amdgpu_rreg(unsigned long off, unsigned long n);	/* ctl "rreg": registers to the log */
 void	amdgpu_freestr(char *s);
 void	amdgpu_test_poweroff(void);	/* -X: orderly_poweroff, as at a critical temperature; does not return */
 

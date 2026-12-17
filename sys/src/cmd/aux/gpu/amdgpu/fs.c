@@ -386,6 +386,14 @@ ctlwrite(Req *r, char **f, int n)
 		x = amdgpu_waves();
 		return x < 0 ? errstr9(x) : nil;
 	}
+	if(n == 1 && strcmp(f[0], "cg") == 0){
+		x = amdgpu_cg();
+		return x < 0 ? errstr9(x) : nil;
+	}
+	if((n == 2 || n == 3) && strcmp(f[0], "rreg") == 0){
+		x = amdgpu_rreg(strtoul(f[1], nil, 0), n == 3 ? strtoul(f[2], nil, 0) : 1);
+		return x < 0 ? errstr9(x) : nil;
+	}
 	return "unknown ctl message";
 }
 

@@ -1058,7 +1058,18 @@ to the driver's
 processes the interrupt ring once;
 .B waves
 writes the shader waves the GPU has (where they are, their state and
-trap status) and the GPU's last page fault to the log: for hangs.
+trap status) and the GPU's last page fault to the log: for hangs;
+.B cg
+writes the clock and power gating the chip supports, the RLC's safe
+mode, GFXOFF and, while the gfx clock runs, the clock gating the GFX
+block has now;
+.BI "rreg " "off n"
+writes
+.I n
+registers (default 1, at most 64) from dword offset
+.I off
+on: for power management that keeps the clocks up.
+A register of the GFX block read while it is off (GFXOFF) wakes it.
 .PP
 A client sees its own objects only, each through a segment the
 driver revokes when the object goes.

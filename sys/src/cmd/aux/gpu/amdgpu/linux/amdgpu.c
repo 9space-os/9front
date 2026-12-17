@@ -233,6 +233,66 @@ amdgpu_waves(void)
 	return 0;
 }
 
+/*
+ * ctl "cg": what decides whether the idle GFX engine powers off (GFXOFF
+ * needs it clock gated, RLC out of safe mode): the clock and power
+ * gating the chip supports (cg_flags, pg_flags), the driver's view (RLC
+ * safe mode, GFXOFF), and the clock gating the GFX block has now
+ * (get_clockgating_state: RLC_CGTT_MGCG_OVERRIDE, RLC_CGCG_CGLS_CTRL and
+ * _3D on gfx11).  Those registers are read only while the gfx clock
+ * runs: a read would wake an engine in GFXOFF.  To the log.
+ */
+int
+amdgpu_cg(void)
+{
+	struct amdgpu_device *a = adev();
+	long long sclk;
+	u64 cg;
+
+	if (!a)
+		return -ENODEV;
+	sclk = sensor(a, AMDGPU_PP_SENSOR_GFX_SCLK);
+	pr_info("amdgpu: cg supported %#llx pg supported %#llx, rlc safe mode %d, gfxoff %s req %u, gfx %lld MHz\n",
+	    (unsigned long long)a->cg_flags, (unsigned long long)a->pg_flags,
+	    a->gfx.rlc.in_safe_mode[0], a->gfx.gfx_off_state ? "on" : "off",
+	    a->gfx.gfx_off_req_count, sclk < 0 ? -1 : sclk / 100);
+	if (sclk <= 0) {
+		pr_info("amdgpu: cg: gfx clock off, registers not read\n");
+		return 0;
+	}
+	cg = 0;
+	amdgpu_device_ip_get_clockgating_state(a, &cg);
+	pr_info("amdgpu: cg now %#llx%s%s%s%s%s%s\n", (unsigned long long)cg,
+	    cg & AMD_CG_SUPPORT_GFX_MGCG ? " mgcg" : "",
+	    cg & AMD_CG_SUPPORT_GFX_FGCG ? " fgcg" : "",
+	    cg & AMD_CG_SUPPORT_GFX_CGCG ? " cgcg" : "",
+	    cg & AMD_CG_SUPPORT_GFX_CGLS ? " cgls" : "",
+	    cg & AMD_CG_SUPPORT_GFX_3D_CGCG ? " 3dcgcg" : "",
+	    cg & AMD_CG_SUPPORT_GFX_3D_CGLS ? " 3dcgls" : "");
+	return 0;
+}
+
+/*
+ * ctl "rreg OFF [N]": N registers (dword offsets as RREG32 takes them,
+ * the IP's base added) to the log.  Diagnosis only: a GC register read
+ * while GFX is off wakes it.
+ */
+int
+amdgpu_rreg(unsigned long off, unsigned long n)
+{
+	struct amdgpu_device *a = adev();
+	struct amdgpu_device *adev = a;	/* RREG32's */
+	unsigned long i;
+
+	if (!a)
+		return -ENODEV;
+	if (n == 0 || n > 64 || off + n > adev->rmmio_size / 4)
+		return -EINVAL;
+	for (i = 0; i < n; i++)
+		pr_info("amdgpu: reg %#lx: %#x\n", off + i, RREG32(off + i));
+	return 0;
+}
+
 /* the chip, its memory and the blocks that came up */
 char *
 amdgpu_status(void)
