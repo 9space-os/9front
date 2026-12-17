@@ -122,15 +122,14 @@ fn islight { grep -s '^mode light$' /mnt/wsys/theme }
 waitfor islight && ok and light again || fail not light again
 
 unmount /mnt/uw
-# a note to this script while it cleans up is said, not its end (once, of
-# four runs, it ended here without its result line: 2026-12-17)
-fn sighup { echo FAIL $prog: the note hangup during the cleanup; nfail=`{echo $nfail+1 | hoc} }
-fn sigint { echo FAIL $prog: the note interrupt during the cleanup; nfail=`{echo $nfail+1 | hoc} }
-echo kill >/proc/$pid/notepg >[2]/dev/null
+# (a redirection that fails ends an rc script: each in a subshell, as the
+# process or window may be gone already; once, of four runs, the script
+# ended here without its result line, 2026-12-17)
+@{echo kill >/proc/$pid/notepg} >[2]/dev/null
 # its ui's window gone too (labelled widgets: ...), and the one it ran in:
 # the next demo's window where this one's was (a window may go meanwhile)
 for(w in `{ls -p /mnt/wsys | grep '^[0-9]+$'})
-	if(grep -s '^widgets: ' /mnt/wsys/$w/label >[2]/dev/null) echo delete >[2]/dev/null >/mnt/wsys/$w/ctl
+	if(grep -s '^widgets: ' /mnt/wsys/$w/label >[2]/dev/null) @{echo delete >/mnt/wsys/$w/ctl} >[2]/dev/null
 
 sleep 0.5
 if(~ $nfail 0) echo widgets $prog: all passed

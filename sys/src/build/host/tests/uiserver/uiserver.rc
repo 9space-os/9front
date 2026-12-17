@@ -90,7 +90,7 @@ if(test -s /tmp/uibig.pid){
 	bp=`{cat /tmp/uibig.pid}
 	bng=`{cat /proc/$bp/noteid >[2]/dev/null}
 	for(p in `{ps | awk '$NF == "ui" {print $2}'})
-		if(~ `{cat /proc/$p/noteid >[2]/dev/null} $bng) echo kill >/proc/$p/ctl >[2]/dev/null
+		if(~ `{cat /proc/$p/noteid >[2]/dev/null} $bng) @{echo kill >/proc/$p/ctl} >[2]/dev/null
 	n=0
 	while(test -e /proc/$bp && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
 }
