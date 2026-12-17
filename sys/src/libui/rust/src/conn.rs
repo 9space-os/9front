@@ -166,12 +166,15 @@ impl Ui {
         };
         // window(1) returns once the window is there; ui posts soon after
         std::process::Command::new("/bin/window").arg(format!("/bin/ui -c {srv}.life -s {srv}")).status().map_err(gone)?;
+        // (a few ms: looked for often at first, then less, as libui's uinew)
         let t = Instant::now();
+        let mut d = 2;
         while std::fs::metadata(format!("/srv/{srv}")).is_err() {
             if t.elapsed() > Duration::from_secs(10) {
                 return Err(gone(io::Error::other(format!("no /srv/{srv} from a new ui"))));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(d));
+            d = if d < 50 { 2 * d } else { 100 };
         }
         let mut u = Ui::open(&srv, "/mnt/ui").map_err(gone)?;
         u.life = Some(life);

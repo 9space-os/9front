@@ -88,11 +88,18 @@ func New(title string) (*Ui, error) {
 		return nil, fmt.Errorf("/srv/%s.life: %v", srv, err)
 	}
 	// window returns once the window is there; ui posts its files soon after
+	// (a few ms: looked for often at first, then less, as libui's uinew)
 	if err := exec.Command("/bin/window", "/bin/ui -c "+srv+".life -s "+srv).Run(); err != nil {
 		life()
 		return nil, fmt.Errorf("window: %v", err)
 	}
-	for t := time.Now(); ; time.Sleep(100 * time.Millisecond) {
+	d := 2 * time.Millisecond
+	for t := time.Now(); ; time.Sleep(d) {
+		if d < 50*time.Millisecond {
+			d *= 2
+		} else {
+			d = 100 * time.Millisecond
+		}
 		if _, err := os.Stat("/srv/" + srv); err == nil {
 			break
 		}

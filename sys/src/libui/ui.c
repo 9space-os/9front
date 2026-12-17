@@ -92,7 +92,7 @@ uinew(char *title, char *mtpt)
 	static int n;
 	char *srv, *cmd, *s, *life;
 	Ui *u;
-	int i, pid, w, lfd[2];
+	int t, d, pid, w, lfd[2];
 
 	srv = smprint("ui.%s.%d.%d", getuser(), getpid(), n++);
 	life = smprint("%s.life", srv);
@@ -115,13 +115,17 @@ uinew(char *title, char *mtpt)
 		_exits("window");
 	}
 	free(cmd);
-	/* window(1) returns once the window is there; ui posts its files soon after */
+	/*
+	 * window(1) returns once the window is there; ui posts its files soon
+	 * after (a few ms): looked for often at first, then less (2 ms, twice
+	 * as long each time, 100 ms at most)
+	 */
 	do
 		w = waitpid();
 	while(w != pid && w >= 0);
 	s = smprint("/srv/%s", srv);
-	for(i = 0; i < Waitms/100 && access(s, AEXIST) < 0; i++)
-		sleep(100);
+	for(t = 0, d = 2; t < Waitms && access(s, AEXIST) < 0; t += d, d = d < 50 ? 2*d : 100)
+		sleep(d);
 	free(s);
 	u = uiopen(srv, mtpt);
 	free(srv);
