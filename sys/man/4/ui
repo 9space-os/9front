@@ -155,6 +155,10 @@ Read: what the user did, a line each, from the open on:
 (a stepper),
 .BI page " id page
 (pages),
+.BI key " id name
+(a key of node
+.IR id 's
+.BR keys ),
 .B close
 (the user closes ui's window, or wsys deletes it or ends, its note
 .BR hangup :
@@ -462,7 +466,38 @@ Of any kind too:
 1 (the keyboard's focus to its widget, a text box's say; a window node's or
 the root's: its window current; once: the tree keeps no
 .BR focus ,
-set again it takes the focus again).
+set again it takes the focus again), and
+.B keys
+(names of keys, blank-separated, the node takes: their presses come as
+.BI key " id name
+events, not to the widget; the node with the keyboard's focus and those
+above it in its window are asked, the nearest first; without a focus the
+window node's or the root's. A name is
+.BI ^ x
+for control and a letter or other character,
+.BI alt- x\fR,
+or one of
+.B F1
+to
+.BR F12 ,
+.BR esc ,
+.BR enter ,
+.BR tab ,
+.BR bs ,
+.BR del ,
+.BR ins ,
+.BR home ,
+.BR end ,
+.BR pgup ,
+.BR pgdown ,
+.BR up ,
+.BR down ,
+.BR left ,
+.BR right ,
+those with
+.B shift-
+too, as
+.BR alt-^s ).
 .B animate
 .I ms
 makes a progress bar's or slider's

@@ -1155,6 +1155,78 @@ fn winrect(fs: &mut Fs, g: &Gui) {
     }
 }
 
+/// a key's name in a node's keys (ui(4)): ^s (control and s), alt-x, a
+/// named key (F1..F12 esc enter tab bs del ins home end pgup pgdown up down
+/// left right) with shift- too; none for the others
+fn chord(k: &masonry::core::keyboard::KeyboardEvent) -> Option<String> {
+    let m = &k.modifiers;
+    let (name, named) = match &k.key {
+        Key::Character(c) => (c.to_lowercase(), false),
+        Key::Named(n) => (
+            match n {
+                NamedKey::Escape => "esc",
+                NamedKey::Enter => "enter",
+                NamedKey::Tab => "tab",
+                NamedKey::Backspace => "bs",
+                NamedKey::Delete => "del",
+                NamedKey::Insert => "ins",
+                NamedKey::Home => "home",
+                NamedKey::End => "end",
+                NamedKey::PageUp => "pgup",
+                NamedKey::PageDown => "pgdown",
+                NamedKey::ArrowUp => "up",
+                NamedKey::ArrowDown => "down",
+                NamedKey::ArrowLeft => "left",
+                NamedKey::ArrowRight => "right",
+                NamedKey::F1 => "F1",
+                NamedKey::F2 => "F2",
+                NamedKey::F3 => "F3",
+                NamedKey::F4 => "F4",
+                NamedKey::F5 => "F5",
+                NamedKey::F6 => "F6",
+                NamedKey::F7 => "F7",
+                NamedKey::F8 => "F8",
+                NamedKey::F9 => "F9",
+                NamedKey::F10 => "F10",
+                NamedKey::F11 => "F11",
+                NamedKey::F12 => "F12",
+                _ => return None,
+            }
+            .to_string(),
+            true,
+        ),
+        _ => return None,
+    };
+    let mut c = String::new();
+    if m.alt() {
+        c += "alt-";
+    }
+    if m.shift() && named {
+        c += "shift-";
+    }
+    if m.ctrl() {
+        c += "^";
+    }
+    Some(c + &name)
+}
+
+/// the node whose keys take chord: the one with the focus or the nearest
+/// above it, up to its window's node (gw); without a focus gw's own
+fn keyed(sc: &Scene, from: Option<&str>, gw: &str, chord: &str) -> Option<String> {
+    let mut p = Some(from.unwrap_or(gw).to_string());
+    while let Some(id) = p {
+        let n = sc.nodes.get(&id)?;
+        if n.prop("keys").is_some_and(|ks| ks.split_whitespace().any(|k| k == chord)) {
+            return Some(id);
+        }
+        if id == gw {
+            break;
+        }
+        p = n.parent.clone();
+    }
+    None
+}
+
 /// whether node id is node r or under it
 fn within(sc: &Scene, id: &str, r: &str) -> bool {
     let mut p = Some(id.to_string());
@@ -2262,6 +2334,22 @@ impl ApplicationHandler<UserEvent> for App {
                     // ^V (and shift-Insert): the snarf buffer into the text box
                     // with the focus, as text pasted; Masonry's text boxes copy
                     // and cut by ^C, ^X into it themselves (ClipboardStore)
+                    // a key a node takes (its keys): an event, not the widget's
+                    let hit = (k.state == KeyState::Down)
+                        .then(|| chord(&k))
+                        .flatten()
+                        .and_then(|c| {
+                            let f = g.root.focused_widget().and_then(|f| self.ids.node.get(&f)).map(|s| s.as_str());
+                            keyed(&self.fs.scene, f, &g.node, &c).map(|id| (id, c))
+                        });
+                    if let Some((id, c)) = hit {
+                        for m in self.fs.event(format!("key {id} {c}")) {
+                            if self.out.write1(&m).is_err() {
+                                break;
+                            }
+                        }
+                        return;
+                    }
                     let paste = k.state == KeyState::Down
                         && match &k.key {
                             Key::Character(c) => k.modifiers.ctrl() && c.eq_ignore_ascii_case("v"),

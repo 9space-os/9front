@@ -187,6 +187,26 @@ check 'move: f in its new parent' mv `{grep '^new f ' /mnt/ui/tree | awk '{print
 aux/kbdtype 'M'
 waitfor /tmp/ev '^text f .*ZM$'
 grep -s '^text f .*ZM$' /tmp/ev && ok 'move: the text box keeps its focus and cursor' || fail 'move: after it:' `{grep '^text' /tmp/ev | tail -2}
+# keys: a node's keys come as events (key id name), not to the widget: the
+# root's when the focused text box has none, then the text box's own;
+# F5 (Kf|5) a named key
+echo 'set root keys ^s F5' >/mnt/ui/ctl
+sleep 0.3
+nt=`{grep -c '^text f' /tmp/ev}
+ctlkey 73
+waitfor /tmp/ev '^key root \^s$'
+grep -s '^key root \^s$' /tmp/ev && ok 'keys: ^s on the root: key root ^s' || fail 'keys: no key root ^s:' `{grep '^key' /tmp/ev}
+check 'keys: ^s not typed into the text box' $nt `{grep -c '^text f' /tmp/ev}
+aux/kbdtype -p f005; aux/kbdtype -r f005
+waitfor /tmp/ev '^key root F5$'
+grep -s '^key root F5$' /tmp/ev && ok 'keys: F5 on the root' || fail 'keys: no key root F5:' `{grep '^key' /tmp/ev}
+echo 'set f keys ^s' >/mnt/ui/ctl
+sleep 0.3
+ctlkey 73
+waitfor /tmp/ev '^key f \^s$'
+grep -s '^key f \^s$' /tmp/ev && ok 'keys: the focused node''s own first: key f ^s' || fail 'keys: no key f ^s:' `{grep '^key' /tmp/ev}
+echo 'set root keys
+set f keys' >/mnt/ui/ctl
 
 # a read of event let go (its process killed: the kernel's Tflush): ui answers on
 echo kill >/proc/$evpid/note
