@@ -1106,6 +1106,15 @@ testgnuext(void)
 	f = open("/dev/null", O_RDONLY);
 	check("open without: not", f >= 0 && (fcntl(f, F_GETFD) & FD_CLOEXEC) == 0, NULL);
 	close(f);
+	f = open("/tmp", O_RDONLY|O_CLOEXEC|O_DIRECTORY);
+	check("open O_DIRECTORY: a directory", f >= 0, "%s", strerror(errno));
+	if(f >= 0)
+		close(f);
+	errno = 0;
+	f = open("/dev/null", O_RDONLY|O_DIRECTORY);
+	check("open O_DIRECTORY: a file, ENOTDIR", f < 0 && errno == ENOTDIR, "%d %s", f, strerror(errno));
+	if(f >= 0)
+		close(f);
 	check("strchrnul", *strchrnul("abc", 'x') == 0 && *strchrnul("abc", 'b') == 'b', NULL);
 	memset(&st, 0, sizeof st);
 	check("mbrtoc32 of ö", mbrtoc32(&c, "\xc3\xb6", 2, &st) == 2 && c == 0xf6, NULL);

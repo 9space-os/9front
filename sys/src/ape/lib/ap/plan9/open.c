@@ -14,6 +14,10 @@
 #ifndef O_CLOEXEC
 #define O_CLOEXEC	0x8000
 #endif
+/* GCC port: POSIX.1-2008's O_DIRECTORY: ENOTDIR unless path is a directory */
+#ifndef O_DIRECTORY
+#define O_DIRECTORY	0x10000
+#endif
 int
 open(const char *path, int flags, ...)
 {
@@ -67,6 +71,15 @@ open(const char *path, int flags, ...)
 			strcpy(fi->name, path);
 		if(fi->oflags&O_APPEND)
 			_SEEK(n, 0, 2);
+		if(flags&O_DIRECTORY){	/* GCC port */
+			struct stat st;
+
+			if(fstat(n, &st) < 0 || !S_ISDIR(st.st_mode)){
+				close(n);
+				errno = ENOTDIR;
+				return -1;
+			}
+		}
 	}
 	return n;
 }

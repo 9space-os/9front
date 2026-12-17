@@ -69,13 +69,17 @@ extern int creat(const char *, mode_t);
 /* GCC port: POSIX.1-2008's *at functions (ap/gnu/at.c: openat; fstatat and
  * fchmodat in <sys/stat.h>, unlinkat and fchownat in <unistd.h>),
  * posix_fallocate (ap/gnu/posix.c); O_CLOEXEC: open marks the descriptor
- * FD_CLOEXEC (plan9/open.c). AT_SYMLINK_NOFOLLOW changes nothing (no symbolic
+ * FD_CLOEXEC, O_DIRECTORY fails with ENOTDIR on what is not a directory
+ * (plan9/open.c). AT_SYMLINK_NOFOLLOW changes nothing (no symbolic
  * links) */
 #define AT_FDCWD	(-100)
 #define AT_SYMLINK_NOFOLLOW	0x100
 #define AT_REMOVEDIR	0x200
 #ifndef O_CLOEXEC
 #define O_CLOEXEC	0x8000
+#endif
+#ifndef O_DIRECTORY
+#define O_DIRECTORY	0x10000
 #endif
 #ifdef __cplusplus
 extern "C" {
