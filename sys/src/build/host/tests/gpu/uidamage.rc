@@ -30,5 +30,13 @@ for(i in `{seq 1 400}){
 }
 sleep 1
 grep '^wsi plan9: [^ ]*: ' /tmp/uidmg.log | sed 's/^/uidamage: /'
+# the views ui holds (open.md: a LinuxKPI driver keeps a file open for each,
+# MAXNFD for all clients together): its GPU segments, its open files
+p=`{ps | awk '$NF == "ui" {print $2}' | sed 1q}
+# (/proc/N/segment names a segment's type, not its #g name: counted by type;
+# venus maps each host blob as a segment of its own, /proc/N/fd's first line
+# is the working directory)
+echo uidamage: views: `{wc -l </proc/$p/segment} segments, `{echo `{wc -l </proc/$p/fd}^-1 | hoc} fds
+awk '{print $1}' /proc/$p/segment | sort | uniq -c | sed 's/^/uidamage: segments /'
 unmount /mnt/ui
 echo uidamage: done
