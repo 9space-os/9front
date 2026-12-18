@@ -109,6 +109,7 @@ change is then front's.
 | 0037 | `1dabff7ac` kernel/pci: configure bars also for base class codes (0x13, 0x14 and 0xFF) | 2026-11-22 |
 | 0046 | `9bff2eaa5` nusb/cam: fix skipping the '-' dash in pformatwrite() | 2026-11-22 |
 | 0049 | `74016e4ec` pc, pc64: default to 0 for pcibusno() when _BBN is missing from root bridge | 2026-11-22 |
+| 0060 | `8dc821d7d` devsegment: fix ORCLOSE removes on segment directory | 2026-12-18 |
 | 0061 | `11e6a6201` auth/factotum: fix wpapsk ptk calculation | 2026-11-22 |
 | 0064 | superseded by `72e203661` kernel: new Mount/Mhead data structure (avoid holding Mhead lock during walks and unionreads) | 2026-12-17 |
 | 0065 | superseded by `72e203661` (the same commit: `createdir` takes no lock across the clone) | 2026-12-17 |
@@ -176,7 +177,7 @@ change is then front's.
 | 0057 | reform/shortcuts: volume and mute under audio(3) as well | bug fix |
 | 0058 | wifi: putrates wrote all rates again into the extended element | bug fix |
 | 0059 | wifi: the link is up as soon as the access point is associated | bug fix |
-| 0060 | devsegment: an ORCLOSE segment directory removed whatever was in its slot | bug fix |
+| 0060 | devsegment: an ORCLOSE segment directory removed whatever was in its slot | bug fix, taken (`8dc821d7d`, archive/) |
 | 0061 | factotum: wpapsk ordered the nonces by 6 bytes, not 32 | bug fix, taken (`11e6a6201`, archive/) |
 | 0062 | ip/tftpfs, ip/socksd: sizeof(Udphdr) is 56 under 6c, udp(3) wants 52 | bug fix |
 | 0063 | pipe(3): writes are atomic up to 65536 bytes, not "typically 32768" | documentation |
