@@ -518,6 +518,35 @@ fn badge(n: &scene::Node, text: &str) -> NewWidget<dyn Widget> {
     }
 }
 
+/// what a secret text box shows for a character
+const DOT: char = '•';
+
+/// a dot for each character of t
+fn dots(t: &str) -> String {
+    t.chars().map(|_| DOT).collect()
+}
+
+/// what a text box shows of text: the text, or with secret 1 its dots
+fn shown(n: &scene::Node, text: &str) -> String {
+    if n.kind == Kind::TextBox && n.prop("secret") == Some("1") {
+        dots(text)
+    } else {
+        text.to_string()
+    }
+}
+
+/// a secret text box's text after an edit: old's dots became new, the
+/// cursor at character c of it. What is after the cursor is old's end as it
+/// was; what is before it from where new stops being old's dots is what was
+/// typed or pasted; the dots in between were deleted (or replaced)
+fn unmask(old: &str, new: &str, c: usize) -> String {
+    let (o, n): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let c = c.min(n.len());
+    let suf = (n.len() - c).min(o.len());
+    let pre = n[..c].iter().take_while(|&&x| x == DOT).count().min(o.len() - suf);
+    o[..pre].iter().chain(&n[pre..c]).chain(&o[o.len() - suf..]).collect()
+}
+
 /// a node of the scene and what is under it as Masonry's widgets
 fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
     let n = &sc.nodes[id];
@@ -548,7 +577,7 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         Kind::Button => NewWidget::new(Button::with_text(text)).erased(),
         Kind::TextBox => {
             // the actions come from the area inside: its id is the node's too
-            let area = NewWidget::new(TextArea::new_editable(&text));
+            let area = NewWidget::new(TextArea::new_editable(&shown(n, &text)));
             ids.node.insert(area.id(), id.to_string());
             let mut t = TextInput::from_text_area(area);
             if let Some(p) = n.prop("placeholder") {
@@ -2049,6 +2078,7 @@ impl App {
                     Kind::TextBox => {
                         let mut t = w.downcast::<TextInput>();
                         let mut area = TextInput::text_mut(&mut t);
+                        let text = shown(&n, &text);
                         if area.widget.text().to_string() != text {
                             TextArea::reset_text(&mut area, &text);
                         }
@@ -2461,10 +2491,38 @@ impl App {
             set(&mut self.fs, "page", format!("{pg}"));
             self.event(format!("page {id} {pg}"));
         } else if a.is::<TextAction>() {
+            let secret = self.fs.scene.nodes.get(&id).is_some_and(|n| n.kind == Kind::TextBox && n.prop("secret") == Some("1"));
             match *a.downcast::<TextAction>().unwrap() {
+                TextAction::Changed(t) if secret => {
+                    // the box shows a dot a character: what was typed, pasted or
+                    // deleted is told by the dots and the cursor (unmask)
+                    let o = owner(&self.fs.scene, &id);
+                    let Some(gi) = self.guis.iter().position(|g| g.node == o) else { return };
+                    let sel = self.guis[gi]
+                        .root
+                        .get_widget(wid)
+                        .and_then(|w| w.downcast::<TextArea<true>>().map(|a| a.inner().selection_byte_range()))
+                        .unwrap_or(t.len()..t.len());
+                    let chars = |b: usize| t[..b.min(t.len())].chars().count();
+                    let old = self.fs.scene.nodes.get(&id).and_then(|n| n.prop("text")).unwrap_or("").to_string();
+                    let real = unmask(&old, &t, chars(sel.end));
+                    self.event(format!("text {id} {}", scene::evquote(&real)));
+                    set(&mut self.fs, "text", real.clone());
+                    // dots again, the cursor and selection where they were
+                    let (a, b) = (chars(sel.start) * DOT.len_utf8(), chars(sel.end) * DOT.len_utf8());
+                    self.guis[gi].root.edit_widget(wid, |mut w| {
+                        let mut area = w.downcast::<TextArea<true>>();
+                        TextArea::reset_text(&mut area, &dots(&real));
+                        TextArea::<true>::select_byte_range(&mut area, a, b);
+                    });
+                }
                 TextAction::Changed(t) => {
                     self.event(format!("text {id} {}", scene::evquote(&t)));
                     set(&mut self.fs, "text", t);
+                }
+                TextAction::Entered(_) if secret => {
+                    let real = self.fs.scene.nodes.get(&id).and_then(|n| n.prop("text")).unwrap_or("").to_string();
+                    self.event(format!("enter {id} {}", scene::evquote(&real)));
                 }
                 TextAction::Entered(t) => self.event(format!("enter {id} {}", scene::evquote(&t))),
                 TextAction::Cancelled => {}

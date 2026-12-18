@@ -283,6 +283,32 @@ while(test `{cursorsize} -gt 0 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | ho
 if(test `{cursorsize} -eq 0) ok 'cursor: unset under the pointer, the arrow at once'
 if not fail 'cursor: unset, still' `{cursorsize} bytes
 echo 'del mc' >/mnt/ui/ctl
+# secret 1: a text box that shows a dot a character; the events and the
+# scene have the text, ^A ^C copy the dots; typed in the middle, it goes there
+echo 'new pw textbox
+set pw secret 1
+set pw focus 1' >/mnt/ui/ctl
+sleep 0.5
+aux/kbdtype 'ab1'
+waitfor /tmp/ev '^text pw ab1$'
+grep -s '^text pw ab1$' /tmp/ev && ok 'secret: typed ab1, text pw ab1' || fail 'secret: events:' `{grep '^text pw' /tmp/ev}
+grep -s '^text ab1$' /mnt/ui/nodes/pw/props && ok 'secret: the scene has ab1' || fail 'secret: props:' `{cat /mnt/ui/nodes/pw/props}
+echo -n x >$snarf
+ctlkey 61
+ctlkey 63
+sn=`{cat $snarf}
+check 'secret: ^A ^C copy dots' '•••' $"sn
+aux/kbdtype -p f012; aux/kbdtype -r f012	# right: the selection's end, the end
+aux/kbdtype -p f011; aux/kbdtype -r f011	# left: before the 1
+aux/kbdtype 'X'
+waitfor /tmp/ev '^text pw abX1$'
+grep -s '^text pw abX1$' /tmp/ev && ok 'secret: X typed before the 1: abX1' || fail 'secret: after left X:' `{grep '^text pw' /tmp/ev | tail -2}
+aux/kbdtype -p 8; aux/kbdtype -r 8	# backspace: the X
+fn lastpw { grep '^text pw' /tmp/ev | tail -1 | awk '{print $3}' }
+n=0
+while(! ~ `{lastpw} ab1 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+check 'secret: backspace deleted the X' ab1 `{lastpw}
+echo 'del pw' >/mnt/ui/ctl
 # a label's text styles: fontsize 40 makes it taller than one without,
 # unset it is as high again; made with it (a new node) and set later alike;
 # font, weight, italic taken (Go Mono is wider than the theme's face)
