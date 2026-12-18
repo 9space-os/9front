@@ -198,8 +198,10 @@ getgseg(Chan *c)
 	if(x >= nglobalseg)
 		panic("getgseg");
 	g = globalseg[x];
-	if(g != nil)
+	if(g != nil && ((c->flag & COPEN) == 0 || g == c->aux))
 		incref(&g->Ref);
+	else
+		g = nil;
 	unlock(&globalseglock);
 	if(g == nil)
 		error("global segment disappeared");
@@ -607,12 +609,14 @@ segmentopen(Chan *c, int omode)
 	Globalseg *g;
 
 	switch(TYPE(c)){
-	case Qsegdir:
-		omode &= ~ORCLOSE;
 	case Qtopdir:
-		if(omode != 0)
+		if(omode != OREAD)
 			error(Eisdir);
 		break;
+	case Qsegdir:
+		if((omode&~ORCLOSE) != OREAD)
+			error(Eisdir);
+		/* wet floor */
 	case Qctl:
 	case Qdata:
 		g = getgseg(c);
