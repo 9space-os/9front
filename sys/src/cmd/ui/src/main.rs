@@ -609,7 +609,7 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         Kind::Button => NewWidget::new(Button::with_text(text)).erased(),
         Kind::TextBox => {
             // the actions come from the area inside: its id is the node's too
-            let area = NewWidget::new(TextArea::new_editable(&shown(n, &text)));
+            let area = NewWidget::new(TextArea::new_editable(&shown(n, &text)).with_read_only(n.prop("readonly") == Some("1")));
             ids.node.insert(area.id(), id.to_string());
             let mut t = TextInput::from_text_area(area);
             if let Some(p) = n.prop("placeholder") {
@@ -719,7 +719,9 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         Kind::Svg => NewWidget::new(Svg::new(svgtree(sc, id))).erased(),
         Kind::TextArea => {
             // as a text box, more lines: Enter makes a new one
-            let area = NewWidget::new(TextArea::new_editable(&text).with_insert_newline(InsertNewline::OnEnter));
+            let area = NewWidget::new(
+                TextArea::new_editable(&text).with_insert_newline(InsertNewline::OnEnter).with_read_only(n.prop("readonly") == Some("1")),
+            );
             ids.node.insert(area.id(), id.to_string());
             let mut t = TextInput::from_text_area(area);
             if let Some(p) = n.prop("placeholder") {
@@ -2143,6 +2145,7 @@ impl App {
                         if area.widget.text().to_string() != text {
                             TextArea::reset_text(&mut area, &text);
                         }
+                        TextArea::set_read_only(&mut area, n.prop("readonly") == Some("1"));
                         drop(area);
                         if let Some(p) = n.prop("placeholder") {
                             TextInput::set_placeholder(&mut t, p.to_string());
@@ -2268,6 +2271,7 @@ impl App {
                         if area.widget.text().to_string() != text {
                             TextArea::reset_text(&mut area, &text);
                         }
+                        TextArea::set_read_only(&mut area, n.prop("readonly") == Some("1"));
                         drop(area);
                         if let Some(p) = n.prop("placeholder") {
                             TextInput::set_placeholder(&mut t, p.to_string());

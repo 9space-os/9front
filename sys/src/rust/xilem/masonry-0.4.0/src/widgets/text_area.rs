@@ -83,6 +83,11 @@ pub struct TextArea<const USER_EDITABLE: bool> {
 
     /// Time elapsed (ms) to calculate the timeout of the cursor's blink animation.
     anim_elapsed: u64,
+
+    /// An editable area the user may not edit for now (plan9: ui's readonly):
+    /// it keeps its cursor, selection and copying, takes the focus, and
+    /// changes only by its owner.
+    read_only: bool,
 }
 
 // --- MARK: BUILDERS
@@ -128,7 +133,13 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
             anim_cursor_visible: true,
             anim_prev_interval: 0,
             anim_elapsed: 0,
+            read_only: false,
         }
+    }
+
+    /// Whether the user can change the text: editable and not read-only.
+    fn user_editable(&self) -> bool {
+        EDITABLE && !self.read_only
     }
 
     /// Sets a style property for the new text area.
@@ -212,6 +223,12 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
     /// Configures how this text area handles the user pressing Enter <kbd>↵</kbd>.
     pub fn with_insert_newline(mut self, insert_newline: InsertNewline) -> Self {
         self.insert_newline = insert_newline;
+        self
+    }
+
+    /// Makes the user's edits refused (plan9: ui's readonly); see [`set_read_only`](Self::set_read_only).
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 
@@ -384,6 +401,15 @@ impl<const EDITABLE: bool> TextArea<EDITABLE> {
     pub fn set_insert_newline(this: &mut WidgetMut<'_, Self>, insert_newline: InsertNewline) {
         this.widget.insert_newline = insert_newline;
         this.ctx.request_accessibility_update();
+    }
+
+    /// Makes the user's edits of an editable area refused (true) or taken again;
+    /// selecting and copying stay.
+    pub fn set_read_only(this: &mut WidgetMut<'_, Self>, read_only: bool) {
+        if this.widget.read_only != read_only {
+            this.widget.read_only = read_only;
+            this.ctx.request_accessibility_update();
+        }
     }
 
     pub(super) fn set_placeholder(this: &mut WidgetMut<'_, Self>, placeholder: impl Into<ArcStr>) {
@@ -584,7 +610,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                     // Cut
                     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "plan9"))]
                     Key::Character(x)
-                        if EDITABLE && action_mod && x.as_str().eq_ignore_ascii_case("x") =>
+                        if self.user_editable() && action_mod && x.as_str().eq_ignore_ascii_case("x") =>
                     {
                         if let Some(text) = self.editor.selected_text()
                             && !text.is_empty()
@@ -685,7 +711,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                             drv.move_to_line_end();
                         }
                     }
-                    Key::Named(NamedKey::Delete) if EDITABLE => {
+                    Key::Named(NamedKey::Delete) if self.user_editable() => {
                         let mut drv = self.editor.driver(fctx, lctx);
                         if action_mod {
                             drv.delete_word();
@@ -695,7 +721,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
 
                         edited = true;
                     }
-                    Key::Named(NamedKey::Backspace) if EDITABLE => {
+                    Key::Named(NamedKey::Backspace) if self.user_editable() => {
                         let mut drv = self.editor.driver(fctx, lctx);
                         if action_mod {
                             drv.backdelete_word();
@@ -705,7 +731,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
 
                         edited = true;
                     }
-                    Key::Character(sp) if EDITABLE && sp.as_str() == " " => {
+                    Key::Character(sp) if self.user_editable() && sp.as_str() == " " => {
                         self.editor
                             .driver(fctx, lctx)
                             .insert_or_replace_selection(" ");
@@ -717,7 +743,10 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                             InsertNewline::OnShiftEnter => shift,
                             InsertNewline::Never => false,
                         };
-                        if insert_newline {
+                        if insert_newline && !self.user_editable() {
+                            // read-only: Enter neither inserts nor is told
+                            return;
+                        } else if insert_newline {
                             let (fctx, lctx) = ctx.text_contexts();
                             self.editor
                                 .driver(fctx, lctx)
@@ -738,7 +767,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                     Key::Named(NamedKey::Escape) => {
                         ctx.submit_action::<Self::Action>(TextAction::Cancelled);
                     }
-                    Key::Character(text) if EDITABLE => {
+                    Key::Character(text) if self.user_editable() => {
                         self.editor
                             .driver(fctx, lctx)
                             .insert_or_replace_selection(text);
@@ -770,6 +799,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
                 ctx.request_paint_only();
             }
 
+            TextEvent::Ime(_) if !self.user_editable() => {}
             TextEvent::Ime(e) => {
                 // TODO: Handle the cursor movement things from https://github.com/rust-windowing/winit/pull/3824
                 let (fctx, lctx) = ctx.text_contexts();
@@ -812,7 +842,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
             }
 
             TextEvent::ClipboardPaste(text) => {
-                if EDITABLE {
+                if self.user_editable() {
                     let (fctx, lctx) = ctx.text_contexts();
                     self.editor
                         .driver(fctx, lctx)
@@ -837,7 +867,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
     }
 
     fn accepts_text_input(&self) -> bool {
-        EDITABLE
+        self.user_editable()
     }
 
     fn on_access_event(
@@ -1079,7 +1109,7 @@ impl<const EDITABLE: bool> Widget for TextArea<EDITABLE> {
         props: &PropertiesRef<'_>,
         node: &mut Node,
     ) {
-        if !EDITABLE {
+        if !self.user_editable() {
             node.set_read_only();
         }
         if !self.placeholder.is_empty() {

@@ -83,6 +83,9 @@ Their master is this tree (crates.sh leaves `xilem/` alone).
   sets its scrollbars' cursors to the place (upstream: a TODO).
   Label::byte_at and TextArea::byte_at: the text's byte at a point (ui
   plumbs the word under button 3).
+  TextArea's read_only (with_read_only, set_read_only): an editable area
+  whose user edits are refused while it keeps the focus, cursor, selection
+  and copying (ui's readonly).
 - `masonry_imaging-0.4.0` (Apache-2.0): wgpu and imaging_wgpu only with the
   GPU backends (feature `wgpu`, which `imaging_vello`, `imaging_vello_hybrid`
   and `imaging_skia` turn on): `imaging_vello_cpu` alone links no Vulkan, so

@@ -154,6 +154,7 @@ grep -s '^text f hi!\?$' /tmp/ev && ok 'a node deleted: the text box keeps its f
 # the snarf buffer: ^V pastes it into the text box, ^A ^C copy all of the
 # text back (Masonry's text boxes on plan9 too)
 fn ctlkey { aux/kbdtype -p f017; aux/kbdtype -p $1; aux/kbdtype -r $1; aux/kbdtype -r f017; sleep 0.2 }
+fn key { aux/kbdtype -p $1; aux/kbdtype -r $1; sleep 0.2 }
 snarf=/mnt/wsys/1/snarf	# (wsys' snarf buffer; ui's window is 1)
 echo -n ' there' >$snarf
 ctlkey 76
@@ -314,6 +315,31 @@ n=0
 while(! ~ `{lastpw} ab1 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
 check 'secret: backspace deleted the X' ab1 `{lastpw}
 echo 'del pw' >/mnt/ui/ctl
+# readonly 1: a text box the user cannot change (typing, backspace, ^V:
+# no text event) but can select and copy from; readonly 0: editable again
+echo 'new ro textbox
+set ro text fix
+set ro readonly 1
+set ro focus 1' >/mnt/ui/ctl
+sleep 0.5
+aux/kbdtype 'zz'
+key 8
+echo -n pasted >$snarf
+ctlkey 76
+sleep 0.3
+check 'readonly: typing, backspace, ^V: no text event' 0 `{grep -c '^text ro' /tmp/ev}
+check 'readonly: the text kept' fix `{grep '^text ' /mnt/ui/nodes/ro/props | awk '{print $2}'}
+echo -n x >$snarf
+ctlkey 61
+ctlkey 63
+sn=`{cat $snarf}
+check 'readonly: ^A ^C copy the text' fix $"sn
+echo 'set ro readonly 0' >/mnt/ui/ctl
+sleep 0.3
+aux/kbdtype 'q'
+waitfor /tmp/ev '^text ro q$'
+grep -s '^text ro q$' /tmp/ev && ok 'readonly 0: q typed over the selection' || fail 'readonly 0: events:' `{grep '^text ro' /tmp/ev}
+echo 'del ro' >/mnt/ui/ctl
 # the keyboard: Tab moves the focus to the next widget that takes it,
 # shift-Tab back; space and Enter click a focused button
 echo 'new kb row
@@ -323,7 +349,6 @@ new k2 button kb
 set k2 text two
 set k1 focus 1' >/mnt/ui/ctl
 sleep 0.5
-fn key { aux/kbdtype -p $1; aux/kbdtype -r $1; sleep 0.2 }
 key 9
 key 20
 waitfor /tmp/ev '^click k2$'

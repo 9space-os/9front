@@ -507,6 +507,9 @@ a backslash, as the tree, props and events give a textarea's lines):
 .B secret
 1 (a text box that shows a dot for each character, a password's; its
 text, events and tree have the text, copying and cutting take the dots),
+.B readonly
+1 (a text box or textarea the user cannot change, but can select and copy
+from; its client still can),
 .B checked
 (0 or 1),
 .B value
