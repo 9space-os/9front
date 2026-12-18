@@ -1049,7 +1049,9 @@ RADV makes its submissions that only wait and signal of them.
 .PP
 .B Status
 names the chip, its memory, temperatures, power and clocks, the
-interrupt ring, each ring's fences (emitted, signalled, as the ring
+interrupt ring (with the longest the interrupt handlers ran in one go,
+the most of the ring found unread when an interrupt came, and how often
+it had overflowed: then amdgpu skips what was lost), each ring's fences (emitted, signalled, as the ring
 wrote them) and the state of each IP block.
 Writing
 .B "ih process"

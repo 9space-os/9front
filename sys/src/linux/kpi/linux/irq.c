@@ -73,14 +73,35 @@ irq_thread(void *arg)
 	p9_exits(NULL);
 }
 
-/* the irqs the device delivered, and those a handler took (kpi_irq_counts) */
+/*
+ * 9space: the irqs the device delivered, those a handler took, and the
+ * longest the handlers ran in one go (kpi_irq_stats): while they run,
+ * nothing drains the device's interrupt ring.  A driver may set a probe
+ * (kpi_irq_set_probe), called before the handlers of each delivered irq,
+ * to look at its ring as the interrupt finds it.  Diagnosis only.
+ */
 static unsigned long ncalls[NIRQ], nhandled[NIRQ];
+static long long maxns[NIRQ];
+static void (*probes[NIRQ])(void *);
+static void *probeargs[NIRQ];
 
 void
-kpi_irq_counts(unsigned int irq, unsigned long *calls, unsigned long *handled)
+kpi_irq_stats(unsigned int irq, unsigned long *calls, unsigned long *handled, long long *longest)
 {
 	*calls = irq < NIRQ ? ncalls[irq] : 0;
 	*handled = irq < NIRQ ? nhandled[irq] : 0;
+	*longest = irq < NIRQ ? maxns[irq] : 0;
+}
+
+void
+kpi_irq_set_probe(unsigned int irq, void (*fn)(void *), void *arg)
+{
+	if (irq >= NIRQ)
+		return;
+	p9_qlock(iq);
+	probeargs[irq] = arg;
+	probes[irq] = fn;
+	p9_qunlock(iq);
 }
 
 /* run the handlers of irq; with iq held, which it drops while they run */
@@ -90,6 +111,9 @@ run_handlers(unsigned int irq)
 	struct irq_desc *d = &descs[irq];
 	struct irqaction *a;
 	irqreturn_t ret = IRQ_NONE, r;
+	void (*probe)(void *) = probes[irq];
+	void *probearg = probeargs[irq];
+	long long t0, dt;
 
 	ncalls[irq]++;
 	if (d->depth > 0) {
@@ -98,6 +122,9 @@ run_handlers(unsigned int irq)
 	}
 	d->inhandler++;
 	p9_qunlock(iq);
+	if (probe)
+		probe(probearg);
+	t0 = p9_nsec();
 	for (a = d->action; a; a = a->next) {
 		r = a->handler(irq, a->dev);
 		if (r == IRQ_WAKE_THREAD && a->thread_fn) {
@@ -109,7 +136,10 @@ run_handlers(unsigned int irq)
 		}
 		ret |= r;
 	}
+	dt = p9_nsec() - t0;
 	p9_qlock(iq);
+	if (dt > maxns[irq])
+		maxns[irq] = dt;
 	d->inhandler--;
 	if (ret != IRQ_NONE)
 		nhandled[irq]++;

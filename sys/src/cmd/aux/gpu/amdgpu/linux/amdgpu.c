@@ -29,6 +29,37 @@ amdgpu_options(unsigned long drmdebug, int loglevel)
 
 static struct amdgpu_device	*adev(void);
 
+void	kpi_irq_stats(unsigned int irq, unsigned long *calls, unsigned long *handled, long long *longest);
+void	kpi_irq_set_probe(unsigned int irq, void (*fn)(void *), void *arg);
+
+/*
+ * the interrupt ring as each interrupt finds it (the KPI's probe, before
+ * amdgpu's handler): the most bytes it held unread, and how often its
+ * overflow bit was set.  From the writeback copy of the write pointer,
+ * which the IH keeps in memory: no register is read.  The ring overflows
+ * when nothing drains it for long (amdgpu then skips what it lost, "IH
+ * ring buffer overflow"); this says how near it came.  Diagnosis only.
+ */
+static u32 ihmaxbacklog;
+static unsigned long ihoverflows;
+
+static void
+ihprobe(void *arg)
+{
+	struct amdgpu_device *a = arg;
+	struct amdgpu_ih_ring *ih = &a->irq.ih;
+	u32 w, n;
+
+	if (!ih->enabled || !ih->wptr_cpu)
+		return;
+	w = le32_to_cpu(*ih->wptr_cpu);
+	if (w & 1)	/* IH_RB_WPTR.RB_OVERFLOW, bit 0 in every IH version */
+		ihoverflows++;
+	n = ((w & ih->ptr_mask) - ih->rptr) & ih->ptr_mask;
+	if (n > ihmaxbacklog)
+		ihmaxbacklog = n;
+}
+
 int
 amdgpu_start(void)
 {
@@ -50,8 +81,10 @@ amdgpu_start(void)
 	 * Processing what is there writes the read pointer; the interrupts
 	 * come from then on.
 	 */
-	if ((a = adev()) != NULL && a->irq.installed)
+	if ((a = adev()) != NULL && a->irq.installed) {
+		kpi_irq_set_probe(a->irq.irq, ihprobe, a);
 		amdgpu_ih_process(a, &a->irq.ih);
+	}
 	return 0;
 }
 
@@ -139,20 +172,19 @@ pmstate(char *p, char *e, struct amdgpu_device *a)
 	return p;
 }
 
-void	kpi_irq_counts(unsigned int irq, unsigned long *calls, unsigned long *handled);
-
 /* the interrupt ring: amdgpu's read pointer, the registers, the writeback copy; the handler's runs */
 static char *
 ihstate(char *p, char *e, struct amdgpu_device *adev)
 {
 	struct amdgpu_ih_ring *ih = &adev->irq.ih;
 	unsigned long calls, handled;
+	long long longest;
 
-	kpi_irq_counts(adev->irq.irq, &calls, &handled);
-	p += scnprintf(p, e - p, "ih rptr %#x, regs rptr %#x wptr %#x, writeback wptr %#x rptr %#x, doorbell %d; irq %d: %lu runs, %lu handled\n",
+	kpi_irq_stats(adev->irq.irq, &calls, &handled, &longest);
+	p += scnprintf(p, e - p, "ih rptr %#x, regs rptr %#x wptr %#x, writeback wptr %#x rptr %#x, doorbell %d; irq %d: %lu runs, %lu handled, longest %lld us; ring at most %u of %u bytes unread, overflow %lu\n",
 	    ih->rptr, RREG32(ih->ih_regs.ih_rb_rptr), RREG32(ih->ih_regs.ih_rb_wptr),
 	    ih->wptr_cpu ? *ih->wptr_cpu : 0, ih->rptr_cpu ? *ih->rptr_cpu : 0, ih->use_doorbell,
-	    adev->irq.irq, calls, handled);
+	    adev->irq.irq, calls, handled, longest / 1000, ihmaxbacklog, ih->ring_size, ihoverflows);
 	return p;
 }
 
