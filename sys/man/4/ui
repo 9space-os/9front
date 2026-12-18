@@ -568,13 +568,19 @@ too, as
 1 (the node's presses of a button come as
 .B mouse
 events too, the deepest such node's under the pointer; its widget
-still takes them; button 3 on it does not plumb), and
+still takes them; button 3 on it does not plumb),
 .B menu
 .I id
 (button 3 on it, the deepest such node's under the pointer, opens menu
 node
 .I id
-there instead of plumbing; a button's click opens it).
+there instead of plumbing; a button's click opens it), and
+.B tooltip
+.I text
+(shown under the pointer when it rests on the node, the deepest such
+node's, for 0.6 seconds; gone when the pointer moves off, at a press or a
+key; a layer of kind
+.BR tooltip ).
 The text of a label, button, check box, radio, text box, text area,
 prose or varlabel takes
 .B font

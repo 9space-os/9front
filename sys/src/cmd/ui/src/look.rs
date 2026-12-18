@@ -282,6 +282,17 @@ pub fn property_set(p: &Palette) -> DefaultProperties {
         properties.insert_stack::<MenuItem>(stack);
     }
 
+    // a node's tooltip (Masonry's Tooltip layer, which has no look of its
+    // own): as a menu
+    {
+        use masonry::layers::Tooltip;
+        properties.insert::<Tooltip, _>(Padding::from_vh(4.px(), 8.px()));
+        properties.insert::<Tooltip, _>(Background::Color(p.face));
+        properties.insert::<Tooltip, _>(BorderWidth { width: BORDER_WIDTH });
+        properties.insert::<Tooltip, _>(BorderColor { color: p.line });
+        properties.insert::<Tooltip, _>(CornerRadius { radius: 4.px() });
+    }
+
     // Flex
     properties.insert::<Flex, _>(Gap::new(DEFAULT_GAP));
 

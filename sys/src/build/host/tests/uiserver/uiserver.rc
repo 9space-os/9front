@@ -673,6 +673,35 @@ if(echo 'new bad item' >/mnt/ui/ctl >[2]/dev/null) fail 'menu: an item outside a
 if not ok 'menu: an item outside a menu refused'
 echo kill >/proc/$evmpid/note
 
+# a tooltip: the pointer resting on a node with one shows it under the
+# pointer after a while (layers: tooltip), moved off it goes; a press too
+echo clear >/mnt/ui/ctl
+echo 'new tl label
+set tl text a tip here
+set tl tooltip what this is' >/mnt/ui/ctl
+sleep 1
+p=`{at tl}
+q=`{echo $p(1)+1 | hoc}
+{ m $p(1) $p(2) 0; m $q $p(2) 0 } >/dev/mousein
+if(grep -s ' tooltip ' /mnt/ui/layers) fail 'tooltip: shown at once'
+waitfor /mnt/ui/layers '^0 tooltip '
+t=`{grep '^0 tooltip ' /mnt/ui/layers}
+if(~ $#t 6 && test $t(4) -ge `{echo $p(2)-$o(2) | hoc}) ok 'tooltip: shown under the pointer after it rested'
+if not fail tooltip: `{cat /mnt/ui/layers}
+q=`{echo $p(2)+60 | hoc}
+{ m $p(1) $q 0 } >/dev/mousein
+n=0
+while(grep -s ' tooltip ' /mnt/ui/layers && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(! grep -s ' tooltip ' /mnt/ui/layers) ok 'tooltip: gone when the pointer moved off'
+if not fail tooltip: still there: `{cat /mnt/ui/layers}
+{ m $p(1) $p(2) 0 } >/dev/mousein
+waitfor /mnt/ui/layers '^0 tooltip '
+{ m $p(1) $p(2) 0; m $p(1) $p(2) 1; m $p(1) $p(2) 0 } >/dev/mousein
+n=0
+while(grep -s ' tooltip ' /mnt/ui/layers && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(! grep -s ' tooltip ' /mnt/ui/layers) ok 'tooltip: gone at a press'
+if not fail tooltip: open after a press: `{cat /mnt/ui/layers}
+
 # animate: a box's width from 20 to 200 in a second, a frame at a time in ui
 # (the scene has 200 at once)
 echo clear >/mnt/ui/ctl

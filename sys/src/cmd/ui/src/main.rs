@@ -1089,9 +1089,42 @@ struct Gui {
     wheel: (f64, f64),                   // the wheel's pixels not given to the widgets yet
     layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip, a menu): their roots, kinds
     menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
+    tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
     gpuretry: Option<std::time::Instant>, // on the processor since the GPU was lost: the GPU tried again then
     gpuloss: Option<(std::time::Instant, u32)>, // the GPU's last loss, and how many came close together (the retry's backoff)
+}
+
+/// a layer (lid) opened at at (logical) moved into its window g as far as it
+/// must: left so that its right edge is the window's, or its right edge at
+/// left if given (a submenu beside its menu), and up
+fn fit(g: &mut Gui, lid: WidgetId, at: masonry::kurbo::Point, left: Option<f64>) {
+    let sf = g.root.scale_factor();
+    let size = g.window.inner_size();
+    let (ww, wh) = (size.width as f64 / sf, size.height as f64 / sf);
+    let Some(b) = g.root.get_widget(lid).map(|w| w.ctx().bounding_box()) else { return };
+    let mut p = at;
+    if b.x1 > ww {
+        p.x = (left.unwrap_or(ww) - b.width()).max(0.0);
+    }
+    if b.y1 > wh {
+        p.y = (wh - b.height()).max(0.0);
+    }
+    if p != at {
+        g.root.reposition_layer(lid, p);
+    }
+}
+
+/// how long the pointer rests on a node with a tooltip before it shows
+const TIPWAIT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// the tooltip of window g gone (and the one waiting)
+fn untip(g: &mut Gui) {
+    if let Some((lid, _)) = g.tip.take() {
+        g.layers.retain(|l| l.0 != lid);
+        g.root.remove_layer(lid);
+        g.window.request_redraw();
+    }
 }
 
 /// a menu open in a window (menu.rs)
@@ -1444,6 +1477,7 @@ struct App {
     debug: bool, // $UIDEBUG: the window's events and Masonry's signals on stderr
     lastframe: Option<std::time::Instant>, // the last frame of something moving (Masonry's AnimFrame: the time since)
     due: Option<std::time::Instant>,       // the next frame of something moving, not before then (FRAME)
+    tipdue: Option<(String, String, std::time::Instant)>, // a tooltip to show then: the window node's, the node's
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
     device: Option<Device>,                // the GPU's device the windows share (the first made it)
     lastpress: Option<(String, u8, std::time::Instant, (f64, f64))>, // the last press on a node with mouse 1: a second one soon is a double click
@@ -1607,6 +1641,7 @@ impl App {
             wheel: (0.0, 0.0),
             layers: Vec::new(),
             menus: Vec::new(),
+            tip: None,
             later,
             gpuretry: None,
             gpuloss: None,
@@ -1672,25 +1707,8 @@ impl App {
         g.layers.push((lid, "menu"));
         // in the window: to the left (a submenu: of the menu it is in) and up as
         // far as it must
-        let sf = g.root.scale_factor();
-        let size = g.window.inner_size();
-        let (ww, wh) = (size.width as f64 / sf, size.height as f64 / sf);
-        if let Some(b) = g.root.get_widget(lid).map(|w| w.ctx().bounding_box()) {
-            let mut p = at;
-            if b.x1 > ww {
-                let left = match depth {
-                    0 => ww - b.width(),
-                    _ => g.menus.last().and_then(|o| g.root.get_widget(o.layer)).map_or(ww, |w| w.ctx().bounding_box().x0) - b.width(),
-                };
-                p.x = left.max(0.0);
-            }
-            if b.y1 > wh {
-                p.y = (wh - b.height()).max(0.0);
-            }
-            if p != at {
-                g.root.reposition_layer(lid, p);
-            }
-        }
+        let left = (depth > 0).then(|| g.menus.last().and_then(|o| g.root.get_widget(o.layer)).map(|w| w.ctx().bounding_box().x0)).flatten();
+        fit(g, lid, at, left);
         g.menus.push(Open { layer: lid, node: m.to_string(), sig });
         if keys {
             g.root.edit_widget(lid, |mut w| menu::Menu::first(&mut w.downcast::<menu::Menu>()));
@@ -1710,6 +1728,30 @@ impl App {
             g.root.remove_layer(o.layer);
             g.window.request_redraw();
         }
+    }
+
+    /// the tooltip of node id shown in window node gw's window under the
+    /// pointer, if the pointer is still on it and no menu is open
+    fn showtip(&mut self, gw: &str, id: &str) {
+        let Some(gi) = self.guis.iter().position(|g| g.node == gw) else { return };
+        let g = &self.guis[gi];
+        let on = under(&self.fs, gw, g.pointer, |n| n.prop("tooltip").is_some_and(|t| !t.is_empty())).map(|(i, _, _)| i);
+        if on.as_deref() != Some(id) || !g.menus.is_empty() || g.tip.is_some() {
+            return;
+        }
+        let Some(n) = self.fs.scene.nodes.get(id) else { return };
+        let text = n.prop("tooltip").unwrap_or("").to_string();
+        let w = NewWidget::new(masonry::layers::Tooltip::new(NewWidget::new(Label::new(text))));
+        let lid = w.id();
+        let g = &mut self.guis[gi];
+        let sf = g.root.scale_factor();
+        // under the pointer, clear of its arrow
+        let at = masonry::kurbo::Point::new(g.pointer.0 / sf, g.pointer.1 / sf + 20.0);
+        g.root.add_layer(w, at);
+        g.layers.push((lid, "tooltip"));
+        fit(g, lid, at, None);
+        g.tip = Some((lid, g.pointer));
+        g.window.request_redraw();
     }
 
     /// what a menu of window node gw tells (menu.rs): an item picked (click
@@ -2579,14 +2621,20 @@ impl ApplicationHandler<UserEvent> for App {
 
     /// a frame due (another): asked for when its time came, else waited for
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        match self.due {
-            Some(t) if std::time::Instant::now() >= t => {
-                self.due = None;
-                for g in &self.guis {
-                    g.window.request_redraw();
-                }
-                el.set_control_flow(ControlFlow::Wait);
+        let now = std::time::Instant::now();
+        // a tooltip waited for long enough
+        if let Some((gw, id, _)) = self.tipdue.clone().filter(|d| now >= d.2) {
+            self.tipdue = None;
+            self.showtip(&gw, &id);
+        }
+        if self.due.is_some_and(|t| now >= t) {
+            self.due = None;
+            for g in &self.guis {
+                g.window.request_redraw();
             }
+        }
+        // woken for the next frame or tooltip
+        match self.due.into_iter().chain(self.tipdue.as_ref().map(|d| d.2)).min() {
             Some(t) => el.set_control_flow(ControlFlow::WaitUntil(t)),
             None => el.set_control_flow(ControlFlow::Wait),
         }
@@ -2629,6 +2677,11 @@ impl ApplicationHandler<UserEvent> for App {
         let Some(gi) = self.guis.iter().position(|g| g.window.id() == id) else { return };
         let main = gi == 0;
         let g = &mut self.guis[gi];
+        // a press or a key: the tooltip goes, none waits
+        if matches!(event, WinitWindowEvent::MouseInput { state: winit::event::ElementState::Pressed, .. } | WinitWindowEvent::KeyboardInput { .. }) {
+            untip(g);
+            self.tipdue = None;
+        }
         // the wheel's steps (lines) given to the widgets a part each frame (redraw)
         if let WinitWindowEvent::MouseWheel { delta: winit::event::MouseScrollDelta::LineDelta(x, y), .. } = event {
             // a line in physical pixels at the window system's scale (Masonry's
@@ -2773,6 +2826,22 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WinitWindowEvent::CursorMoved { position, .. } => {
                 g.pointer = (position.x, position.y);
+                // a tooltip goes when the pointer moves off where it showed;
+                // resting on a node with one shows it after TIPWAIT
+                if let Some((_, at)) = g.tip {
+                    if (at.0 - g.pointer.0).abs() > 3.0 || (at.1 - g.pointer.1).abs() > 3.0 {
+                        untip(g);
+                    }
+                }
+                let on = under(&self.fs, &g.node, g.pointer, |n| n.prop("tooltip").is_some_and(|t| !t.is_empty())).map(|(i, _, _)| i);
+                self.tipdue = match on {
+                    Some(id) if g.tip.is_none() && g.menus.is_empty() => Some((g.node.clone(), id, std::time::Instant::now() + TIPWAIT)),
+                    _ => self.tipdue.take().filter(|d| d.0 != g.node),
+                };
+            }
+            WinitWindowEvent::CursorLeft { .. } => {
+                untip(g);
+                self.tipdue = self.tipdue.take().filter(|d| d.0 != g.node);
             }
             // a click of button 3 on text plumbs it, as acme: Masonry tells neither a
             // word nor a selection, so the label's or text box's text, all of it
@@ -2964,6 +3033,7 @@ fn main() {
         debug: std::env::var_os("UIDEBUG").is_some(),
         lastframe: None,
         due: None,
+        tipdue: None,
         proxy: fontproxy,
         device: None,
         lastpress: None,
