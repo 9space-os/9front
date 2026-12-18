@@ -15,8 +15,32 @@
 #include <draw.h>
 
 /*
+ * where a wsys window's content starts on the screen, from its ctl
+ * (wsys(4): the content rectangle, after the window's id); -1 under rio
+ */
+static int
+wsysorigin(Point *o)
+{
+	char b[256], *f[12];
+	int fd, n;
+
+	if((fd = open("/dev/ctl", OREAD)) < 0)
+		return -1;
+	n = read(fd, b, sizeof b - 1);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	b[n] = 0;
+	if(tokenize(b, f, nelem(f)) != 10)
+		return -1;
+	*o = Pt(atoi(f[1]), atoi(f[2]));
+	return 0;
+}
+
+/*
  * the image the plan9 WSI draws into, as plan9win.c finds it: the rio
- * window by /dev/winname, inside its border; without rio the screen
+ * window by /dev/winname, inside its border (wsys': as wide as its scale
+ * makes it, from its ctl; rio's Borderwidth); without rio the screen
  */
 static Image*
 target(Display *d, Point *o)
@@ -38,7 +62,7 @@ target(Display *d, Point *o)
 	if((w = namedimage(d, name)) == nil)
 		return nil;
 	*o = w->r.min;
-	if(strncmp(name, "noborder.", 9) != 0)
+	if(strncmp(name, "noborder.", 9) != 0 && wsysorigin(o) < 0)
 		*o = addpt(*o, Pt(Borderwidth, Borderwidth));
 	return w;
 }

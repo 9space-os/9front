@@ -1265,6 +1265,12 @@ and
 in a window
 .RB ( /mnt/wsys )
 give the frame as composed.
+Without
+.BR -g ,
+a window on the overlay plane is missing there in the same way (the
+display shows its buffer over the screen, draw(3)'s images never get it);
+.B /dev/screen
+has it.
 A cursor drawn by
 .IR draw (3)
 (vga hwgc soft, only when the driver's cursor plane refuses) is hidden by

@@ -16,8 +16,10 @@ mount -c $wsys /n/wsys
 fn newest {
 	ls -p /n/wsys | grep '^[0-9]+$' | sort -n | tail -1
 }
-# GPU buffers: the pixels from /dev/screen, what wsys shows (screen); by
-# copy: from the window's image in draw(3), where the copies go
+# GPU buffers: the pixels from /dev/screen, what wsys shows (screen): the
+# window goes on the overlay plane, which devdraw's image has not got
+# (wsys(4) BUGS); by copy: from the window's image in draw(3), where the
+# copies go
 for(m in gpu copy){
 	log=/tmp/wmove.log
 	how=screen
