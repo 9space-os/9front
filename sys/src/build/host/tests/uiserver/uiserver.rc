@@ -349,7 +349,12 @@ new k2 button kb
 set k2 text two
 set k1 focus 1' >/mnt/ui/ctl
 sleep 0.5
+waitfor /tmp/ev '^focus k1$'
+grep -s '^focus k1$' /tmp/ev && ok 'focus 1: the event focus k1' || fail 'focus 1: no focus k1:' `{grep '^(focus|blur) ' /tmp/ev | tail -3}
 key 9
+waitfor /tmp/ev '^focus k2$'
+fb=`{grep '^(focus|blur) ' /tmp/ev | tail -2}
+check 'Tab: blur k1, then focus k2' 'blur k1 focus k2' $"fb
 key 20
 waitfor /tmp/ev '^click k2$'
 grep -s '^click k2$' /tmp/ev && ok 'Tab: to k2, space clicks it' || fail 'Tab space: no click k2:' `{grep '^click k' /tmp/ev}

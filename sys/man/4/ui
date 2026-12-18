@@ -193,6 +193,12 @@ and
 .IR b ,
 pressed on it, is held, and the button let go; in its pixels as it was
 at the press, outside it too; the window's focus lost, a release),
+.BI focus " id
+and
+.BI blur " id
+(the keyboard's focus came to the node, went from it: a click, Tab,
+.BR focus ;
+blur first),
 .B close
 (the user closes ui's window, or wsys deletes it or ends, its note
 .BR hangup :

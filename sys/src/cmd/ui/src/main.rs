@@ -1155,6 +1155,7 @@ struct Gui {
     tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
     held: Option<(String, u8, (f64, f64))>, // a button pressed on a node with mouse 2: the node, the button, the node's place (window pixels)
     picklist: Option<String>,               // the selectable list pressed in last: the arrow keys move its pick
+    focused: Option<String>,                // the node with the keyboard's focus, as last told (focus, blur)
     wcursor: masonry::core::CursorIcon,     // the pointer's shape Masonry's widgets ask for
     cursor: masonry::core::CursorIcon,      // the one shown (a node's cursor over it)
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
@@ -1507,15 +1508,6 @@ fn menusig(sc: &Scene, m: &str) -> Option<String> {
 fn under(fs: &Fs, gw: &str, at: (f64, f64), want: impl Fn(&scene::Node) -> bool) -> Option<(String, i32, i32)> {
     let sc = &fs.scene;
     let (px, py) = (at.0.floor() as i32, at.1.floor() as i32);
-    let depth = |id: &str| {
-        let mut d = 0;
-        let mut p = sc.nodes.get(id).and_then(|n| n.parent.clone());
-        while let Some(q) = p {
-            d += 1;
-            p = sc.nodes.get(&q).and_then(|n| n.parent.clone());
-        }
-        d
-    };
     sc.nodes
         .iter()
         .filter(|(id, n)| n.kind != Kind::Window && want(n) && owner(sc, id) == gw)
@@ -1523,7 +1515,33 @@ fn under(fs: &Fs, gw: &str, at: (f64, f64), want: impl Fn(&scene::Node) -> bool)
             let r = fs.rects.get(id)?;
             (px >= r[0] && px < r[2] && py >= r[1] && py < r[3]).then(|| (id.clone(), px - r[0], py - r[1]))
         })
-        .max_by_key(|(id, _, _)| depth(id))
+        .max_by_key(|(id, _, _)| depth(sc, id))
+}
+
+/// how deep node id is in the scene (the root 0)
+fn depth(sc: &Scene, id: &str) -> usize {
+    let mut d = 0;
+    let mut p = sc.nodes.get(id).and_then(|n| n.parent.clone());
+    while let Some(q) = p {
+        d += 1;
+        p = sc.nodes.get(&q).and_then(|n| n.parent.clone());
+    }
+    d
+}
+
+/// the node with the keyboard's focus in window g: the focused widget's
+/// (a text box's is its area's), else the deepest whose widget has it inside
+/// (a widget of Masonry's own in it: a select's)
+fn focusnode(sc: &Scene, ids: &Ids, g: &Gui) -> Option<String> {
+    let f = g.root.focused_widget()?;
+    if let Some(n) = ids.node.get(&f).filter(|n| sc.nodes.contains_key(*n)) {
+        return Some(n.clone());
+    }
+    ids.widget
+        .iter()
+        .filter(|(id, w)| owner(sc, id) == g.node && g.root.get_widget(**w).is_some_and(|w| w.ctx().has_focus_target()))
+        .max_by_key(|(id, _)| depth(sc, id))
+        .map(|(id, _)| id.clone())
 }
 
 /// whether node id is node r or under it
@@ -1729,6 +1747,7 @@ impl App {
             tip: None,
             held: None,
             picklist: None,
+            focused: None,
             wcursor: masonry::core::CursorIcon::Default,
             cursor: masonry::core::CursorIcon::Default,
             later,
@@ -2838,6 +2857,20 @@ impl ApplicationHandler<UserEvent> for App {
 
     /// a frame due (another): asked for when its time came, else waited for
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // the keyboard's focus moved (a click, Tab, focus 1, its node gone):
+        // blur the node that had it, focus the one that has it
+        for gi in 0..self.guis.len() {
+            let f = focusnode(&self.fs.scene, &self.ids, &self.guis[gi]);
+            if f != self.guis[gi].focused {
+                let old = std::mem::replace(&mut self.guis[gi].focused, f.clone());
+                if let Some(o) = old.filter(|o| self.fs.scene.nodes.contains_key(o)) {
+                    self.event(format!("blur {o}"));
+                }
+                if let Some(n) = f {
+                    self.event(format!("focus {n}"));
+                }
+            }
+        }
         let now = std::time::Instant::now();
         // a tooltip waited for long enough
         if let Some((gw, id, _)) = self.tipdue.clone().filter(|d| now >= d.2) {
