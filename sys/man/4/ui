@@ -147,11 +147,13 @@ Read: what the user did, a line each, from the open on:
 .BI text " id text"
 (a text box or textarea changed; a textarea's lines quoted, as in
 .BR set ),
-.BI enter " id text" ,
+.BI enter " id text"
+(Enter in a text box; in a selectable list, the picked child's id),
 .BI check " id " 0 \fR|\fP 1
 (a check box, a switch),
 .BI slide " id value" ,
-.BI select " id index option" ,
+.BI select " id index option"
+(a select; a selectable list's child picked: its index and id),
 .BI radio " id
 (that radio turned on),
 .BI step " id value
@@ -286,7 +288,16 @@ A node of a kind:
 (any number of children in a column that scrolls; only those it shows have
 widgets, so a list of thousands costs what a screenful does; the others have
 no
-.BR rect ),
+.BR rect ;
+.B selectable
+1: button 1 on a child picks it, the list's
+.B selected
+its index, the child's background the theme's menu highlight and its
+width the list's; then, while the focus is in the list or nowhere, the
+arrow keys, Home, End, Page Up and Page Down move the pick and show it, Enter
+tells it; a client's
+.B selected
+picks without an event),
 .B grid
 (its children row by row in
 .B columns

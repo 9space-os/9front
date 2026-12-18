@@ -34,7 +34,8 @@ use winit::raw_window_handle::HasWindowHandle;
 use masonry::app::{RenderRoot, RenderRootOptions, RenderRootSignal, VisualLayerKind, WindowSizePolicy};
 use masonry::core::{CollectionWidget, ErasedAction, LayerType, NewWidget, TextEvent, Widget, WidgetId, WindowEvent};
 use masonry::peniko::Blob;
-use masonry::properties::{Background, BorderColor, BorderWidth, ContentColor, CornerRadius, Gap, Padding};
+use masonry::properties::{Background, BorderColor, BorderWidth, ContentColor, CornerRadius, Dimensions, Gap, Padding};
+use masonry::layout::Dim;
 use masonry::core::{PropertySet, WidgetMut};
 use masonry::core::keyboard::{Key, KeyState, NamedKey};
 use masonry::peniko::color::{AlphaColor, Srgb};
@@ -249,6 +250,8 @@ struct Ids {
     shown: HashMap<String, Vec<String>>,
     // a list's children that have widgets: by index, the node and its widget
     active: HashMap<String, std::collections::BTreeMap<usize, (String, WidgetId)>>,
+    // the background of a selectable list's picked child: the theme's menuhigh
+    pick: Option<AlphaColor<Srgb>>,
 }
 
 impl Ids {
@@ -313,9 +316,12 @@ fn colour(s: &str) -> Option<AlphaColor<Srgb>> {
 
 /// a node's look, any kind: background, border (colour), borderwidth, radius,
 /// padding (pixels), color (a label's text, a divider's line)
-fn styles(n: &scene::Node) -> PropertySet {
+fn styles(n: &scene::Node, (row, pick): Pick) -> PropertySet {
     let mut p = PropertySet::new();
-    if let Some(c) = n.prop("background").and_then(colour) {
+    if row {
+        p = p.with(Dimensions::new(Dim::Stretch, Dim::Auto));
+    }
+    if let Some(c) = n.prop("background").and_then(colour).or(pick) {
         p = p.with(Background::Color(c));
     }
     if let Some(c) = n.prop("border").and_then(colour) {
@@ -337,9 +343,14 @@ fn styles(n: &scene::Node) -> PropertySet {
 }
 
 /// the look of a widget there already, as the node's keys say now (a key gone: the theme's)
-fn restyle(w: &mut WidgetMut<'_, dyn Widget>, n: &scene::Node) {
+fn restyle(w: &mut WidgetMut<'_, dyn Widget>, n: &scene::Node, (row, pick): Pick) {
     w.ctx.set_disabled(n.prop("disabled") == Some("1"));
-    match n.prop("background").and_then(colour) {
+    if row {
+        w.insert_prop(Dimensions::new(Dim::Stretch, Dim::Auto));
+    } else {
+        w.remove_prop::<Dimensions>();
+    }
+    match n.prop("background").and_then(colour).or(pick) {
         Some(c) => {
             w.insert_prop(Background::Color(c));
         }
@@ -515,6 +526,27 @@ fn badge(n: &scene::Node, text: &str) -> NewWidget<dyn Widget> {
     match n.num("count") {
         Some(c) => NewWidget::new(Badge::count(c.max(0.0) as u32)).erased(),
         None => NewWidget::new(Badge::with_text(text.to_string())).erased(),
+    }
+}
+
+/// a node as a row of a selectable list: whether it is one (it stretches
+/// across the list) and, picked (the list's selected'th as laid out), the
+/// background it has for that
+type Pick = (bool, Option<AlphaColor<Srgb>>);
+
+fn pickof(sc: &Scene, id: &str, ids: &Ids) -> Pick {
+    let Some(p) = sc.nodes.get(id).and_then(|n| n.parent.as_deref()) else { return (false, None) };
+    let Some(l) = sc.nodes.get(p).filter(|l| l.kind == Kind::List && l.prop("selectable") == Some("1")) else { return (false, None) };
+    let picked = l.num("selected").is_some_and(|i| i >= 0.0 && laid(sc, p).get(i as usize).is_some_and(|c| c == id));
+    (true, ids.pick.filter(|_| picked))
+}
+
+/// the backgrounds of list l's children that have widgets, as picked or not
+fn restylekids(g: &mut Gui, sc: &Scene, ids: &Ids, l: &str) {
+    for (c, cw) in ids.active.get(l).into_iter().flat_map(|a| a.values()) {
+        let Some(n) = sc.nodes.get(c) else { continue };
+        let pick = pickof(sc, c, ids);
+        g.root.edit_widget(*cw, |mut w| restyle(&mut w, n, pick));
     }
 }
 
@@ -727,7 +759,7 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         // never laid out (laid): shown as a layer when opened (menu.rs)
         Kind::Menu | Kind::Item => NewWidget::new(SizedBox::empty()).erased(),
     };
-    let mut w = w.with_props(styles(n));
+    let mut w = w.with_props(styles(n, pickof(sc, id, ids)));
     w.options.disabled = n.prop("disabled") == Some("1");
     ids.node.insert(w.id(), id.to_string());
     ids.widget.insert(id.to_string(), w.id());
@@ -1120,6 +1152,7 @@ struct Gui {
     menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
     tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
     held: Option<(String, u8, (f64, f64))>, // a button pressed on a node with mouse 2: the node, the button, the node's place (window pixels)
+    picklist: Option<String>,               // the selectable list pressed in last: the arrow keys move its pick
     wcursor: masonry::core::CursorIcon,     // the pointer's shape Masonry's widgets ask for
     cursor: masonry::core::CursorIcon,      // the one shown (a node's cursor over it)
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
@@ -1627,7 +1660,7 @@ impl App {
             eprintln!("ui: no fonts in /lib/font/ttf: no text");
         }
         if node == ROOT {
-            self.ids = Ids::default();
+            self.ids = Ids { pick: Some(palette.high), ..Ids::default() };
         }
         let mut root = RenderRoot::new(
             content(&self.fs.scene, &mut self.ids, node),
@@ -1693,6 +1726,7 @@ impl App {
             menus: Vec::new(),
             tip: None,
             held: None,
+            picklist: None,
             wcursor: masonry::core::CursorIcon::Default,
             cursor: masonry::core::CursorIcon::Default,
             later,
@@ -1781,6 +1815,28 @@ impl App {
             g.root.remove_layer(o.layer);
             g.window.request_redraw();
         }
+    }
+
+    /// child i of selectable list l picked (a press on it, a key): its
+    /// selected, the event select l i child, the child's background (the
+    /// theme's menuhigh), the child scrolled into view; picked already, nothing
+    fn pick(&mut self, l: &str, i: usize) {
+        let Some(c) = laid(&self.fs.scene, l).get(i).cloned() else { return };
+        let Some(n) = self.fs.scene.nodes.get_mut(l) else { return };
+        if n.num("selected") == Some(i as f64) {
+            return;
+        }
+        n.props.insert("selected".to_string(), format!("{i}"));
+        let o = owner(&self.fs.scene, l);
+        if let Some(g) = self.guis.iter_mut().find(|g| g.node == o) {
+            restylekids(g, &self.fs.scene, &self.ids, l);
+            g.window.request_redraw();
+        }
+        if !self.reveal(&c) {
+            self.reveals.retain(|r| r.0 != c);
+            self.reveals.push((c.clone(), 4));
+        }
+        self.event(format!("select {l} {i} {c}"));
     }
 
     /// node id scrolled into view (reveal): the scrolls and lists it is in
@@ -2065,8 +2121,13 @@ impl App {
                 let o = owner(&self.fs.scene, &id);
                 let nkids = laid(&self.fs.scene, &id).len(); // the children laid out
                 let Some(g) = self.guis.iter_mut().find(|g| g.node == o) else { continue };
+                let pick = pickof(&self.fs.scene, &id, &self.ids);
+                if kind == Kind::List {
+                    // selected or selectable changed: its children's backgrounds
+                    restylekids(g, &self.fs.scene, &self.ids, &id);
+                }
                 g.root.edit_widget(wid, |mut w| {
-                    restyle(&mut w, &n);
+                    restyle(&mut w, &n, pick);
                     styletext(&mut w, kind, &n);
                     match kind {
                     Kind::Label => Label::set_text(&mut w.downcast::<Label>(), text),
@@ -2880,6 +2941,48 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         return;
                     }
+                    // the selectable list pressed in last, the focus in it or
+                    // nowhere: up, down, home, end, pgup, pgdown move its pick,
+                    // Enter tells it (enter list child)
+                    let sc = &self.fs.scene;
+                    if g.picklist.as_ref().is_some_and(|l| sc.nodes.get(l).is_none_or(|n| n.kind != Kind::List || n.prop("selectable") != Some("1"))) {
+                        g.picklist = None;
+                    }
+                    let f = g.root.focused_widget().and_then(|f| self.ids.node.get(&f));
+                    let listkey = g
+                        .picklist
+                        .clone()
+                        .filter(|l| f.is_none_or(|f| within(sc, f, l)))
+                        .and_then(|l| (k.state == KeyState::Down).then(|| chord(&k)).flatten().map(|c| (l, c)));
+                    if let Some((l, c)) = listkey {
+                        let n = laid(sc, &l).len();
+                        let cur = sc.nodes[&l].num("selected").filter(|i| *i >= 0.0 && (*i as usize) < n).map(|i| i as usize);
+                        // a page: as many children as the list shows
+                        let page = self.ids.active.get(&l).map_or(1, |a| a.len().saturating_sub(1).max(1));
+                        let to = match (c.as_str(), cur) {
+                            (_, _) if n == 0 => None,
+                            ("down", None) | ("home", _) => Some(0),
+                            ("up", None) | ("end", _) => Some(n - 1),
+                            ("down", Some(i)) => Some((i + 1).min(n - 1)),
+                            ("up", Some(i)) => Some(i.saturating_sub(1)),
+                            ("pgdown", i) => Some(i.map_or(0, |i| (i + page).min(n - 1))),
+                            ("pgup", i) => Some(i.map_or(0, |i| i.saturating_sub(page))),
+                            ("enter", Some(i)) => {
+                                let ch = laid(sc, &l)[i].clone();
+                                self.event(format!("enter {l} {ch}"));
+                                return;
+                            }
+                            _ => None,
+                        };
+                        if let Some(i) = to {
+                            self.pick(&l, i);
+                            self.signals(el);
+                            return;
+                        }
+                        if matches!(c.as_str(), "down" | "up" | "home" | "end" | "pgdown" | "pgup") {
+                            return;
+                        }
+                    }
                     let paste = k.state == KeyState::Down
                         && match &k.key {
                             Key::Character(c) => k.modifiers.ctrl() && c.eq_ignore_ascii_case("v"),
@@ -2910,6 +3013,7 @@ impl ApplicationHandler<UserEvent> for App {
         // y, as well as to its widget; button 3 then not plumbed
         let mut claimed = false;
         let mut opens = None;
+        let mut picks = None;
         if let WinitWindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = &event {
             let b = match button {
                 winit::event::MouseButton::Left => 1,
@@ -2955,6 +3059,20 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
                 claimed |= b == 3;
+            }
+            // button 1 in a selectable list: the child under the pointer picked;
+            // the list takes the arrow keys until a press elsewhere
+            if b == 1 && !inmenu {
+                let (px, py) = (g.pointer.0.floor() as i32, g.pointer.1.floor() as i32);
+                let fs = &self.fs;
+                let l = under(fs, &g.node, g.pointer, |n| n.kind == Kind::List && n.prop("selectable") == Some("1")).map(|h| h.0);
+                picks = l.as_ref().and_then(|l| {
+                    laid(&fs.scene, l)
+                        .iter()
+                        .position(|c| fs.rects.get(c).is_some_and(|r| px >= r[0] && px < r[2] && py >= r[1] && py < r[3]))
+                        .map(|i| (l.clone(), i))
+                });
+                g.picklist = l;
             }
         }
         // a node with mouse 2 the button was pressed on: the pointer's moves
@@ -3003,6 +3121,9 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some((m, by, p)) = opens {
             let gw = g.node.clone();
             self.openmenu(&gw, &m, Some(&by), p, 0, false, true);
+        }
+        if let Some((l, i)) = picks {
+            self.pick(&l, i);
         }
         let g = &mut self.guis[gi];
         match event {
@@ -3064,6 +3185,14 @@ impl ApplicationHandler<UserEvent> for App {
                 let palette = look::Palette::from_theme(&desk::theme::current());
                 g.root.set_default_properties(Arc::new(look::property_set(&palette)));
                 g.background = palette.background;
+                // the picked children's backgrounds: the new menuhigh
+                self.ids.pick = Some(palette.high);
+                let sc = &self.fs.scene;
+                for (l, n) in &sc.nodes {
+                    if n.kind == Kind::List && n.prop("selectable") == Some("1") && owner(sc, l) == g.node {
+                        restylekids(g, sc, &self.ids, l);
+                    }
+                }
                 g.window.request_redraw();
             }
             WinitWindowEvent::Focused(f) => {

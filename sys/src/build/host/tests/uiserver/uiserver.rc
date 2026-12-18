@@ -107,6 +107,11 @@ if not fail window: $bg of $total background
 
 # where a node is on the screen: the middle of nodes/id/rect, the window's contents at 104,104
 # (hoc's int: a dot would end mousein's message); ctl says where the contents are
+fn inview { # node container: its rect inside the container's
+	r=`{cat /mnt/ui/nodes/$1/rect}
+	c=`{cat /mnt/ui/nodes/$2/rect}
+	~ $#r 4 && ~ $#c 4 && test $r(2) -ge $c(2) && test $r(4) -le $c(4)
+}
 fn at { # node [mtpt]
 	mt=/mnt/ui
 	if(! ~ $#2 0) mt=$2
@@ -328,6 +333,45 @@ key a
 waitfor /tmp/ev '^click k1$'
 grep -s '^click k1$' /tmp/ev && ok 'shift-Tab: back to k1, Enter clicks it' || fail 'shift-Tab Enter: no click k1:' `{grep '^click k' /tmp/ev}
 echo 'del kb' >/mnt/ui/ctl
+# selectable 1: a press on a list's child picks it (select list index child,
+# its selected), the arrow keys move the pick and show it, Enter tells it;
+# selected set by the client: no event
+echo 'new pb box
+set pb height 120
+set pb width 200
+new pl list pb
+set pl selectable 1' >/mnt/ui/ctl
+for(i in `{seq 0 39})
+	echo 'new pl'$i' label pl
+set pl'$i' text row '$i >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/pl2/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+p=`{at pl2}
+{ m $p(1) $p(2) 0; m $p(1) $p(2) 1; m $p(1) $p(2) 0 } >/dev/mousein
+waitfor /tmp/ev '^select pl 2 pl2$'
+grep -s '^select pl 2 pl2$' /tmp/ev && ok 'selectable: a press on pl2: select pl 2 pl2' || fail 'selectable: no select pl 2:' `{grep '^select pl' /tmp/ev}
+grep -s '^selected 2$' /mnt/ui/nodes/pl/props && ok 'selectable: selected 2 in the props' || fail 'selectable: props:' `{cat /mnt/ui/nodes/pl/props}
+key f800
+waitfor /tmp/ev '^select pl 3 pl3$'
+grep -s '^select pl 3 pl3$' /tmp/ev && ok 'selectable: down: select pl 3 pl3' || fail 'selectable: down:' `{grep '^select pl' /tmp/ev}
+key f018
+waitfor /tmp/ev '^select pl 39 pl39$'
+grep -s '^select pl 39 pl39$' /tmp/ev && ok 'selectable: end: select pl 39 pl39' || fail 'selectable: end:' `{grep '^select pl' /tmp/ev}
+n=0
+while(! inview pl39 pl && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(inview pl39 pl) ok 'selectable: pl39 scrolled into view'
+if not fail 'selectable: pl39 not shown:' `{cat /mnt/ui/nodes/pl39/rect} list `{cat /mnt/ui/nodes/pl/rect}
+key a
+waitfor /tmp/ev '^enter pl pl39$'
+grep -s '^enter pl pl39$' /tmp/ev && ok 'selectable: Enter: enter pl pl39' || fail 'selectable: Enter:' `{grep '^enter pl' /tmp/ev}
+ns=`{grep -c '^select pl' /tmp/ev}
+echo 'set pl selected 38' >/mnt/ui/ctl
+sleep 0.3
+check 'selectable: selected set by the client: no event' $ns `{grep -c '^select pl' /tmp/ev}
+key f00e
+waitfor /tmp/ev '^select pl 37 pl37$'
+grep -s '^select pl 37 pl37$' /tmp/ev && ok 'selectable: up from the client''s 38: pl37' || fail 'selectable: up:' `{grep '^select pl' /tmp/ev | tail -1}
+echo 'del pb' >/mnt/ui/ctl
 # a label's text styles: fontsize 40 makes it taller than one without,
 # unset it is as high again; made with it (a new node) and set later alike;
 # font, weight, italic taken (Go Mono is wider than the theme's face)
@@ -430,11 +474,6 @@ sleep 0.5
 check 'list: one made, one deleted' 1000 `{cat /mnt/ui/nodes/l/children | wc -l}
 # reveal 1: a node scrolled into view, once: in the list one without a widget
 # (the list scrolls to it, makes its widget, then shows it), and back
-fn inview { # node container: its rect inside the container's
-	r=`{cat /mnt/ui/nodes/$1/rect}
-	c=`{cat /mnt/ui/nodes/$2/rect}
-	~ $#r 4 && ~ $#c 4 && test $r(2) -ge $c(2) && test $r(4) -le $c(4)
-}
 echo 'set l900 reveal 1' >/mnt/ui/ctl
 n=0
 while(! inview l900 l && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
