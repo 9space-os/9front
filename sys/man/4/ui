@@ -175,13 +175,22 @@ of the item picked, if one is),
 .I b
 pressed on a node with
 .B mouse
-1, at
+1 or 2, at
 .IR x ,
 .I y
 in its pixels;
 .I n
 2 for a second press of the same button there within 0.4 seconds, a
 double click),
+.BI drag " id b x y
+and
+.BI release " id b x y
+(a node with
+.B mouse
+2: the pointer moved while button
+.IR b ,
+pressed on it, is held, and the button let go; in its pixels as it was
+at the press, outside it too; the window's focus lost, a release),
 .B close
 (the user closes ui's window, or wsys deletes it or ends, its note
 .BR hangup :
@@ -573,7 +582,12 @@ too, as
 1 (the node's presses of a button come as
 .B mouse
 events too, the deepest such node's under the pointer; its widget
-still takes them; button 3 on it does not plumb),
+still takes them; button 3 on it does not plumb; 2: also the moves while
+a button pressed on it is held and its release, as
+.B drag
+and
+.B release
+events),
 .B menu
 .I id
 (button 3 on it, the deepest such node's under the pointer, opens menu

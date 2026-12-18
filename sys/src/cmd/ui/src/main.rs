@@ -1090,6 +1090,7 @@ struct Gui {
     layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip, a menu): their roots, kinds
     menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
     tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
+    held: Option<(String, u8, (f64, f64))>, // a button pressed on a node with mouse 2: the node, the button, the node's place (window pixels)
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
     gpuretry: Option<std::time::Instant>, // on the processor since the GPU was lost: the GPU tried again then
     gpuloss: Option<(std::time::Instant, u32)>, // the GPU's last loss, and how many came close together (the retry's backoff)
@@ -1367,10 +1368,10 @@ fn keyed(sc: &Scene, from: Option<&str>, gw: &str, chord: &str) -> Option<String
 /// two presses of a button this close together: a double click
 const DOUBLE: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// the node of window gw that asks for the mouse (mouse 1) at at (the
+/// the node of window gw that asks for the mouse (mouse 1 or 2) at at (the
 /// window's pixels), the deepest of them, and where in it
 fn pointed(fs: &Fs, gw: &str, at: (f64, f64)) -> Option<(String, i32, i32)> {
-    under(fs, gw, at, |n| n.prop("mouse") == Some("1"))
+    under(fs, gw, at, |n| matches!(n.prop("mouse"), Some("1" | "2")))
 }
 
 /// the menu of the node of window gw under at (the window's pixels) with a
@@ -1643,6 +1644,7 @@ impl App {
             layers: Vec::new(),
             menus: Vec::new(),
             tip: None,
+            held: None,
             later,
             gpuretry: None,
             gpuloss: None,
@@ -2859,12 +2861,58 @@ impl ApplicationHandler<UserEvent> for App {
                 };
                 // a third press is a first again
                 self.lastpress = (n == 1).then(|| (id.clone(), b, now, g.pointer));
+                // mouse 2: its moves while the button is held, and the release
+                if g.held.is_none() && self.fs.scene.nodes.get(&id).and_then(|n| n.prop("mouse")) == Some("2") {
+                    g.held = Some((id.clone(), b, (g.pointer.0 - x as f64, g.pointer.1 - y as f64)));
+                }
                 for m in self.fs.event(format!("mouse {id} {b} {n} {x} {y}")) {
                     if self.out.write1(&m).is_err() {
                         break;
                     }
                 }
                 claimed |= b == 3;
+            }
+        }
+        // a node with mouse 2 the button was pressed on: the pointer's moves
+        // (drag id b x y) and the button's release (release id b x y), in its
+        // pixels as it was at the press (outside it too); the window's focus
+        // lost, a release where the pointer was
+        let mut lines = Vec::new();
+        if g.held.as_ref().is_some_and(|h| !self.fs.scene.nodes.contains_key(&h.0)) {
+            g.held = None; // the node deleted meanwhile
+        }
+        if let Some((id, b, o)) = g.held.clone() {
+            let at = |p: (f64, f64)| ((p.0 - o.0).floor() as i32, (p.1 - o.1).floor() as i32);
+            match &event {
+                WinitWindowEvent::CursorMoved { position, .. } => {
+                    let (x, y) = at((position.x, position.y));
+                    lines.push(format!("drag {id} {b} {x} {y}"));
+                }
+                WinitWindowEvent::MouseInput { state: winit::event::ElementState::Released, button, .. }
+                    if b == match button {
+                        winit::event::MouseButton::Left => 1,
+                        winit::event::MouseButton::Middle => 2,
+                        winit::event::MouseButton::Right => 3,
+                        _ => 0,
+                    } =>
+                {
+                    let (x, y) = at(g.pointer);
+                    lines.push(format!("release {id} {b} {x} {y}"));
+                    g.held = None;
+                }
+                WinitWindowEvent::Focused(false) => {
+                    let (x, y) = at(g.pointer);
+                    lines.push(format!("release {id} {b} {x} {y}"));
+                    g.held = None;
+                }
+                _ => {}
+            }
+        }
+        for l in lines {
+            for m in self.fs.event(l) {
+                if self.out.write1(&m).is_err() {
+                    break;
+                }
             }
         }
         if let Some((m, by, p)) = opens {

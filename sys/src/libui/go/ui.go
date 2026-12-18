@@ -72,8 +72,9 @@ func newUi(fs fsys) (*Ui, error) {
 	return u, nil
 }
 
-// Event is a line of event: click id, text id text, enter id text,
-// check id 0|1, slide id value, close.
+// Event is a line of event: its kind, the node's id and the rest, as
+// click id, text id text, check id 0|1, mouse id b n x y, menu id node,
+// close (all of them: ui(4), event).
 type Event struct {
 	Kind, ID, Arg string
 }

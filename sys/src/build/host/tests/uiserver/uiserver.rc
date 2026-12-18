@@ -229,6 +229,28 @@ if not fail 'mouse: x y not the middle of 120x60:' $xy
 waitfor /tmp/ev '^mouse mb 3 1 '
 grep -s '^mouse mb 3 1 ' /tmp/ev && ok 'mouse: button 3: mouse mb 3 1' || fail 'mouse: no button 3:' `{grep '^mouse' /tmp/ev}
 echo 'del mb' >/mnt/ui/ctl
+# mouse 2: also the moves while the button is held (drag id b x y, in the
+# node's pixels as at the press, beyond it too) and the release
+echo 'new md box
+set md width 120
+set md height 60
+set md background #30a060ff
+set md mouse 2' >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/md/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+p=`{at md}
+x1=`{echo $p(1)+40 | hoc}
+x2=`{echo $p(1)+100 | hoc}
+{ m $p(1) $p(2) 0; m $p(1) $p(2) 1; m $x1 $p(2) 1; m $x2 $p(2) 1; m $x2 $p(2) 0 } >/dev/mousein
+waitfor /tmp/ev '^release md 1 '
+grep -s '^mouse md 1 1 ' /tmp/ev && ok 'mouse 2: the press as mouse 1 has it' || fail 'mouse 2: no press:' `{grep ' md ' /tmp/ev}
+d=`{grep '^drag md 1 ' /tmp/ev | awk '$4 >= 95 && $4 <= 105' | sed 1q}
+if(~ $#d 5 && test $d(4) -ge 95 && test $d(4) -le 105) ok 'mouse 2: drag md 1, 40 to the right:' $d(4) $d(5)
+if not fail 'mouse 2: drag:' `{grep '^drag' /tmp/ev}
+r=`{grep '^release md 1 ' /tmp/ev}
+if(~ $#r 5 && test $r(4) -ge 155 && test $r(4) -le 165) ok 'mouse 2: released beyond it, its pixels:' $r(4) $r(5)
+if not fail 'mouse 2: release:' $r
+echo 'del md' >/mnt/ui/ctl
 # a label's text styles: fontsize 40 makes it taller than one without,
 # unset it is as high again; made with it (a new node) and set later alike;
 # font, weight, italic taken (Go Mono is wider than the theme's face)
