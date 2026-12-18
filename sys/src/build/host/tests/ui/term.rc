@@ -21,6 +21,21 @@ fn noton { ! grep -s $1 $scr }
 fn away { echo A 1020 760 0 >/dev/mousein; sleep 0.2 }
 away
 
+# APE's _getpty (posix_openpt) starts ptyfs without the caller's window in
+# its namespace: ptywin in a window ends, and its window goes (ptyfs stays)
+for(p in `{ps | awk '$NF == "ptyfs" {print $2}'}) echo kill >/proc/$p/note
+rm -f /srv/ptyfs
+echo '#!/bin/rc
+exec /tests/ptywin >/tmp/ptywin.out >[2=1]' >/tmp/runptywin
+chmod +x /tmp/runptywin
+window -r 100 100 500 300 /tmp/runptywin
+fn ptydone { grep -s ptywin /tmp/ptywin.out && ! ps | grep -s ptywin }
+wait1 ptydone || fail ptywin: `{cat /tmp/ptywin.out}
+fn nowin { ! ls -p /mnt/wsys | grep -s '^[0-9]+$' }
+wait1 nowin || fail 'ptywin: its window left (ptyfs holds it):' `{ls -p /mnt/wsys}
+test -e /srv/ptyfs || fail ptywin: no ptyfs posted
+echo ok APE''s ptyfs holds no window: `{cat /tmp/ptywin.out}
+
 # term in a window of its own (window(1) runs a command through rc again: a script)
 echo '#!/bin/rc
 TERMDEBUG=screen

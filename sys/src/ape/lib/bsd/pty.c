@@ -75,6 +75,15 @@ mkserver(void)
 		case -1:
 			return;
 		case 0:
+			/*
+			 * 9space: ptyfs in a namespace of its own without the
+			 * caller's window (wsys or rio: /mnt/wsys, bound before
+			 * /dev): ptyfs outlives the caller, and a window held in
+			 * its namespace would stay open (as term(1) starts it)
+			 */
+			_RFORK(RFNAMEG);
+			_UNMOUNT("/mnt/wsys", "/dev");
+			_UNMOUNT(0, "/mnt/wsys");
 			argv[0] = "ptyfs";
 			argv[1] = 0;
 			_EXEC("/bin/ape/ptyfs", argv);

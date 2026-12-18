@@ -19,7 +19,9 @@ APE's
 .IR _getpty )
 starts it when
 .B /dev/ptyclone
-is missing; it posts
+is missing, in a namespace of its own without the caller's window
+.RB ( /mnt/wsys
+unmounted: it outlives the caller and would hold the window open); it posts
 .BI /srv/ srvname
 (default
 .BR ptyfs )

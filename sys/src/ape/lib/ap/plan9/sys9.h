@@ -90,6 +90,7 @@ extern	int	_FSESSION(int, char*, int);
 extern	int	_FSTAT(int, unsigned char*, int);
 extern	int	_FWSTAT(int, unsigned char*, int);
 extern	int	_MOUNT(int, int, const char*, int, const char*);
+extern	int	_UNMOUNT(const char*, const char*);	/* 9space: bsd/pty.c */
 extern	int	_NOTED(int);
 extern	int	_NOTIFY(int(*)(void*, char*));
 extern	int	_OPEN(const char*, int);
