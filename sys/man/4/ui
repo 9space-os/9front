@@ -105,7 +105,9 @@ A node's own look (below) goes over the theme's.
 A click of button 3 on a label or a text box plumbs the word under it (what
 is between blanks), or a text box's selection if it has one, as in
 .IR acme (1),
-from ui's directory.
+from ui's directory; on a node with a
+.B menu
+it opens the menu instead.
 In a text box
 .B ^C
 and
@@ -156,6 +158,14 @@ Read: what the user did, a line each, from the open on:
 (a stepper),
 .BI page " id page
 (pages),
+.BI menu " id node
+(menu
+.I id
+opened on
+.IR node :
+button 3 on it, or the button clicked; then
+.B click
+of the item picked, if one is),
 .BI key " id name
 (a key of node
 .IR id 's
@@ -199,17 +209,19 @@ or
 How many frames it has drawn (for tests: the pace of what moves).
 .TP
 .B layers
-What opens over the window (a select's list of options, a tooltip), as the
-last frame had it: a line
+What opens over the window (a select's list of options, a tooltip, a menu),
+as the last frame had it: a line
 .I n kind x0 y0 x1 y1
 for each
 .RB ( select ,
-.BR tooltip ),
+.BR tooltip ,
+.BR menu ),
 then
 .I n
 .B item
 .I i x0 y0 x1 y1
-for each of its items (a list's options), in the window's pixels as
+for each of its items (a list's options, a menu's rows: its children,
+dividers too), in the window's pixels as
 .BI nodes/ id /rect \fR;
 ui's window's first, then those open in a window node's window, each line
 with that node's
@@ -372,6 +384,47 @@ milliseconds),
 the
 .B page
 shown from 0),
+.B menu
+(not shown where it is, anywhere in the tree: opened over a window by
+button 3 on a node whose
+.B menu
+names it, at the pointer, or by a click on a button whose
+.B menu
+names it, under the button (a menu bar's); its children
+.BR item ,
+.B divider
+and
+.B menu
+(a submenu:
+.BR text ,
+opened beside its row by the pointer on it or by the keys); while open
+the pointer or the keys
+.BR up ,
+.BR down ,
+.BR home ,
+.B end
+choose a row,
+.B enter
+or a release of button 1 or 3 on an item picks it (a press, a drag and
+a release picks too),
+.B right
+opens a submenu,
+.B left
+closes it,
+.B esc
+the menu, a press outside closes them all; changed by the client while
+open, it closes),
+.B item
+(in a menu only:
+.BR text ,
+.B hint
+(at its right: a key that does the same, say),
+.B checked
+(0 or 1: a check mark column; unset, none), and
+.B disabled
+1 (greyed, picked never); picked:
+.BI click " id" ,
+the menus closed),
 .B window
 (a window of its own under
 .IR wsys (4),
@@ -511,12 +564,17 @@ those with
 .B shift-
 too, as
 .BR alt-^s ),
-and
 .B mouse
 1 (the node's presses of a button come as
 .B mouse
 events too, the deepest such node's under the pointer; its widget
-still takes them; button 3 on it does not plumb).
+still takes them; button 3 on it does not plumb), and
+.B menu
+.I id
+(button 3 on it, the deepest such node's under the pointer, opens menu
+node
+.I id
+there instead of plumbing; a button's click opens it).
 The text of a label, button, check box, radio, text box, text area,
 prose or varlabel takes
 .B font

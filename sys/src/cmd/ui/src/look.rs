@@ -267,6 +267,21 @@ pub fn property_set(p: &Palette) -> DefaultProperties {
         properties.insert_stack::<SelectorItem>(stack);
     }
 
+    // ui's menus (menu.rs): a face with a border, the hot row (pointer or
+    // keys) in the theme's menuhigh, as a select's list
+    {
+        use crate::menu::{Menu, MenuItem};
+        properties.insert::<Menu, _>(Padding::from_vh(4.px(), 0.px()));
+        properties.insert::<Menu, _>(Background::Color(p.face));
+        properties.insert::<Menu, _>(BorderWidth { width: BORDER_WIDTH });
+        properties.insert::<Menu, _>(BorderColor { color: p.line });
+        properties.insert::<Menu, _>(CornerRadius { radius: 4.px() });
+        properties.insert::<MenuItem, _>(Padding::from_vh(6.px(), 16.px()));
+        let mut stack = PropertyStack::new();
+        stack.push_layer(Selector::classes(&["#hot"]), Background::Color(p.high));
+        properties.insert_stack::<MenuItem>(stack);
+    }
+
     // Flex
     properties.insert::<Flex, _>(Gap::new(DEFAULT_GAP));
 

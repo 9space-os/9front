@@ -22,6 +22,7 @@ static ALLOC: allocs::Counting = allocs::Counting;
 mod gpu;
 mod image;
 mod look;
+mod menu;
 mod scene;
 
 use std::collections::{BTreeSet, HashMap};
@@ -521,6 +522,8 @@ fn badge(n: &scene::Node, text: &str) -> NewWidget<dyn Widget> {
 fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
     let n = &sc.nodes[id];
     let text = n.prop("text").unwrap_or("").to_string();
+    // its children laid out (not its window nodes and menus)
+    let kids = laid(sc, id);
     let w: NewWidget<dyn Widget> = match n.kind {
         Kind::Column | Kind::Row => {
             let mut f = if n.kind == Kind::Column { Flex::column() } else { Flex::row() };
@@ -530,7 +533,6 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
                 Some("stretch") => CrossAxisAlignment::Stretch,
                 _ => CrossAxisAlignment::Start,
             });
-            let kids = laid(sc, id);
             for c in &kids {
                 let child = build(sc, c, ids);
                 f = f.with(child, flex(sc, c));
@@ -565,8 +567,8 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
             NewWidget::new(s).erased()
         }
         Kind::Scroll => {
-            ids.shown.insert(id.to_string(), n.children.clone());
-            let inner = match n.children.first() {
+            ids.shown.insert(id.to_string(), kids.clone());
+            let inner = match kids.first() {
                 Some(c) => build(sc, c, ids),
                 None => NewWidget::new(Flex::column()).erased(),
             };
@@ -583,43 +585,43 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         Kind::Spinner => NewWidget::new(Spinner::new()).erased(),
         Kind::Grid => {
             let cols = gridcols(n);
-            let rows = n.children.len().div_ceil(cols).max(1);
+            let rows = kids.len().div_ceil(cols).max(1);
             let mut g = Grid::with_dimensions(cols, rows);
-            for (i, c) in n.children.iter().enumerate() {
+            for (i, c) in kids.iter().enumerate() {
                 g = g.with(build(sc, c, ids), gridpos(i, cols));
             }
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             NewWidget::new(g).erased()
         }
         Kind::List => {
             // no children yet: VirtualScroll asks for those it shows (fetch)
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             ids.active.insert(id.to_string(), Default::default());
-            NewWidget::new(VirtualScroll::new(0, n.children.len())).erased()
+            NewWidget::new(VirtualScroll::new(0, kids.len())).erased()
         }
         Kind::Align => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             NewWidget::new(Align::new(unitpoint(n.prop("align")), nth(sc, id, 0, ids))).erased()
         }
         Kind::ZStack => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             let mut z = ZStack::new().with_alignment(unitpoint(n.prop("align")));
-            for i in 0..n.children.len() {
+            for i in 0..kids.len() {
                 z = z.with(nth(sc, id, i, ids), ChildAlignment::ParentAligned);
             }
             NewWidget::new(z).erased()
         }
         Kind::Stack => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             let mut st = IndexedStack::new();
-            for i in 0..n.children.len() {
+            for i in 0..kids.len() {
                 st = st.with(nth(sc, id, i, ids));
             }
-            let a = n.num("active").map_or(0, |a| a.max(0.0) as usize).min(n.children.len().saturating_sub(1));
+            let a = n.num("active").map_or(0, |a| a.max(0.0) as usize).min(kids.len().saturating_sub(1));
             NewWidget::new(st.with_active_child(a)).erased()
         }
         Kind::Split => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             let (a, b) = (nth(sc, id, 0, ids), nth(sc, id, 1, ids));
             let axis = if n.prop("axis") == Some("vertical") { Axis::Vertical } else { Axis::Horizontal };
             let sp = Split::new(a, b)
@@ -630,7 +632,7 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         }
         Kind::Badge => badge(n, &text),
         Kind::Badged => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             let content = nth(sc, id, 0, ids);
             let b = match n.prop("badge") {
                 Some(t) => Badged::new(content, NewWidget::new(Badge::with_text(t.to_string()))),
@@ -639,14 +641,14 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
             NewWidget::new(b.with_badge_placement(placement(n.prop("placement")))).erased()
         }
         Kind::Collapse => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             let c = CollapsePanel::new(n.prop("collapsed") == Some("1"), text, nth(sc, id, 0, ids));
             NewWidget::new(c).erased()
         }
         Kind::Prose => NewWidget::new(Prose::new(&text)).erased(),
         Kind::Radio => NewWidget::new(RadioButton::new(n.prop("checked") == Some("1"), text)).erased(),
         Kind::RadioGroup => {
-            ids.shown.insert(id.to_string(), n.children.clone());
+            ids.shown.insert(id.to_string(), kids.clone());
             NewWidget::new(RadioGroup::new(nth(sc, id, 0, ids))).erased()
         }
         Kind::Stepper => {
@@ -672,16 +674,16 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         }
         // a window's contents, as a box's (its window is App's: a Gui)
         Kind::Window => {
-            ids.shown.insert(id.to_string(), n.children.clone());
-            let b = match n.children.first() {
+            ids.shown.insert(id.to_string(), kids.clone());
+            let b = match kids.first() {
                 Some(c) => SizedBox::new(build(sc, c, ids)),
                 None => SizedBox::empty(),
             };
             NewWidget::new(b).erased()
         }
         Kind::Box => {
-            ids.shown.insert(id.to_string(), n.children.clone());
-            let mut b = match n.children.first() {
+            ids.shown.insert(id.to_string(), kids.clone());
+            let mut b = match kids.first() {
                 Some(c) => SizedBox::new(build(sc, c, ids)),
                 None => SizedBox::empty(),
             };
@@ -693,6 +695,8 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
             }
             NewWidget::new(b).erased()
         }
+        // never laid out (laid): shown as a layer when opened (menu.rs)
+        Kind::Menu | Kind::Item => NewWidget::new(SizedBox::empty()).erased(),
     };
     let mut w = w.with_props(styles(n));
     w.options.disabled = n.prop("disabled") == Some("1");
@@ -702,10 +706,10 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
 }
 
 /// the children a node lays out: without its window nodes (they are windows
-/// of their own, wherever they are in the tree)
+/// of their own, wherever they are in the tree) and menus (shown when opened)
 fn laid(sc: &Scene, id: &str) -> Vec<String> {
     let n = &sc.nodes[id];
-    n.children.iter().filter(|c| sc.nodes.get(*c).is_none_or(|k| k.kind != Kind::Window)).cloned().collect()
+    n.children.iter().filter(|c| sc.nodes.get(*c).is_none_or(|k| !k.kind.aside())).cloned().collect()
 }
 
 /// the window nodes under id, in the tree's order (one in another after it)
@@ -1083,10 +1087,18 @@ struct Gui {
     pointer: (f64, f64),                 // where the pointer is in the window
     b3at: Option<(f64, f64)>,            // button 3 pressed there: a click plumbs (as acme)
     wheel: (f64, f64),                   // the wheel's pixels not given to the widgets yet
-    layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip): their roots, kinds
+    layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip, a menu): their roots, kinds
+    menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
     gpuretry: Option<std::time::Instant>, // on the processor since the GPU was lost: the GPU tried again then
     gpuloss: Option<(std::time::Instant, u32)>, // the GPU's last loss, and how many came close together (the retry's backoff)
+}
+
+/// a menu open in a window (menu.rs)
+struct Open {
+    layer: WidgetId, // its layer's root, a menu::Menu
+    node: String,    // the menu node
+    sig: String,     // what it showed (menusig): changed, it closes
 }
 
 /// a property moving to its new value (animate), from as shown when it changed
@@ -1325,6 +1337,57 @@ const DOUBLE: std::time::Duration = std::time::Duration::from_millis(400);
 /// the node of window gw that asks for the mouse (mouse 1) at at (the
 /// window's pixels), the deepest of them, and where in it
 fn pointed(fs: &Fs, gw: &str, at: (f64, f64)) -> Option<(String, i32, i32)> {
+    under(fs, gw, at, |n| n.prop("mouse") == Some("1"))
+}
+
+/// the menu of the node of window gw under at (the window's pixels) with a
+/// menu (the deepest), and that node
+fn menuat(fs: &Fs, gw: &str, at: (f64, f64)) -> Option<(String, String)> {
+    let sc = &fs.scene;
+    let ismenu = |n: &scene::Node| n.prop("menu").and_then(|m| sc.nodes.get(m)).is_some_and(|m| m.kind == Kind::Menu);
+    let (id, _, _) = under(fs, gw, at, ismenu)?;
+    Some((sc.nodes[&id].prop("menu")?.to_string(), id))
+}
+
+/// a menu node's rows (menu.rs)
+fn menurows(sc: &Scene, m: &str) -> Vec<menu::Row> {
+    let Some(n) = sc.nodes.get(m) else { return Vec::new() };
+    n.children
+        .iter()
+        .filter_map(|c| {
+            let k = sc.nodes.get(c)?;
+            let (text, disabled) = (k.prop("text").unwrap_or("").to_string(), k.prop("disabled") == Some("1"));
+            Some(match k.kind {
+                Kind::Item => menu::Row::Item {
+                    node: c.clone(),
+                    text,
+                    hint: k.prop("hint").unwrap_or("").to_string(),
+                    checked: k.prop("checked").map(|v| v == "1"),
+                    disabled,
+                },
+                Kind::Menu => menu::Row::Sub { node: c.clone(), text, disabled },
+                _ => menu::Row::Line,
+            })
+        })
+        .collect()
+}
+
+/// what a menu shows: its properties, its rows' kinds and properties (an open
+/// menu whose changes closes)
+fn menusig(sc: &Scene, m: &str) -> Option<String> {
+    let n = sc.nodes.get(m).filter(|n| n.kind == Kind::Menu)?;
+    let mut s = format!("{:?}", n.props);
+    for c in &n.children {
+        if let Some(k) = sc.nodes.get(c) {
+            s += &format!("\n{c} {} {:?}", k.kind.name(), k.props);
+        }
+    }
+    Some(s)
+}
+
+/// the deepest node of window gw at at (the window's pixels) that want
+/// takes, and where in it
+fn under(fs: &Fs, gw: &str, at: (f64, f64), want: impl Fn(&scene::Node) -> bool) -> Option<(String, i32, i32)> {
     let sc = &fs.scene;
     let (px, py) = (at.0.floor() as i32, at.1.floor() as i32);
     let depth = |id: &str| {
@@ -1338,7 +1401,7 @@ fn pointed(fs: &Fs, gw: &str, at: (f64, f64)) -> Option<(String, i32, i32)> {
     };
     sc.nodes
         .iter()
-        .filter(|(id, n)| n.kind != Kind::Window && n.prop("mouse") == Some("1") && owner(sc, id) == gw)
+        .filter(|(id, n)| n.kind != Kind::Window && want(n) && owner(sc, id) == gw)
         .filter_map(|(id, _)| {
             let r = fs.rects.get(id)?;
             (px >= r[0] && px < r[2] && py >= r[1] && py < r[3]).then(|| (id.clone(), px - r[0], py - r[1]))
@@ -1543,6 +1606,7 @@ impl App {
             b3at: None,
             wheel: (0.0, 0.0),
             layers: Vec::new(),
+            menus: Vec::new(),
             later,
             gpuretry: None,
             gpuloss: None,
@@ -1592,6 +1656,83 @@ impl App {
         self.send(r);
     }
 
+    /// menu node m opened in window node gw's window at at (logical) at
+    /// depth: 0 the first (the menus open there close; the client is told
+    /// menu m by), 1 a submenu of it, ...; keys: its first row hot; held:
+    /// opened by a press still held
+    fn openmenu(&mut self, gw: &str, m: &str, by: Option<&str>, at: masonry::kurbo::Point, depth: usize, keys: bool, held: bool) {
+        let Some(gi) = self.guis.iter().position(|g| g.node == gw) else { return };
+        self.closemenus(gi, depth);
+        let sc = &self.fs.scene;
+        let (Some(n), Some(sig)) = (sc.nodes.get(m), menusig(sc, m)) else { return };
+        let w = NewWidget::new(menu::Menu::new(depth, menurows(sc, m), &textstyles(n, false), held));
+        let lid = w.id();
+        let g = &mut self.guis[gi];
+        g.root.add_layer(w, at);
+        g.layers.push((lid, "menu"));
+        // in the window: to the left (a submenu: of the menu it is in) and up as
+        // far as it must
+        let sf = g.root.scale_factor();
+        let size = g.window.inner_size();
+        let (ww, wh) = (size.width as f64 / sf, size.height as f64 / sf);
+        if let Some(b) = g.root.get_widget(lid).map(|w| w.ctx().bounding_box()) {
+            let mut p = at;
+            if b.x1 > ww {
+                let left = match depth {
+                    0 => ww - b.width(),
+                    _ => g.menus.last().and_then(|o| g.root.get_widget(o.layer)).map_or(ww, |w| w.ctx().bounding_box().x0) - b.width(),
+                };
+                p.x = left.max(0.0);
+            }
+            if b.y1 > wh {
+                p.y = (wh - b.height()).max(0.0);
+            }
+            if p != at {
+                g.root.reposition_layer(lid, p);
+            }
+        }
+        g.menus.push(Open { layer: lid, node: m.to_string(), sig });
+        if keys {
+            g.root.edit_widget(lid, |mut w| menu::Menu::first(&mut w.downcast::<menu::Menu>()));
+        }
+        g.window.request_redraw();
+        if let Some(b) = by {
+            self.event(format!("menu {m} {b}"));
+        }
+    }
+
+    /// the menus of window gi from depth on closed
+    fn closemenus(&mut self, gi: usize, depth: usize) {
+        let g = &mut self.guis[gi];
+        while g.menus.len() > depth {
+            let o = g.menus.pop().unwrap();
+            g.layers.retain(|l| l.0 != o.layer);
+            g.root.remove_layer(o.layer);
+            g.window.request_redraw();
+        }
+    }
+
+    /// what a menu of window node gw tells (menu.rs): an item picked (click
+    /// item), a submenu to open or close, a menu to close
+    fn chose(&mut self, gw: &str, c: menu::Chose) {
+        let Some(gi) = self.guis.iter().position(|g| g.node == gw) else { return };
+        match c {
+            menu::Chose::Pick(item) => {
+                self.closemenus(gi, 0);
+                self.event(format!("click {item}"));
+            }
+            menu::Chose::Hot { depth, sub: Some((m, at)), keys } => {
+                if self.guis[gi].menus.get(depth + 1).is_some_and(|o| o.node == m) {
+                    self.closemenus(gi, depth + 2);
+                } else {
+                    self.openmenu(gw, &m, None, at, depth + 1, keys, false);
+                }
+            }
+            menu::Chose::Hot { depth, sub: None, .. } => self.closemenus(gi, depth + 1),
+            menu::Chose::Close(d) => self.closemenus(gi, d),
+        }
+    }
+
     /// what the clients changed, into the widgets
     fn apply_changes(&mut self, el: &ActiveEventLoop) {
         let changes = std::mem::take(&mut self.fs.changes);
@@ -1600,6 +1741,13 @@ impl App {
         }
         let before = self.ids.widget.clone();
         self.apply(el, changes);
+        // a menu open that changed (or went): closed, the ones in it too
+        for gi in 0..self.guis.len() {
+            let sc = &self.fs.scene;
+            if let Some(d) = self.guis[gi].menus.iter().position(|o| menusig(sc, &o.node).as_ref() != Some(&o.sig)) {
+                self.closemenus(gi, d);
+            }
+        }
         self.textstyles(&before);
     }
 
@@ -1644,7 +1792,7 @@ impl App {
             let sc = &self.fs.scene;
             let again = |k: Kind| matches!(k, Kind::ZStack | Kind::Stack | Kind::RadioGroup);
             for (id, n) in &sc.nodes {
-                if again(n.kind) && self.ids.shown.get(id).is_some_and(|old| *old != n.children) {
+                if again(n.kind) && self.ids.shown.get(id).is_some_and(|old| *old != laid(sc, id)) {
                     created.insert(id.clone());
                     let mut p = n.parent.clone();
                     while let Some(pid) = p {
@@ -1772,6 +1920,7 @@ impl App {
                     }
                 }
                 let o = owner(&self.fs.scene, &id);
+                let nkids = laid(&self.fs.scene, &id).len(); // the children laid out
                 let Some(g) = self.guis.iter_mut().find(|g| g.node == o) else { continue };
                 g.root.edit_widget(wid, |mut w| {
                     restyle(&mut w, &n);
@@ -1849,16 +1998,16 @@ impl App {
                     Kind::Grid => {
                         let mut gr = w.downcast::<Grid>();
                         let cols = gridcols(&n);
-                        for j in 0..n.children.len() {
+                        for j in 0..nkids {
                             Grid::set_params(&mut gr, j, gridpos(j, cols));
                         }
                         Grid::set_columns(&mut gr, vec![GridTrackSize::FRACTION; cols]);
-                        Grid::set_rows(&mut gr, vec![GridTrackSize::FRACTION; n.children.len().div_ceil(cols).max(1)]);
+                        Grid::set_rows(&mut gr, vec![GridTrackSize::FRACTION; nkids.div_ceil(cols).max(1)]);
                     }
                     Kind::Align => Align::set_alignment(&mut w.downcast::<Align>(), unitpoint(n.prop("align"))),
                     Kind::ZStack => ZStack::set_alignment(&mut w.downcast::<ZStack>(), unitpoint(n.prop("align"))),
                     Kind::Stack => {
-                        let a = n.num("active").map_or(0, |a| a.max(0.0) as usize).min(n.children.len().saturating_sub(1));
+                        let a = n.num("active").map_or(0, |a| a.max(0.0) as usize).min(nkids.saturating_sub(1));
                         IndexedStack::set_active_child(&mut w.downcast::<IndexedStack>(), a);
                     }
                     Kind::Split => {
@@ -1931,7 +2080,7 @@ impl App {
                         Pagination::set_page_count(&mut pg, count);
                         Pagination::set_active_page(&mut pg, n.num("page").map_or(0, |p| p.max(0.0) as usize).min(count - 1));
                     }
-                    Kind::Scroll | Kind::List | Kind::Divider | Kind::Spinner | Kind::RadioGroup | Kind::Window => {}
+                    Kind::Scroll | Kind::List | Kind::Divider | Kind::Spinner | Kind::RadioGroup | Kind::Window | Kind::Menu | Kind::Item => {}
                     }
                 });
             }
@@ -1982,6 +2131,11 @@ impl App {
                 eprintln!("ui: signal {node} {s:?}");
             }
             match s {
+                RenderRootSignal::Action(a, _) if a.is::<menu::Chose>() => {
+                    if let Ok(c) = a.downcast::<menu::Chose>() {
+                        self.chose(&node, *c);
+                    }
+                }
                 RenderRootSignal::Action(a, wid) => self.action(a, wid),
                 // while something moves its frames are paced: a widget changed by
                 // the last one is drawn with the next (else each frame asked at once)
@@ -2047,8 +2201,10 @@ impl App {
         let o = owner(&self.fs.scene, id);
         let Some(g) = self.guis.iter_mut().find(|g| g.node == o) else { return };
         let (sc, ids) = (&self.fs.scene, &mut self.ids);
-        let Some(n) = sc.nodes.get(id) else { return };
-        let children = n.children.clone();
+        if !sc.nodes.contains_key(id) {
+            return;
+        }
+        let children = laid(sc, id);
         g.root.edit_widget(wid, |mut w| {
             let mut v = w.downcast::<VirtualScroll>();
             VirtualScroll::will_handle_action(&mut v, &f);
@@ -2084,6 +2240,17 @@ impl App {
             }
         };
         if a.is::<ButtonPress>() {
+            // a button with a menu: it opens under it (a menu bar's)
+            let sc = &self.fs.scene;
+            let m = sc.nodes.get(&id).and_then(|n| n.prop("menu")).filter(|m| sc.nodes.get(*m).is_some_and(|n| n.kind == Kind::Menu));
+            if let Some(m) = m.map(str::to_string) {
+                let gw = owner(sc, &id);
+                let at = self.gui(&gw).and_then(|g| g.root.get_widget(wid)).map(|w| w.ctx().bounding_box());
+                if let Some(b) = at {
+                    self.openmenu(&gw, &m, Some(&id), masonry::kurbo::Point::new(b.x0, b.y1), 0, false, false);
+                }
+                return;
+            }
             self.event(format!("click {id}"));
         } else if a.is::<CheckboxToggled>() {
             let on = a.downcast::<CheckboxToggled>().unwrap().0;
@@ -2479,6 +2646,16 @@ impl ApplicationHandler<UserEvent> for App {
                     if self.debug {
                         eprintln!("ui: key {k:?}");
                     }
+                    // a menu open takes the keys (the deepest one)
+                    if let Some(lid) = g.menus.last().map(|o| o.layer) {
+                        if let Some(c) = (k.state == KeyState::Down).then(|| chord(&k)).flatten() {
+                            g.root.edit_widget(lid, |mut w| {
+                                menu::Menu::key(&mut w.downcast::<menu::Menu>(), &c);
+                            });
+                        }
+                        self.signals(el);
+                        return;
+                    }
                     // ^V (and shift-Insert): the snarf buffer into the text box
                     // with the focus, as text pasted; Masonry's text boxes copy
                     // and cut by ^C, ^X into it themselves (ClipboardStore)
@@ -2527,6 +2704,7 @@ impl ApplicationHandler<UserEvent> for App {
         // a press on a node that asks for the mouse (mouse 1): mouse id b n x
         // y, as well as to its widget; button 3 then not plumbed
         let mut claimed = false;
+        let mut opens = None;
         if let WinitWindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = &event {
             let b = match button {
                 winit::event::MouseButton::Left => 1,
@@ -2534,6 +2712,22 @@ impl ApplicationHandler<UserEvent> for App {
                 winit::event::MouseButton::Right => 3,
                 _ => 0,
             };
+            // a press outside the menus open closes them; button 3 on a node
+            // with a menu opens it there, not plumbed
+            let sf = g.root.scale_factor();
+            let p = masonry::kurbo::Point::new(g.pointer.0 / sf, g.pointer.1 / sf);
+            let inmenu = g.menus.iter().any(|o| g.root.get_widget(o.layer).is_some_and(|w| w.ctx().bounding_box().contains(p)));
+            if !inmenu {
+                while let Some(o) = g.menus.pop() {
+                    g.layers.retain(|l| l.0 != o.layer);
+                    g.root.remove_layer(o.layer);
+                    g.window.request_redraw();
+                }
+                if b == 3 {
+                    opens = menuat(&self.fs, &g.node, g.pointer).map(|(m, by)| (m, by, p));
+                    claimed = opens.is_some();
+                }
+            }
             if let Some((id, x, y)) = (b > 0).then(|| pointed(&self.fs, &g.node, g.pointer)).flatten() {
                 let now = std::time::Instant::now();
                 let n = match &self.lastpress {
@@ -2551,9 +2745,14 @@ impl ApplicationHandler<UserEvent> for App {
                         break;
                     }
                 }
-                claimed = b == 3;
+                claimed |= b == 3;
             }
         }
+        if let Some((m, by, p)) = opens {
+            let gw = g.node.clone();
+            self.openmenu(&gw, &m, Some(&by), p, 0, false, true);
+        }
+        let g = &mut self.guis[gi];
         match event {
             WinitWindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 g.root.handle_window_event(WindowEvent::Rescale(scale_factor));

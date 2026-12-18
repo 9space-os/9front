@@ -81,6 +81,11 @@ pub enum Kind {
     /// a window of its own (a dialog, a popup): a child of the root only, its
     /// one child its contents; not in the root's window
     Window,
+    /// a menu (menu.rs): not laid out where it is, shown over a window when
+    /// opened; its children items, dividers and menus (submenus)
+    Menu,
+    /// a menu's entry
+    Item,
 }
 
 impl Kind {
@@ -119,6 +124,8 @@ impl Kind {
             "varlabel" => Kind::VarLabel,
             "pages" => Kind::Pages,
             "window" => Kind::Window,
+            "menu" => Kind::Menu,
+            "item" => Kind::Item,
             _ => return None,
         })
     }
@@ -158,17 +165,24 @@ impl Kind {
             Kind::VarLabel => "varlabel",
             Kind::Pages => "pages",
             Kind::Window => "window",
+            Kind::Menu => "menu",
+            Kind::Item => "item",
         }
     }
 
     /// how many children it takes
     pub fn holds(self) -> usize {
         match self {
-            Kind::Column | Kind::Row | Kind::List | Kind::Grid | Kind::ZStack | Kind::Stack => usize::MAX,
+            Kind::Column | Kind::Row | Kind::List | Kind::Grid | Kind::ZStack | Kind::Stack | Kind::Menu => usize::MAX,
             Kind::Split => 2,
             Kind::Scroll | Kind::Box | Kind::Align | Kind::Badged | Kind::Collapse | Kind::RadioGroup | Kind::Window => 1,
             _ => 0,
         }
+    }
+
+    /// a window node or a menu: it takes no place in its parent (shown apart)
+    pub fn aside(self) -> bool {
+        matches!(self, Kind::Window | Kind::Menu)
     }
 }
 
@@ -343,10 +357,18 @@ impl Scene {
 
     fn attach(&mut self, id: &str, parent: &str, index: Option<usize>) -> Result<(), String> {
         let p = self.nodes.get(parent).ok_or_else(|| format!("no node {parent}"))?;
-        // a window takes no place in its parent: it holds as many besides
-        let win = self.nodes.get(id).is_some_and(|n| n.kind == Kind::Window);
-        let held = p.children.iter().filter(|c| self.nodes.get(*c).is_none_or(|n| n.kind != Kind::Window)).count();
-        if !win && held >= p.kind.holds() {
+        // a window or a menu takes no place in its parent: it holds as many
+        // besides; a menu holds items, dividers and menus, an item is in one
+        let k = self.nodes.get(id).map(|n| n.kind);
+        if p.kind == Kind::Menu && !matches!(k, Some(Kind::Item | Kind::Divider | Kind::Menu)) {
+            return Err(format!("{parent} (menu) holds items, dividers and menus"));
+        }
+        if k == Some(Kind::Item) && p.kind != Kind::Menu {
+            return Err(format!("an item goes in a menu, {parent} is a {}", p.kind.name()));
+        }
+        let aside = k.is_some_and(|k| k.aside()) && p.kind != Kind::Menu;
+        let held = p.children.iter().filter(|c| self.nodes.get(*c).is_none_or(|n| !n.kind.aside())).count();
+        if !aside && held >= p.kind.holds() {
             return Err(format!("{parent} ({}) holds no more", p.kind.name()));
         }
         let p = self.nodes.get_mut(parent).unwrap();

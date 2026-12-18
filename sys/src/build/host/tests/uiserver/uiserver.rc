@@ -564,6 +564,115 @@ set pl text go plumbtest55 now' >/mnt/ui/ctl
 }
 if not fail plumb: no plumber
 
+# menus: button 3 on a node with a menu opens it at the pointer (menu m1 mn,
+# its rows in layers), an item clicked: click it, the menu gone; a disabled
+# one takes no click; a submenu opens from its row; the keys move the hot
+# row, right opens a submenu, enter picks, esc closes; a button with a menu
+# opens it under it; a change to an open menu closes it
+echo clear >/mnt/ui/ctl
+echo 'new mn label
+set mn text menu here
+set mn menu m1
+new m1 menu
+new i1 item m1
+set i1 text Open
+set i1 hint ^O
+new i2 item m1
+set i2 text Save
+set i2 checked 1
+new d1 divider m1
+new m2 menu m1
+set m2 text More
+new i3 item m2
+set i3 text Deep
+new i4 item m1
+set i4 text Gone
+set i4 disabled 1
+new mbtn button
+set mbtn text File
+set mbtn menu m1' >/mnt/ui/ctl
+sleep 1
+cat /mnt/ui/event >/tmp/evm &
+evmpid=$apid
+sleep 0.3
+fn menuopen { # node: button 3 on it, until layers has the menu
+	p=`{at $1}
+	{ m $p(1) $p(2) 0; m $p(1) $p(2) 4; m $p(1) $p(2) 0 } >/dev/mousein
+	waitfor /mnt/ui/layers '^0 menu '
+}
+fn menuclick { # n i: a click on row i of the menu open n deep
+	it=`{grep '^'$1' item '$2' ' /mnt/ui/layers}
+	if(~ $#it 7){
+		x=`{echo 'int('$o(1)'+('$it(4)'+'$it(6)')/2)' | hoc}
+		y=`{echo 'int('$o(2)'+('$it(5)'+'$it(7)')/2)' | hoc}
+		{ m $x $y 0; m $x $y 1; m $x $y 0 } >/dev/mousein
+	}
+	if not fail menu: no row $2 of menu $1: `{cat /mnt/ui/layers}
+}
+fn menugone {
+	n=0
+	while(grep -s ' menu ' /mnt/ui/layers && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+	! grep -s ' menu ' /mnt/ui/layers
+}
+o=`{cat /mnt/ui/ctl}
+menuopen mn
+waitfor /tmp/evm '^menu m1 mn$'
+grep -s '^menu m1 mn$' /tmp/evm && ok 'menu: button 3 on mn: menu m1 mn' || fail menu: no menu event: `{grep '^menu' /tmp/evm}
+check 'menu: its five rows in layers' 5 `{grep -c '^0 item ' /mnt/ui/layers}
+menuclick 0 4
+sleep 0.5
+if(grep -s '^click i4$' /tmp/evm) fail 'menu: the disabled item clicked'
+if not ok 'menu: a disabled item takes no click'
+menuclick 0 1
+waitfor /tmp/evm '^click i2$'
+grep -s '^click i2$' /tmp/evm && ok 'menu: Save clicked: click i2' || fail menu: no click i2: `{grep '^click' /tmp/evm}
+menugone && ok 'menu: closed after the pick' || fail menu: still open: `{cat /mnt/ui/layers}
+# the submenu: the pointer on its row opens it beside
+menuopen mn
+it=`{grep '^0 item 3 ' /mnt/ui/layers}
+x=`{echo 'int('$o(1)'+('$it(4)'+'$it(6)')/2)' | hoc}
+y=`{echo 'int('$o(2)'+('$it(5)'+'$it(7)')/2)' | hoc}
+{ m $x $y 0 } >/dev/mousein
+waitfor /mnt/ui/layers '^1 menu '
+if(grep -s '^1 menu ' /mnt/ui/layers) ok 'menu: the pointer on More opens its submenu'
+if not fail menu: no submenu: `{cat /mnt/ui/layers}
+menuclick 1 0
+waitfor /tmp/evm '^click i3$'
+grep -s '^click i3$' /tmp/evm && ok 'menu: Deep in the submenu clicked: click i3' || fail menu: no click i3: `{grep '^click' /tmp/evm}
+menugone && ok 'menu: both closed after the pick' || fail menu: still open: `{cat /mnt/ui/layers}
+# the keys: down to Open, Save, (the divider skipped) More; right opens it,
+# its first row hot; enter picks Deep
+menuopen mn
+for(k in f800 f800 f800 f012){ aux/kbdtype -p $k; aux/kbdtype -r $k; sleep 0.2 }
+waitfor /mnt/ui/layers '^1 menu '
+aux/kbdtype -p a; aux/kbdtype -r a
+n=0
+while(test `{grep -c '^click i3$' /tmp/evm} -lt 2 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(test `{grep -c '^click i3$' /tmp/evm} -ge 2) ok 'menu: keys: down down down right enter: click i3'
+if not fail menu: keys: `{grep '^click' /tmp/evm} `{cat /mnt/ui/layers}
+menugone || fail menu: open after the keys: `{cat /mnt/ui/layers}
+menuopen mn
+aux/kbdtype -p 1b; aux/kbdtype -r 1b
+menugone && ok 'menu: esc closes it' || fail menu: esc: `{cat /mnt/ui/layers}
+# a button with a menu: clicked, the menu opens under it, no click event
+b=`{at mbtn}
+{ m $b(1) $b(2) 0; m $b(1) $b(2) 1; m $b(1) $b(2) 0 } >/dev/mousein
+waitfor /tmp/evm '^menu m1 mbtn$'
+r=`{cat /mnt/ui/nodes/mbtn/rect}
+l=`{grep '^0 menu ' /mnt/ui/layers}
+if(grep -s '^menu m1 mbtn$' /tmp/evm && ~ $#l 6 && test $l(4) -ge `{echo $r(4)-2 | hoc}) ok 'menu: the button File opens m1 under it'
+if not fail menu: button: `{grep '^menu' /tmp/evm} layer $l rect $r
+grep -s '^click mbtn$' /tmp/evm && fail 'menu: the button sent a click too'
+# a change to the menu open: it closes
+echo 'set i1 text Opened' >/mnt/ui/ctl
+menugone && ok 'menu: closed when the client changed it' || fail menu: open after a change: `{cat /mnt/ui/layers}
+# a menu takes items, dividers and menus only; an item only in a menu
+if(echo 'new bad label m1' >/mnt/ui/ctl >[2]/dev/null) fail 'menu: took a label'
+if not ok 'menu: a label in a menu refused'
+if(echo 'new bad item' >/mnt/ui/ctl >[2]/dev/null) fail 'menu: an item outside a menu taken'
+if not ok 'menu: an item outside a menu refused'
+echo kill >/proc/$evmpid/note
+
 # animate: a box's width from 20 to 200 in a second, a frame at a time in ui
 # (the scene has 200 at once)
 echo clear >/mnt/ui/ctl
