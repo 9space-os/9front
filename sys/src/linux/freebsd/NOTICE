@@ -1,4 +1,4 @@
-sys/src/linux/freebsd holds files of FreeBSD (freebsd/, git 6b2f09d0b9e0d0e73a860485e1de70131596173f) and of
+sys/src/linux/freebsd holds files of FreeBSD (freebsd/, git a0acda9d27e231f7951a685ade8229f55ae58166) and of
 drm-kmod (drm-kmod/, git c16de0f9fa84f70b9551f69fde837a7f3a73c0e9, only its BSD parts), unchanged, each under
 its own notice; they follow, each once, with the files they cover.
 Our LinuxKPI (sys/src/linux/kpi) is derived from them and from OpenBSD's
@@ -1035,11 +1035,11 @@ Our LinuxKPI (sys/src/linux/kpi) is derived from them and from OpenBSD's
  */
 
 ==== freebsd/sys/compat/linuxkpi/common/include/linux/bitfield.h
-==== freebsd/sys/compat/linuxkpi/common/include/linux/pm.h
 /*-
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Copyright (c) 2020-2024 The FreeBSD Foundation
+ * Copyright (c) 2026 Bjoern A. Zeeb
  *
  * This software was developed by Björn Zeeb under sponsorship from
  * the FreeBSD Foundation.
@@ -2823,6 +2823,37 @@ Our LinuxKPI (sys/src/linux/kpi) is derived from them and from OpenBSD's
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Copyright (c) 2020-2022 Bjoern A. Zeeb
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+==== freebsd/sys/compat/linuxkpi/common/include/linux/pm.h
+/*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2020-2024 The FreeBSD Foundation
+ *
+ * This software was developed by Björn Zeeb under sponsorship from
+ * the FreeBSD Foundation.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions

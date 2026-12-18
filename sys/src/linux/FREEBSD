@@ -1,2 +1,2 @@
-6b2f09d0b9e0d0e73a860485e1de70131596173f  FreeBSD src, 2026-11-30: sys/compat/linuxkpi (the LinuxKPI template besides OpenBSD's, for the GPL cleanup)
+a0acda9d27e231f7951a685ade8229f55ae58166  FreeBSD src, 2026-12-18: sys/compat/linuxkpi (the LinuxKPI template besides OpenBSD's, for the GPL cleanup)
 c16de0f9fa84f70b9551f69fde837a7f3a73c0e9  drm-kmod, tag drm_v6.14: only its BSD parts (linuxkpi/bsd, its own versions of GPL drm files)
