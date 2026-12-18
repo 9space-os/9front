@@ -14,8 +14,10 @@ bind -a '#v' /dev
 	/tests/amdctxtest | grep 'passed|FAIL'
 }
 echo stopping
+# a proc may be gone by its turn (it ends with the others): a failed
+# redirection would end this script, so each kill in a subshell of its own
 for(p in `{ps | awk '$7 == "amdgpu" {print $2}'})
-	echo kill >/proc/$p/ctl
+	@{echo kill >/proc/$p/ctl} >[2]/dev/null
 sleep 3
 echo amdgpu procs left: `{ps | grep -c ' amdgpu$'}
 echo starting again

@@ -26,7 +26,9 @@ for(t in `{seq 240})
 	if(! grep -s 'glrio: glwin exit' $home/glrio.log >[2]/dev/null)
 		sleep 1
 cat $home/glrio.log
+# rio's procs end together: one may be gone by its turn, and a failed
+# redirection would end this script (as amdrestart.rc)
 for(p in `{ps | awk '$7 == "rio" {print $2}'})
-	echo kill >/proc/$p/ctl
+	@{echo kill >/proc/$p/ctl} >[2]/dev/null
 grep 'WARN|error|fault' /tmp/amd.log
 echo TESTEND
