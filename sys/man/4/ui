@@ -310,7 +310,22 @@ picks without an event),
 columns, default 2: a table),
 .B image
 (its picture written to
-.IB nodes/ id /image ),
+.IB nodes/ id /image ;
+.B fit
+how it fills its place:
+.B contain
+(the default: all of it, as large as fits),
+.BR cover ,
+.B fill
+(stretched),
+.BR none ,
+.BR scaledown ,
+.B width
+or
+.B height
+(as wide, as high as the place);
+.B alt
+its text for screen readers),
 .B select
 (a menu:
 .B options

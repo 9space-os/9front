@@ -34,7 +34,7 @@ use winit::raw_window_handle::HasWindowHandle;
 use masonry::app::{RenderRoot, RenderRootOptions, RenderRootSignal, VisualLayerKind, WindowSizePolicy};
 use masonry::core::{CollectionWidget, ErasedAction, LayerType, NewWidget, TextEvent, Widget, WidgetId, WindowEvent};
 use masonry::peniko::Blob;
-use masonry::properties::{Background, BorderColor, BorderWidth, ContentColor, CornerRadius, Dimensions, Gap, Padding};
+use masonry::properties::{Background, BorderColor, BorderWidth, ContentColor, CornerRadius, Dimensions, Gap, ObjectFit, Padding};
 use masonry::layout::Dim;
 use masonry::core::{PropertySet, WidgetMut};
 use masonry::core::keyboard::{Key, KeyState, NamedKey};
@@ -339,12 +339,41 @@ fn styles(n: &scene::Node, (row, pick): Pick) -> PropertySet {
     if let Some(c) = n.prop("color").and_then(colour) {
         p = p.with(ContentColor::new(c));
     }
+    if let Some(f) = objfit(n) {
+        p = p.with(f);
+    }
     p
+}
+
+/// an image's fit: how its picture fills its place (CSS's object-fit, and
+/// width, height: as wide or as high as the place)
+fn objfit(n: &scene::Node) -> Option<ObjectFit> {
+    if n.kind != Kind::Image {
+        return None;
+    }
+    Some(match n.prop("fit")? {
+        "contain" => ObjectFit::Contain,
+        "cover" => ObjectFit::Cover,
+        "fill" => ObjectFit::Stretch,
+        "none" => ObjectFit::None,
+        "scaledown" => ObjectFit::ScaleDown,
+        "width" => ObjectFit::FitWidth,
+        "height" => ObjectFit::FitHeight,
+        _ => return None,
+    })
 }
 
 /// the look of a widget there already, as the node's keys say now (a key gone: the theme's)
 fn restyle(w: &mut WidgetMut<'_, dyn Widget>, n: &scene::Node, (row, pick): Pick) {
     w.ctx.set_disabled(n.prop("disabled") == Some("1"));
+    match objfit(n) {
+        Some(f) => {
+            w.insert_prop(f);
+        }
+        None => {
+            w.remove_prop::<ObjectFit>();
+        }
+    }
     if row {
         w.insert_prop(Dimensions::new(Dim::Stretch, Dim::Auto));
     } else {
@@ -635,7 +664,13 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
             };
             NewWidget::new(Portal::new(inner)).erased()
         }
-        Kind::Image => NewWidget::new(Image::new(picture(sc, id))).erased(),
+        Kind::Image => {
+            let mut i = Image::new(picture(sc, id));
+            if let Some(a) = n.prop("alt") {
+                i = i.with_alt_text(a.to_string());
+            }
+            NewWidget::new(i).erased()
+        }
         Kind::Select => {
             let opts = options(n);
             let sel = n.num("selected").map(|v| v as usize).unwrap_or(0).min(opts.len().saturating_sub(1));
@@ -2213,7 +2248,11 @@ impl App {
                             }
                         }
                     }
-                    Kind::Image => Image::set_image_data(&mut w.downcast::<Image>(), picture(&self.fs.scene, &id)),
+                    Kind::Image => {
+                        let mut i = w.downcast::<Image>();
+                        Image::set_image_data(&mut i, picture(&self.fs.scene, &id));
+                        Image::set_alt_text(&mut i, n.prop("alt").map(str::to_string));
+                    }
                     Kind::Select => {
                         let mut sl = w.downcast::<Selector>();
                         let opts = options(&n);

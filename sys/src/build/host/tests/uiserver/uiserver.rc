@@ -340,6 +340,38 @@ aux/kbdtype 'q'
 waitfor /tmp/ev '^text ro q$'
 grep -s '^text ro q$' /tmp/ev && ok 'readonly 0: q typed over the selection' || fail 'readonly 0: events:' `{grep '^text ro' /tmp/ev}
 echo 'del ro' >/mnt/ui/ctl
+# fit: how an image fills its place; a red 40 by 30 picture (cropped from a
+# red box on the screen) in a box 120 by 30: contain (the default) leaves
+# its left edge empty, fill stretches it there
+echo 'new rb box
+set rb width 40
+set rb height 30
+set rb background #ff0000ff
+new fx box
+set fx width 120
+set fx height 30
+new fi image fx' >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/fi/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+sleep 0.3
+o=`{cat /mnt/ui/ctl}
+r=`{cat /mnt/ui/nodes/rb/rect}
+crop -r `{echo $o(1)+$r(1)+2 | hoc} `{echo $o(2)+$r(2)+2 | hoc} `{echo $o(1)+$r(1)+42 | hoc} `{echo $o(2)+$r(2)+32 | hoc} /mnt/wsys/screen >/mnt/ui/nodes/fi/image
+sleep 0.5
+r=`{cat /mnt/ui/nodes/fx/rect}
+x=`{echo $o(1)+$r(1)+3 | hoc}
+y=`{echo $o(2)+$r(2)+15 | hoc}
+p0=`{/tests/uipeek $x,$y | awk '{print $2}'}
+echo 'set fi fit fill' >/mnt/ui/ctl
+sleep 0.5
+p1=`{/tests/uipeek $x,$y | awk '{print $2}'}
+echo 'set fi fit' >/mnt/ui/ctl
+sleep 0.5
+p2=`{/tests/uipeek $x,$y | awk '{print $2}'}
+if(! ~ $p0 ff0000 && ~ $p1 ff0000 && ~ $p2 $p0) ok 'fit: contain, fill, contain again at the left edge:' $p0 $p1 $p2
+if not fail 'fit: at the left edge' $p0 $p1 $p2
+echo 'del rb
+del fx' >/mnt/ui/ctl
 # the keyboard: Tab moves the focus to the next widget that takes it,
 # shift-Tab back; space and Enter click a focused button
 echo 'new kb row
