@@ -679,6 +679,8 @@ when it changes;
 .BI nodes/ id /rect
 gives the window's pixels.
 The widget with the keyboard's focus has a ring of the theme's accent around it.
+Tab moves the focus to the next widget that takes it, shift-Tab back;
+space and Enter click a focused button.
 .PP
 The user's changes go into the tree as well: a text box's
 .BR text ,
