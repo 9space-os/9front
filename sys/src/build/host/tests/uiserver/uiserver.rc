@@ -251,6 +251,38 @@ r=`{grep '^release md 1 ' /tmp/ev}
 if(~ $#r 5 && test $r(4) -ge 155 && test $r(4) -le 165) ok 'mouse 2: released beyond it, its pixels:' $r(4) $r(5)
 if not fail 'mouse 2: release:' $r
 echo 'del md' >/mnt/ui/ctl
+# cursor: the pointer's shape over a node (CSS's names), the window's cursor
+# in wsys (empty: the arrow); off it, the widgets' own again
+echo 'new mc box
+set mc width 120
+set mc height 60
+set mc background #a06030ff
+set mc cursor crosshair' >/mnt/ui/ctl
+n=0
+while(~ `{cat /mnt/ui/nodes/mc/rect} '' && test $n -lt 50){ sleep 0.1; n=`{echo $n+1 | hoc} }
+fn cursorsize { wc -c </mnt/wsys/1/cursor }
+p=`{at mc}
+q=`{echo $p(1)+1 | hoc}
+{ m $p(1) $p(2) 0; m $q $p(2) 0 } >/dev/mousein
+n=0
+while(test `{cursorsize} -eq 0 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(test `{cursorsize} -gt 0) ok 'cursor: crosshair over mc:' `{cursorsize} bytes
+if not fail 'cursor: none over mc'
+r=`{cat /mnt/ui/nodes/mc/rect}
+x=`{echo $o(1)+$r(3)+100 | hoc}	# right of it: the column's empty background
+{ m $x $p(2) 0 } >/dev/mousein
+n=0
+while(test `{cursorsize} -gt 0 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(test `{cursorsize} -eq 0) ok 'cursor: the arrow again off it'
+if not fail 'cursor: still' `{cursorsize} bytes off mc
+{ m $p(1) $p(2) 0 } >/dev/mousein
+sleep 0.3
+echo 'set mc cursor' >/mnt/ui/ctl
+n=0
+while(test `{cursorsize} -gt 0 && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(test `{cursorsize} -eq 0) ok 'cursor: unset under the pointer, the arrow at once'
+if not fail 'cursor: unset, still' `{cursorsize} bytes
+echo 'del mc' >/mnt/ui/ctl
 # a label's text styles: fontsize 40 makes it taller than one without,
 # unset it is as high again; made with it (a new node) and set later alike;
 # font, weight, italic taken (Go Mono is wider than the theme's face)

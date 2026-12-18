@@ -1091,6 +1091,8 @@ struct Gui {
     menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
     tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
     held: Option<(String, u8, (f64, f64))>, // a button pressed on a node with mouse 2: the node, the button, the node's place (window pixels)
+    wcursor: masonry::core::CursorIcon,     // the pointer's shape Masonry's widgets ask for
+    cursor: masonry::core::CursorIcon,      // the one shown (a node's cursor over it)
     later: Option<mpsc::Receiver<Vec<Blob<u8>>>>, // its other fonts, being read (laterfonts)
     gpuretry: Option<std::time::Instant>, // on the processor since the GPU was lost: the GPU tried again then
     gpuloss: Option<(std::time::Instant, u32)>, // the GPU's last loss, and how many came close together (the retry's backoff)
@@ -1118,6 +1120,23 @@ fn fit(g: &mut Gui, lid: WidgetId, at: masonry::kurbo::Point, left: Option<f64>)
 
 /// how long the pointer rests on a node with a tooltip before it shows
 const TIPWAIT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// the pointer's shape in window g: the cursor of the node under it (the
+/// deepest with one; while a button pressed on a node with mouse 2 is held,
+/// that node's), else the widget's (Masonry's)
+fn recursor(fs: &Fs, g: &mut Gui) {
+    let named = |id: &str| fs.scene.nodes.get(id).and_then(|n| n.prop("cursor")).and_then(|c| c.parse::<masonry::core::CursorIcon>().ok());
+    let c = match &g.held {
+        Some((id, ..)) => named(id),
+        None => under(fs, &g.node, g.pointer, |n| n.prop("cursor").is_some_and(|c| c.parse::<masonry::core::CursorIcon>().is_ok()))
+            .and_then(|(id, _, _)| named(&id)),
+    }
+    .unwrap_or(g.wcursor);
+    if c != g.cursor {
+        g.window.set_cursor(c);
+        g.cursor = c;
+    }
+}
 
 /// the tooltip of window g gone (and the one waiting)
 fn untip(g: &mut Gui) {
@@ -1645,6 +1664,8 @@ impl App {
             menus: Vec::new(),
             tip: None,
             held: None,
+            wcursor: masonry::core::CursorIcon::Default,
+            cursor: masonry::core::CursorIcon::Default,
             later,
             gpuretry: None,
             gpuloss: None,
@@ -1830,6 +1851,10 @@ impl App {
         }
         let before = self.ids.widget.clone();
         self.apply(el, changes);
+        // a node's cursor set, changed or gone under the pointer
+        for g in self.guis.iter_mut() {
+            recursor(&self.fs, g);
+        }
         // a menu open that changed (or went): closed, the ones in it too
         for gi in 0..self.guis.len() {
             let sc = &self.fs.scene;
@@ -2257,8 +2282,9 @@ impl App {
                 }
                 RenderRootSignal::RequestAnimFrame => self.another(),
                 RenderRootSignal::SetCursor(c) => {
-                    if let Some(g) = self.guis.iter().find(|g| g.node == node) {
-                        g.window.set_cursor(c);
+                    if let Some(g) = self.guis.iter_mut().find(|g| g.node == node) {
+                        g.wcursor = c;
+                        recursor(&self.fs, g);
                     }
                 }
                 RenderRootSignal::ClipboardStore(s) => {
@@ -2899,6 +2925,7 @@ impl ApplicationHandler<UserEvent> for App {
                     let (x, y) = at(g.pointer);
                     lines.push(format!("release {id} {b} {x} {y}"));
                     g.held = None;
+                    recursor(&self.fs, g);
                 }
                 WinitWindowEvent::Focused(false) => {
                     let (x, y) = at(g.pointer);
@@ -2940,6 +2967,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WinitWindowEvent::CursorMoved { position, .. } => {
                 g.pointer = (position.x, position.y);
+                recursor(&self.fs, g);
                 // a tooltip goes when the pointer moves off where it showed;
                 // resting on a node with one shows it after TIPWAIT
                 if let Some((_, at)) = g.tip {

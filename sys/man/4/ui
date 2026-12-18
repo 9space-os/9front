@@ -593,13 +593,32 @@ events),
 (button 3 on it, the deepest such node's under the pointer, opens menu
 node
 .I id
-there instead of plumbing; a button's click opens it), and
+there instead of plumbing; a button's click opens it),
 .B tooltip
 .I text
 (shown under the pointer when it rests on the node, the deepest such
 node's, for 0.6 seconds; gone when the pointer moves off, at a press or a
 key; a layer of kind
-.BR tooltip ).
+.BR tooltip ),
+and
+.B cursor
+.I name
+(the pointer's shape over the node, the deepest such node's, and while a
+button pressed on a node with
+.B mouse
+2 is held; CSS's names:
+.BR default ,
+.BR text ,
+.BR wait ,
+.BR crosshair ,
+.BR pointer ,
+.BR move ,
+.BR not-allowed ,
+.BR ew-resize ,
+.BR ns-resize ,
+.BR nesw-resize ,
+.BR nwse-resize
+and their kin; unset, the widget's own).
 The text of a label, button, check box, radio, text box, text area,
 prose or varlabel takes
 .B font
