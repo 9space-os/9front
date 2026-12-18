@@ -1,0 +1,41 @@
+#!/bin/rc
+# ui's profile on a 9space machine, in wsys (wsys -x -i uiprof.rc, or from a
+# shell in a wsys window): starts $prog (default /tests/uiwidgets: its spinner
+# moves, a small damage each frame), waits 15 s, turns on the kernel's clock
+# profile of ui (echo profile >/proc/N/ctl: it counts in the text segment,
+# which all of ui's procs share, so every proc's ticks are in it) and
+# samples $secs seconds (default 10). Writes /tmp/uiprof.out: the frames,
+# and user and system ms summed over all of ui's procs (threads are procs:
+# each its own line in ps, its own times), each proc's too; and
+# /tmp/ui.prof.xd: xd -4x of the profile without its all-zero lines (small
+# enough to fetch). On the host: xd2bin.py, then binprof.py.
+if(~ $#secs 0) secs=10
+if(~ $#prog 0) prog=/tests/uiwidgets
+rm -f /tmp/ui.prof.xd /tmp/uiprof.out
+$prog >/tmp/uiw.log >[2=1] &
+sleep 15
+fn uipids { ps | awk '$NF == "ui" {print $2}' }
+pids=`{uipids}
+if(~ $#pids 0){ echo uiprof: no ui running; exit noui }
+s=/srv/`{awk '/^ready/ {print $2}' /tmp/uiw.log}
+rfork n
+mount $s /mnt/ui || { echo uiprof: no $s; exit nomount }
+p=$pids(1)
+echo profile >/proc/$p/ctl || echo uiprof: enabling failed
+# user and system ms of each proc (status fields 4 and 5), the sum last
+fn times { for(q in $pids) if(test -e /proc/$q/status) echo $q `{cat /proc/$q/status | awk '{print $4, $5}'} }
+times >/tmp/uiprof.t0
+f0=`{cat /mnt/ui/frames}
+sleep $secs
+times >/tmp/uiprof.t1
+f1=`{cat /mnt/ui/frames}
+xd -4x /proc/$p/profile | grep -v '^\*' | grep -v ' 00000000 00000000 00000000 00000000$' >/tmp/ui.prof.xd
+{
+	echo uiprof: frames `{echo $f1 - $f0 | hoc} in $secs s, $#pids procs
+	awk 'NR == FNR {u[$1] = $2; s[$1] = $3; next}
+		($1 in u) {du = $2 - u[$1]; ds = $3 - s[$1]; tu += du; ts += ds
+			printf "uiprof: proc %s user ms %d sys ms %d\n", $1, du, ds}
+		END {printf "uiprof: all procs user ms %d sys ms %d\n", tu, ts}' /tmp/uiprof.t0 /tmp/uiprof.t1
+	echo uiprof: rect of the window `{cat /mnt/ui/ctl}
+} >/tmp/uiprof.out
+cat /tmp/uiprof.out

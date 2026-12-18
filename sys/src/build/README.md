@@ -170,6 +170,7 @@ Called by `build.exe` (Pre/Post steps); rarely run by hand.
 | `kstack.py` | the kernel stacks a guest printed with `sys/src/build/host/tests/gpu/kstacks.rc` (`acid -k` reads PC, SP and the stack words through `/proc/N/mem`; the guest has no kernel symbols), resolved against the ELF kernel with addr2line. `sys/src/build/host/debug/kstack.py [-e amd64/bin/9pc64] log` |
 | `shot2png.py` | the picture `sys/src/build/host/tests/gpu/screenshot` prints in a guest (a passed-through GPU's screen, which QEMU cannot dump), out of a console log, as a PNG. `sys/src/build/host/debug/shot2png.py $CLI_DIR/console.log shot.png` |
 | `vncshot.py` | one frame from QEMU's VNC server as PNG, and colours at points: what the host shows, also with a GL display (virtio-gpu-gl), where QMP's screendump has no surface; `boot-cli.sh` uses it with `VNC=1`. `sys/src/build/host/debug/vncshot.py SOCK out.png 200,450` |
+| `uiprof/` | ui's clock profile on a 9space machine: `uiprof.rc` (in wsys: starts `$prog`, default `/tests/uiwidgets`, profiles ui `$secs` s; frames, user and system ms of each of ui's procs and their sum in `/tmp/uiprof.out`, the profile as `/tmp/ui.prof.xd`), then on the host `xd2bin.py ui.prof.xd ui.prof.bin` and `binprof.py ui.prof.bin amd64/bin/ui [N]` (top functions, sum per crate; the unstripped ui of the same build) |
 
 ## mesa/ — Mesa (Vulkan: venus, hasvk, RADV; OpenGL on zink)
 
