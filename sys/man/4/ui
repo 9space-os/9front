@@ -532,7 +532,12 @@ Of any kind too:
 1 (the keyboard's focus to its widget, a text box's say; a window node's or
 the root's: its window current; once: the tree keeps no
 .BR focus ,
-set again it takes the focus again), and
+set again it takes the focus again),
+.B reveal
+1 (the scrolls and lists it is in scroll so that it is seen, a list's
+child it has no widget for yet too; once, as
+.BR focus ;
+in scrolls within scrolls only the innermost is sure to), and
 .B keys
 (names of keys, blank-separated, the node takes: their presses come as
 .BI key " id name

@@ -1478,6 +1478,7 @@ struct App {
     lastframe: Option<std::time::Instant>, // the last frame of something moving (Masonry's AnimFrame: the time since)
     due: Option<std::time::Instant>,       // the next frame of something moving, not before then (FRAME)
     tipdue: Option<(String, String, std::time::Instant)>, // a tooltip to show then: the window node's, the node's
+    reveals: Vec<(String, u8)>,            // nodes to scroll into view once a list made their widgets (reveal), tries left
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
     device: Option<Device>,                // the GPU's device the windows share (the first made it)
     lastpress: Option<(String, u8, std::time::Instant, (f64, f64))>, // the last press on a node with mouse 1: a second one soon is a double click
@@ -1728,6 +1729,50 @@ impl App {
             g.root.remove_layer(o.layer);
             g.window.request_redraw();
         }
+    }
+
+    /// node id scrolled into view (reveal): the scrolls and lists it is in
+    /// show it (Masonry's scroll pass: RenderRoot::scroll_to_widget); in a
+    /// list that has made no widget for it yet, the list scrolls to it first
+    /// (the outermost such): whether it was revealed, else it waits for the
+    /// list's widgets (reveals)
+    fn reveal(&mut self, id: &str) -> bool {
+        let sc = &self.fs.scene;
+        let o = owner(sc, id);
+        let Some(gi) = self.guis.iter().position(|g| g.node == o) else { return true };
+        if let Some(&wid) = self.ids.widget.get(id) {
+            self.guis[gi].root.scroll_to_widget(wid);
+            self.guis[gi].window.request_redraw();
+            return true;
+        }
+        // the lists it is in, outermost first: the first whose child on the
+        // way has no widget scrolls to it
+        let mut path = Vec::new();
+        let mut c = id.to_string();
+        while let Some(p) = sc.nodes.get(&c).and_then(|n| n.parent.clone()) {
+            match sc.nodes.get(&p).map(|n| n.kind) {
+                Some(Kind::List) => {
+                    if let Some(i) = laid(sc, &p).iter().position(|k| *k == c) {
+                        path.push((p.clone(), i, c.clone()));
+                    }
+                }
+                Some(Kind::Window) | None => break,
+                _ => {}
+            }
+            c = p;
+        }
+        for (l, i, child) in path.into_iter().rev() {
+            if self.ids.widget.contains_key(&child) {
+                continue;
+            }
+            let Some(&lw) = self.ids.widget.get(&l) else { return true };
+            let g = &mut self.guis[gi];
+            g.root.edit_widget(lw, |mut w| VirtualScroll::scroll_to(&mut w.downcast::<VirtualScroll>(), i));
+            g.window.request_redraw();
+            return false;
+        }
+        // not in a list and no widget: nothing to show
+        true
     }
 
     /// the tooltip of node id shown in window node gw's window under the
@@ -2129,6 +2174,14 @@ impl App {
             // focus 1: the keyboard's focus to the node's widget, once (the
             // property is not kept: set again, it takes the focus again)
             let want: Vec<String> = focus.into_iter().chain(created.iter().cloned()).collect();
+            // reveal 1: the node scrolled into view, once, as focus
+            for id in &want {
+                let Some(n) = self.fs.scene.nodes.get_mut(id) else { continue };
+                if n.props.remove("reveal").as_deref() == Some("1") && !self.reveal(id) {
+                    self.reveals.retain(|r| r.0 != *id);
+                    self.reveals.push((id.clone(), 4));
+                }
+            }
             for id in want {
                 if self.fs.scene.nodes.get(&id).and_then(|n| n.prop("focus")) != Some("1") {
                     continue;
@@ -2178,7 +2231,20 @@ impl App {
                         self.chose(&node, *c);
                     }
                 }
-                RenderRootSignal::Action(a, wid) => self.action(a, wid),
+                RenderRootSignal::Action(a, wid) => {
+                    self.action(a, wid);
+                    // a list made widgets: the nodes waiting for them revealed
+                    // (a few actions on, not for ever: the list would be
+                    // scrolled back to it after the user scrolled away)
+                    if !self.reveals.is_empty() {
+                        let pending = std::mem::take(&mut self.reveals);
+                        for (id, left) in pending {
+                            if left > 1 && self.fs.scene.nodes.contains_key(&id) && !self.reveal(&id) {
+                                self.reveals.push((id, left - 1));
+                            }
+                        }
+                    }
+                }
                 // while something moves its frames are paced: a widget changed by
                 // the last one is drawn with the next (else each frame asked at once)
                 RenderRootSignal::RequestRedraw if self.lastframe.is_some() => self.another(),
@@ -3034,6 +3100,7 @@ fn main() {
         lastframe: None,
         due: None,
         tipdue: None,
+        reveals: Vec::new(),
         proxy: fontproxy,
         device: None,
         lastpress: None,

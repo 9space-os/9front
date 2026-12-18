@@ -1010,6 +1010,24 @@ impl RenderRoot {
         true
     }
 
+    /// Scrolls the widget with the given id into view: each of its ancestors
+    /// that scrolls (a portal, a virtual scroll) is asked to show its
+    /// border-box, as [`EventCtx::request_scroll_to_this`] asks from inside a
+    /// widget (for a driver: 9space's ui, a node's `reveal`).
+    ///
+    /// Returns false if the widget is not found in the tree.
+    ///
+    /// [`EventCtx::request_scroll_to_this`]: crate::core::EventCtx::request_scroll_to_this
+    pub fn scroll_to_widget(&mut self, id: WidgetId) -> bool {
+        let Some(w) = self.get_widget(id) else {
+            return false;
+        };
+        let rect = w.ctx().border_box() + w.ctx().border_box_translation();
+        self.global_state.scroll_request_targets.push((id, rect));
+        self.run_rewrite_passes();
+        true
+    }
+
     /// Sets the [focus fallback](crate::doc::masonry_concepts#focus-fallback).
     ///
     /// Returns false if the widget is not found in the tree or can't be focused.

@@ -69,6 +69,8 @@ Their master is this tree (crates.sh leaves `xilem/` alone).
   repaints the root, so the damage is the bar, not the window;
   `LayoutCtx::request_paint_only` for a widget whose paint reads its children's
   layout (masonry's CollapsePanel). An upstream candidate.
+  `RenderRoot::scroll_to_widget`: a widget scrolled into view from outside
+  (ui's `reveal`), as `EventCtx::request_scroll_to_this` does from inside.
 - `masonry-0.4.0` (Apache-2.0): ProgressBar's min-content is its label's
   width, not its default 400 pixels (its preferred width): a bar with flex
   in a row no longer keeps the row wider than a narrower window. TextArea's

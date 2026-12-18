@@ -329,6 +329,41 @@ set lx text inserted
 del l7' >/mnt/ui/ctl
 sleep 0.5
 check 'list: one made, one deleted' 1000 `{cat /mnt/ui/nodes/l/children | wc -l}
+# reveal 1: a node scrolled into view, once: in the list one without a widget
+# (the list scrolls to it, makes its widget, then shows it), and back
+fn inview { # node container: its rect inside the container's
+	r=`{cat /mnt/ui/nodes/$1/rect}
+	c=`{cat /mnt/ui/nodes/$2/rect}
+	~ $#r 4 && ~ $#c 4 && test $r(2) -ge $c(2) && test $r(4) -le $c(4)
+}
+echo 'set l900 reveal 1' >/mnt/ui/ctl
+n=0
+while(! inview l900 l && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(inview l900 l) ok 'reveal: l900 of the list shown:' `{cat /mnt/ui/nodes/l900/rect}
+if not fail reveal: l900 `{cat /mnt/ui/nodes/l900/rect} list `{cat /mnt/ui/nodes/l/rect}
+if(grep -s reveal /mnt/ui/nodes/l900/props) fail 'reveal: kept in the props'
+if not ok 'reveal: not kept (once, as focus)'
+echo 'set l2 reveal 1' >/mnt/ui/ctl
+n=0
+while(! inview l2 l && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(inview l2 l) ok 'reveal: back to l2'
+if not fail reveal: l2 `{cat /mnt/ui/nodes/l2/rect} list `{cat /mnt/ui/nodes/l/rect}
+# in a scroll: the last of forty labels in a box 100 high
+echo clear >/mnt/ui/ctl
+echo 'new sb box
+set sb height 100
+new sc scroll sb
+new scc column sc' >/mnt/ui/ctl
+for(i in `{seq 0 39})
+	echo 'new s'$i' label scc
+set s'$i' text line '$i >/mnt/ui/ctl
+sleep 1
+if(inview s39 sb) fail 'reveal: s39 in view before'
+echo 'set s39 reveal 1' >/mnt/ui/ctl
+n=0
+while(! inview s39 sb && test $n -lt 30){ sleep 0.1; n=`{echo $n+1 | hoc} }
+if(inview s39 sb) ok 'reveal: the last line of a scroll shown'
+if not fail reveal: s39 `{cat /mnt/ui/nodes/s39/rect} box `{cat /mnt/ui/nodes/sb/rect}
 
 # more kinds: an image (its picture written to nodes/id/image: image(6), crop's
 # compressed form,
