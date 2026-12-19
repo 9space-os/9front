@@ -1684,8 +1684,10 @@ ctxnew(char *uid, int *id, char **reply)
 	int i;
 
 	USED(uid);
+	/* free here and in gpufs (ctxs: a context it still frees keeps its
+	 * number there until ctxfreeproc is done) */
 	for(i = 0; i < Nvctx; i++)
-		if(vctxs[i] == nil)
+		if(vctxs[i] == nil && ctxs[i+1] == nil)	/* Nvctx < Nctx */
 			break;
 	if(i == Nvctx){
 		werrstr("too many contexts");
@@ -1706,7 +1708,15 @@ ctxnew(char *uid, int *id, char **reply)
 	return c;
 }
 
-/* last fid gone: wait for its work, destroy it on the device */
+/*
+ * last fid gone: wait for its work, destroy it on the device.  On a proc
+ * of its own (gpufs' ctxfreeproc, drv.bg), without gpufs' ctxlock: the
+ * wait without it, the rest with it, as every other request that touches
+ * the resources, the host visible memory's holes (shmalloc, shmfree) and
+ * vctxs.  Unlocked, a free racing another context's map broke the holes
+ * apart: a later blob was mapped over a live one (venus' ring of another
+ * program read zeros: "vkCreateInstance resulted in CS error", device lost)
+ */
 static void
 ctxfree(void *lc)
 {
@@ -1717,6 +1727,7 @@ ctxfree(void *lc)
 	while(c->donefence < c->nfence)	/* all of them, on every ring */
 		rsleep(&qr);
 	qunlock(&qlk);
+	qlock(&ctxlock);
 	qlock(&cmdlock);
 	if(scanctx == c)
 		scanoutfb();
@@ -1729,6 +1740,7 @@ ctxfree(void *lc)
 	}
 	segrm(c->seg);
 	vctxs[c->id-1] = nil;
+	qunlock(&ctxlock);
 	free(c->reply);
 	free(c);
 }

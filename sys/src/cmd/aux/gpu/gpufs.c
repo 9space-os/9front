@@ -94,7 +94,9 @@ struct Gpudrv {
 	 * 9space: f(a) on a proc of the driver's kind, left to run (a
 	 * context's ctxfree: ctxfreeproc): bgthread (gpukms.c) for a driver
 	 * of libthread's, bgfork for one of plain procs; nil: f here, on the
-	 * server's proc
+	 * server's proc.  With bg, ctxfree always runs there, without
+	 * ctxlock: the driver takes it for what other requests touch too
+	 * (virtio: its resources and host visible memory)
 	 */
 	void	(*bg)(void (*f)(void*), void *a);
 };
@@ -221,7 +223,11 @@ newctx(char *uid)
 	if((lc = drv.ctxnew(uid, &id, &reply)) == nil)
 		return nil;
 	if(id < 0 || id >= Nctx || ctxs[id] != nil){
-		drv.ctxfree(lc);
+		/* as freectx: with bg, never here under ctxlock */
+		if(drv.bg != nil)
+			drv.bg(drv.ctxfree, lc);
+		else
+			drv.ctxfree(lc);
 		free(reply);
 		werrstr("too many contexts");
 		return nil;
