@@ -100,63 +100,30 @@ reopencons(int fd)
 }
 
 /*
- * 9space: the size for native programs, as vt(1) gives it.  A proc of the
- * terminal's environment group (rfork without RFENVG; its own note group
- * and no files of the caller's) reads ptyfs' pwinchN, "gen rows cols
- * xpixels ypixels winchon", at once and at each change of the size: puts
- * WINCH (the generation), LINES, COLS, XPIXELS, YPIXELS in /env and, when a
- * program wrote winchon to the consctl (ssh(1)), posts interrupt to the
- * terminal's note group, as vt(1) does.  It ends with the master (end of
- * file).
+ * 9space: the size for native programs, as vt(1) gives it: aux/ptywinch
+ * (one for APE's ptys and term(1)'s) in the terminal's environment group
+ * puts WINCH, LINES, COLS, XPIXELS, YPIXELS in /env at each change of the
+ * size and posts interrupt to the note group pgrp when a program wrote
+ * winchon to the consctl (ssh(1)); it ends with the master.
  */
-static void
-putenvint(char *name, long v)
-{
-	char path[64], buf[24];
-	int f;
-
-	snprintf(path, sizeof path, "/env/%s", name);
-	if((f = _CREATE(path, OWRITE, 0666)) < 0)
-		return;
-	snprintf(buf, sizeof buf, "%ld", v);
-	_WRITE(f, buf, strlen(buf));
-	_CLOSE(f);
-}
-
 static void
 winchproc(int n, int pgrp)
 {
-	char path[64], buf[128], *s;
-	long v[6];
-	int fd, k, i;
+	char sn[16], sp[16], *argv[4];
 
-	switch(_RFORK(RFPROC|RFCFDG|RFNOTEG|RFNOWAIT)){
+	switch(_RFORK(RFPROC|RFFDG|RFNOWAIT)){	/* its own copy of the files: ptywinch drops them */
 	case 0:
 		break;
 	default:
 		return;	/* the caller; -1: no sizes in the environment */
 	}
-	snprintf(path, sizeof path, "/dev/pwinch%d", n);
-	if((fd = _OPEN(path, OREAD)) < 0)
-		_EXITS(0);
-	while((k = _READ(fd, buf, sizeof buf - 1)) > 0){
-		buf[k] = 0;
-		s = buf;
-		for(i = 0; i < 6; i++)
-			v[i] = strtol(s, &s, 10);
-		putenvint("XPIXELS", v[3]);
-		putenvint("YPIXELS", v[4]);
-		putenvint("LINES", v[1]);
-		putenvint("COLS", v[2]);
-		putenvint("WINCH", v[0] + 1);	/* from 1, as vt(1): ssh(1) takes the size only when it differs from 0 */
-		if(v[5] && v[0] > 0){
-			snprintf(path, sizeof path, "/proc/%d/notepg", pgrp);
-			if((k = _OPEN(path, OWRITE)) >= 0){
-				_WRITE(k, "interrupt", 9);
-				_CLOSE(k);
-			}
-		}
-	}
+	snprintf(sn, sizeof sn, "%d", n);
+	snprintf(sp, sizeof sp, "%d", pgrp);
+	argv[0] = "ptywinch";
+	argv[1] = sn;
+	argv[2] = sp;
+	argv[3] = 0;
+	_EXEC("/bin/aux/ptywinch", argv);
 	_EXITS(0);
 }
 

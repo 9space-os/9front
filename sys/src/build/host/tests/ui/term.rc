@@ -131,6 +131,28 @@ s=`{grep '^IOR ' $scr | sed 1q}
 ~ $s(18) $rows && ~ $s(19) $cols || fail size: $"s term $rows x $cols
 echo ok the pty knows the size: $s(18) x $s(19)
 
+# native programs find it as in vt(1) (aux/ptywinch: /env's LINES, COLS,
+# WINCH; ssh(1) sends it on), and again after a resize, WINCH counted on
+# (/env read anew: rc keeps the values it started with)
+key 'echo env `{cat /env/LINES} `{cat /env/COLS} `{cat /env/WINCH}'; nl
+wait1 on '^env ' || fail env: `{cat $scr}
+e=`{grep '^env ' $scr | sed -n '$p'}
+~ $e(2) $rows && ~ $e(3) $cols && test $e(4) -ge 1 || fail 'env size:' $"e term $rows x $cols
+echo resize -dx 560 -dy 320 >/mnt/wsys/$id/wctl
+fn resized { gm2=`{cat $g}; ! ~ $gm2(5) $rows }
+wait1 resized || fail resize: `{cat $g}
+key 'echo nenv `{cat /env/LINES} `{cat /env/COLS} `{cat /env/WINCH}'; nl
+wait1 on '^nenv ' || fail env after resize: `{cat $scr}
+f=`{grep '^nenv ' $scr | sed -n '$p'}
+~ $f(2) $gm2(5) && ~ $f(3) $gm2(6) && test $f(4) -gt $e(4) || fail 'env after resize:' $"f term $gm2(5) x $gm2(6), before $"e
+echo ok native programs find the size: $e(2) x $e(3), after a resize $f(2) x $f(3) '(WINCH' $e(4) '->' $f(4)^')'
+echo resize -dx 600 -dy 400 >/mnt/wsys/$id/wctl
+fn back { gm2=`{cat $g}; ~ $gm2(5) $rows }
+wait1 back || fail resize back: `{cat $g}
+# the smaller window scrolled the shell's text away: the line the tests below look for again
+key 'echo hello term'; nl
+wait1 on '^hello term$' || fail echo after the resize: `{cat $scr}
+
 # Del interrupts what the shell runs (as in rio)
 key 'sleep 100'; nl
 sleep 1

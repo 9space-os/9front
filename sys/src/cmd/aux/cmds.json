@@ -89,6 +89,7 @@
 			"power.c",
 			"portmap.c",
 			"pstate.c",
+			"ptywinch.c",
 			"rdwr.c",
 			"reboot.c",
 			"searchfs.c",

@@ -189,13 +189,19 @@ Native programs learn the size as in
 .IR vt (1).
 After
 .B TIOCSCTTY
-APE leaves a process in the terminal's environment group that reads
+APE starts
+.B aux/ptywinch
+.I n pgrp
+in the terminal's environment group
+.RI ( term (1)
+does the same for its program); it reads
 .BI pwinch n\f1:
 .IP
 .I gen rows cols xpixels ypixels winchon
 .PP
 at once and again each time the size changes (a read waits; it reads
-end of file once the master is gone).
+end of file once the master is gone; it returns once the first size
+is in the environment and goes on in the background).
 It puts
 .B WINCH
 (the generation, from 1),

@@ -51,7 +51,18 @@ POSIX programs (APE) find a terminal with
 .IR termios
 and
 .B TERM=xterm-256color.
-The pty knows the window's size in rows and columns.
+The pty knows the window's size in rows and columns; native programs
+find it in
+.B LINES
+and
+.B COLS
+as in
+.IR vt (1)
+.RB ( aux/ptywinch ,
+.IR ptyfs (4)),
+and
+.IR ssh (1)
+passes each new size on to the remote side.
 Tabs stop every eight columns, as xterm's (terminfo's
 .BR it#8 ,
 which curses programs, also on a remote host through
@@ -165,8 +176,6 @@ window term
 .IR wsys (4),
 .IR rio (1)
 .SH BUGS
-A program learns of a new size only when it asks: the pty posts no note
-.RB ( SIGWINCH ).
 There is no Alt (Meta) key: Plan 9's Alt composes characters.
 .PP
 A graphics program run in

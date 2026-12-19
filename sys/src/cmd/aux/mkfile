@@ -38,6 +38,7 @@ TARG=\
 	power\
 	portmap\
 	pstate\
+	ptywinch\
 	rdwr\
 	reboot\
 	searchfs\
