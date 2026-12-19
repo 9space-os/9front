@@ -212,8 +212,8 @@ vn_ring_kick_stalled(struct vn_ring *ring, int64_t *next)
 
    /* A notify may still be on its way (a submit sent it moments ago); none
     * for 50 ms, and the ring idle with commands in it, is one lost: say so,
-    * with what the next search needs (the cause is not known; tests fail
-    * on this line).
+    * with what the next search needs (the cause found was the kernel's
+    * clock standing still, 9space's todsetfreq fix; tests fail on this).
     */
    if (mtx_trylock(&ring->mutex) == thrd_success) {
       const int64_t since = now - ring->last_notify;

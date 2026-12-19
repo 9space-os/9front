@@ -1475,5 +1475,7 @@ it. Shown by 9space's tests/guest todtest (the frequency set 1% up and
 down six times, the clocks against the ticks of a millisecond after it):
 before, the clocks stood still for the whole millisecond or jumped by up
 to 38 ms; after, at most 10 µs off (1% of that millisecond). Compiled with
-gcc (pc64) and run there (tests/guest, boot, gpu 211/211); not yet compiled with
-6c or 8c. Written on `upstream` (`5d5065740`); exported 2026-12-19.
+gcc (pc64) and run there (tests/guest, boot, gpu 211/211); compiled with 6c
+in 9space's kencc build of the whole tree (pc64, the same code with the
+port's `tod.Lock`); not with 8c. Written on `upstream` (`5d5065740`);
+exported 2026-12-19.

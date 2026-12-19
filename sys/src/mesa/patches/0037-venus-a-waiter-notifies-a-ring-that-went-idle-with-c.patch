@@ -5,9 +5,11 @@ Subject: [PATCH] venus: a waiter notifies a ring that went idle with commands
  in it again (a lost notify left the ring idle and the waiter waiting for
  good)
 
-The cause is not known (the renderer's side and both clocks checked: a
-submit within the interval after a notify should find the renderer awake).
-So a loss is said: a waiter that finds the ring idle with commands in it
+The cause, found later: 9space's kernel clock stood still for up to a
+few milliseconds when timesync set its frequency (port/tod.c's
+todsetfreq, fixed there), so a submit within the "interval" after a
+notify could find the renderer gone idle. This stays as the net, and a
+loss is said: a waiter that finds the ring idle with commands in it
 and no notify for 50 ms writes one warning per ring ("venus: ring N idle
 with commands ... notified again", with status, head, tail and the time
 since the last notify); 9space's tests fail on it.
@@ -65,8 +67,8 @@ index 7a783b0..bb966cb 100644
 +
 +   /* A notify may still be on its way (a submit sent it moments ago); none
 +    * for 50 ms, and the ring idle with commands in it, is one lost: say so,
-+    * with what the next search needs (the cause is not known; tests fail
-+    * on this line).
++    * with what the next search needs (the cause found was the kernel's
++    * clock standing still, 9space's todsetfreq fix; tests fail on this).
 +    */
 +   if (mtx_trylock(&ring->mutex) == thrd_success) {
 +      const int64_t since = now - ring->last_notify;
