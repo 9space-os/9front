@@ -262,7 +262,7 @@ if [ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] &&
 			"test ! -x /tests/glwin || /tests/glwin 60 >[2=1]" \
 			"test ! -x /tests/glage || /tests/glage 300 >[2=1]" \
 			"test ! -x /tests/vkdraw || /tests/vkdraw 30 >/dev/null >[2=1] &" \
-			"sleep 8" \
+			"n=0; while(! grep -s '^scanout ctx' /shr/gpu/0/status && test \$n -lt 250){ sleep 0.1; n=\`{echo \$n+1 | hoc} }" \
 			"grep '^scanout' /shr/gpu/0/status" > "$TMPD/console3d" 2>&1
 	}
 	check "boot with virtio-gpu-gl (virgl, venus), run gpuctxtest" boot3d
