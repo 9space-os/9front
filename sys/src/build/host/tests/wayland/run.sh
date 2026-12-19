@@ -191,7 +191,8 @@ elif [ "${NOVK:-0}" = 0 ]; then
 	else
 		echo "FAIL vkcube --wsi wayland"; fail=1
 	fi
-	# Mesa 0038: a lost venus ring notify is said (its cause not known)
+	# Mesa 0037: a lost venus ring notify is said (the cause was the kernel's
+	# clock standing still, port/tod.c todsetfreq; tests/guest todtest)
 	if echo "$vk" | grep 'venus: ring .* notified again'; then
 		echo "FAIL venus: a lost ring notify"; fail=1
 	else

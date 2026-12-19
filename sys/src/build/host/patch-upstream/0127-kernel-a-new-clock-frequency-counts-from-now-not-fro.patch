@@ -1,0 +1,64 @@
+From 5d5065740b884f7e0684a779d2c71ce4069df0e3 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 19 Dec 2026 20:04:03 +0100
+Subject: [PATCH] kernel: a new clock frequency counts from now, not from the
+ last fixed point
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+todsetfreq replaced the multiplier that converts the fast ticks since
+tod.last into nanoseconds without first fixing the ticks so far, as
+todfix does. The time since tod.last, up to two seconds, was then
+converted anew: a frequency set lower made nsec and the time since boot
+jump forward by its share of it, one set higher made them stand still
+for as long (they never go back). timesync writes the frequency after
+each sample: on a QEMU guest its first correction was +0.1% about a
+minute after boot, so the clocks stood still for up to 2 ms.
+
+A program measuring short intervals with the time since boot (APE's
+CLOCK_MONOTONIC) then sees time stop: Mesa's venus driver suppresses
+ring notifies for half a millisecond after the last one and left its
+ring idle with commands in it.
+
+Now todsetfreq fixes the ticks so far at the old frequency first.
+Measured: six changes of 1% each moved the clocks by at most 10 µs
+against the ticks (1% of the millisecond measured after the change);
+before, they stood still for a whole millisecond or jumped by up to
+38 ms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sys/src/9/port/tod.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/sys/src/9/port/tod.c b/sys/src/9/port/tod.c
+index 9f48fc101..3bb1bfb81 100644
+--- a/sys/src/9/port/tod.c
++++ b/sys/src/9/port/tod.c
+@@ -95,6 +95,22 @@ todsetfreq(vlong f)
+ 	if (f <= 0)
+ 		panic("todsetfreq: freq %lld <= 0", f);
+ 	ilock(&tod);
++	/*
++	 * the ticks since the last fixed point at the old frequency
++	 * (as todfix): the new one counts from now. Else the time
++	 * since then was converted anew, and the clocks jumped
++	 * forward or stood still (uptime and nsec never go back) by
++	 * the change's share of up to two seconds: timesync sets the
++	 * frequency after each sample
++	 */
++	if(tod.multiplier != 0){
++		uvlong ticks = fastticks(nil);
++		uvlong ns = deltans(ticks);
++		if((vlong)(ticks - tod.last) > 0)
++			tod.last = ticks;
++		tod.bootoff += ns;
++		tod.off += ns;
++	}
+ 	tod.hz = f;
+ 
+ 	/* calculate multiplier for time conversion */
+-- 
+2.56.1
+

@@ -53,5 +53,5 @@ while read -r st name; do
 	esac
 done < <(grep -E '^(ok|FAIL) ' "$TMPD/log")
 sed -n 's/^ldbltest: skipped: //p' "$TMPD/log" | while read -r why; do skip "guest: ldbltest" "$why"; done
-grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|apetest|ape9test|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
+grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|todtest|apetest|ape9test|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
 done_tests

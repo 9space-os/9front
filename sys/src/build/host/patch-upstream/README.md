@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`.
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -244,6 +244,7 @@ change is then front's.
 | 0124 | sdmmc: sdswitchfunc reads the switch status before changing the clock (the SD spec's CMD6 order, as Linux) | spec conformance |
 | 0125 | kernel: the mount cache is coherent within the machine: a write drops what other opens of the file cached (with mount -C a reader kept a stale copy for good) | bug |
 | 0126 | sdmmc: one block by the single-block commands (CMD17/CMD24), with the same retries | spec conformance |
+| 0127 | kernel: a new clock frequency counts from now, not from the last fixed point (timesync's frequency made nsec and the time since boot stand still or jump) | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1458,3 +1459,21 @@ change). Compiled with 6c (pc64) and 8c (pc), and with gcc. Not compiled
 or tested here: the other hosts that use sdmmc (bcm, bcm64, imx8, zynq).
 Written on `upstream` (`15caf999e` before the rebase of 2026-12-17);
 exported 2026-12-17.
+
+### 0127 kernel: a new clock frequency counts from now, not from the last fixed point
+
+todsetfreq replaced the multiplier that converts the fast ticks since
+tod.last without fixing the ticks so far first, as todfix does: the time
+since tod.last (up to two seconds) was converted anew, and nsec and the
+time since boot jumped forward by the change's share of it, or stood
+still as long (they never go back). timesync writes the frequency after
+each sample; on a QEMU guest its first correction was +0.1% a minute
+after boot, so the clocks stood still for up to 2 ms. Found by Mesa's
+venus driver on 9space, which stamps its ring notifies with the time
+since boot (APE's CLOCK_MONOTONIC) and left a ring idle with commands in
+it. Shown by 9space's tests/guest todtest (the frequency set 1% up and
+down six times, the clocks against the ticks of a millisecond after it):
+before, the clocks stood still for the whole millisecond or jumped by up
+to 38 ms; after, at most 10 µs off (1% of that millisecond). Compiled with
+gcc (pc64) and run there (tests/guest, boot, gpu 211/211); not yet compiled with
+6c or 8c. Written on `upstream` (`5d5065740`); exported 2026-12-19.

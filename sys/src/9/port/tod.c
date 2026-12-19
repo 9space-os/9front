@@ -95,6 +95,22 @@ todsetfreq(vlong f)
 	if (f <= 0)
 		panic("todsetfreq: freq %lld <= 0", f);
 	ilock(&tod.Lock);
+	/*
+	 * the ticks since the last fixed point at the old frequency
+	 * (as todfix): the new one counts from now. Else the time
+	 * since then was converted anew, and the clocks jumped
+	 * forward or stood still (uptime and nsec never go back) by
+	 * the change's share of up to two seconds: timesync sets the
+	 * frequency after each sample (tests/guest todtest)
+	 */
+	if(tod.multiplier != 0){
+		uvlong ticks = fastticks(nil);
+		uvlong ns = deltans(ticks);
+		if((vlong)(ticks - tod.last) > 0)
+			tod.last = ticks;
+		tod.bootoff += ns;
+		tod.off += ns;
+	}
 	tod.hz = f;
 
 	/* calculate multiplier for time conversion */
