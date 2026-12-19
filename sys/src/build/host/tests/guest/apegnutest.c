@@ -1304,6 +1304,9 @@ ptychild(char *name)
 	n = read(0, buf, 1);
 	buf[n > 0 ? n : 0] = 0;
 	ptysay("cons[%s]\n", buf);
+	/* raw as cons(3)'s: Return's CR stays CR (ssh sends it on as typed) */
+	n = read(0, buf, 1);
+	ptysay("rawcr %02x\n", n == 1 ? (unsigned char)buf[0] : 0);
 	if(c >= 0)
 		close(c);
 	signal(SIGINT, ptyonint);
@@ -1420,6 +1423,8 @@ testpty(void)
 	check("consctl rawon (TIOCSCTTY bound it)", ptyexpect(m, "rawon 1", got, sizeof got), "%s", got);
 	write(m, "q", 1);
 	check("rawon: a byte, no echo", ptyexpect(m, "cons[q]", got, sizeof got) && strcmp(got, "\r\ncons[q]") == 0, "%s", got);
+	write(m, "\r", 1);
+	check("rawon: CR stays CR (no ICRNL: ssh sends Return as typed)", ptyexpect(m, "rawcr 0d", got, sizeof got), "%s", got);
 	check("SIGINT handler set", ptyexpect(m, "sig\r\n", got, sizeof got), "%s", got);
 	write(m, "\003", 1);
 	check("^C: interrupt to the note group (SIGINT)", ptyexpect(m, "int 1", got, sizeof got), "%s", got);

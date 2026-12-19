@@ -6,7 +6,10 @@
  * the terminal of the programs in it. For them it is /dev/cons: APE's
  * ioctl TIOCSCTTY binds pttyN on /dev/cons and pconsctlN on /dev/consctl
  * (rawon, rawoff as cons(3)), so native programs run in it as in a rio
- * window, POSIX programs with termios.
+ * window, POSIX programs with termios. Raw, as cons(3)'s, is the bytes as
+ * typed: no lines, no echo, and CR stays CR (ICRNL, INLCR, IGNCR off
+ * until rawoff; ssh(1) sends them on, and a far side's program takes NL
+ * for ^J, not Return).
  *
  * Between the two sides the line discipline: input is edited by lines
  * (ICANON: erase, kill, word erase, EOF), echoed (ECHO), CR made NL
@@ -142,6 +145,7 @@ struct Pty {
 	int	wgen;	/* the size's generation, for pwinchN */
 	Req	*wreads;	/* pwinchN's reads waiting for a change */
 	ulong	cookedl;	/* lflag before rawon */
+	ulong	cookedi;	/* iflag before rawon */
 	char	line[Maxline];
 	int	nline;
 	Rec	*in, *inlast;
@@ -773,7 +777,9 @@ consctl(Pty *p, Fid *fid, char *s)
 	if(strncmp(s, "rawon", 5) == 0){
 		if(!p->raw){
 			p->cookedl = p->lflag;
+			p->cookedi = p->iflag;
 			setlflag(p, p->lflag & ~(ICANON|ECHO));
+			p->iflag &= ~(ICRNL|INLCR|IGNCR);
 		}
 		if((fl & Fraw) == 0){
 			fl |= Fraw;
@@ -782,8 +788,10 @@ consctl(Pty *p, Fid *fid, char *s)
 	}else if(strncmp(s, "rawoff", 6) == 0){
 		if(fl & Fraw){
 			fl &= ~Fraw;
-			if(--p->raw == 0)
+			if(--p->raw == 0){
 				setlflag(p, p->cookedl);
+				p->iflag = p->cookedi;
+			}
 		}
 	}else if(strncmp(s, "winchon", 7) == 0){
 		if((fl & Fwinch) == 0){
@@ -1007,8 +1015,10 @@ fsdestroyfid(Fid *fid)
 		break;
 	case Qctl:
 		if((uintptr)fid->aux & Fraw){
-			if(--p->raw == 0)
+			if(--p->raw == 0){
 				setlflag(p, p->cookedl);
+				p->iflag = p->cookedi;
+			}
 		}
 		if((uintptr)fid->aux & Fwinch)
 			p->vtwinch--;

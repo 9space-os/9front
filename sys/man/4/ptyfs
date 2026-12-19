@@ -120,12 +120,20 @@ to the slave's
 turns
 .B ICANON
 and
-.B ECHO
+.BR ECHO ,
+and with them the input's mapping of carriage return and newline
+.RB ( ICRNL ,
+.BR INLCR ,
+.BR IGNCR ),
 off until
 .B rawoff
 or until that file is closed, as
 .IR cons (3)
-does.
+does: a raw reader gets the bytes as typed, Return as carriage return
+(as under
+.IR vt (1);
+.IR ssh (1)
+sends it on, and the far side's program takes it as Return, not as ^J).
 .PP
 When the master's last descriptor closes, the note group gets
 .B hangup
