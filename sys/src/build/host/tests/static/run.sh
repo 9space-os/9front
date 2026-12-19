@@ -164,14 +164,21 @@ check "GAS ports: no 6a/8a assembly in them" gasonly
 rcsyntax(){
 	local p9p=$PLAN9PORT bad=0 f
 	[ -x "$p9p/bin/rc" ] || { echo "no $p9p/bin/rc"; return 1; }
-	for f in sys/src/build/step/rc/*.rc sys/src/build/host/guest/boot/*.rc sys/src/build/host/tests/hw/*.rc sys/src/build/host/tests/hw/cat/*.rc sys/src/build/host/tests/hw/termrc sys/src/build/host/tests/gpu/*.rc \
+	# every test's rc script (a .rc, or #!/bin/rc without the suffix), not
+	# the copies run.sh scripts put into root/ for their guests
+	local tests
+	tests=$(find sys/src/build/host/tests -path '*/root' -prune -o -type f -print | sort |
+		while read -r f; do
+			case $f in *.rc) echo "$f" ;; *) head -c 9 "$f" | grep -q '^#!/bin/rc' && echo "$f" ;; esac
+		done)
+	for f in sys/src/build/step/rc/*.rc sys/src/build/host/guest/boot/*.rc $tests \
 		rc/bin/ccmk rc/bin/gccmk rc/bin/clangmk sys/lib/ccmk/lib.rc sys/lib/ccmk/bin/* sys/lib/ccmk/aux/*; do
 		{ echo 'fn __syntax {'; cat "$f"; echo; echo '}'; } |
 			PLAN9=$p9p "$p9p/bin/rc" 2>&1 | sed "s|/dev/stdin|$f|" | grep . && bad=1
 	done
 	return $bad
 }
-check "rc scripts (sys/src/build/step/rc, sys/src/build/host/guest/boot, sys/src/build/host/tests/hw, sys/src/build/host/tests/gpu, ccmk) parse" rcsyntax
+check "rc scripts (sys/src/build/step/rc, sys/src/build/host/guest/boot, every test's, ccmk) parse" rcsyntax
 
 # 8. the Rust crates 9front changed (sys/src/rust) are a generated mirror of
 #    toolchain/rust's (RUST_DIR in paths.env), whose patches are their
