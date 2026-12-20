@@ -498,7 +498,7 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 			error(Etoolong);
 
 		/* get a dummy file to put until it gets mounted */
-		nc = namec("#c/mordor", Aopen, OREAD, 0);
+		nc = namec("#c/mordor", Amount, 0, 0);
 		if(waserror()){
 			cclose(nc);
 			nexterror();
