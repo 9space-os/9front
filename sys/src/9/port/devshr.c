@@ -445,6 +445,12 @@ shrcreate(Chan *c, char *name, int omode, ulong perm)
 			cclose(nc);
 			nexterror();
 		}
+		nc = cunique(nc);
+		poperror();
+		if(waserror()){
+			cclose(nc);
+			nexterror();
+		}
 		nc = devtab[nc->type]->create(nc, name, omode, perm);
 		poperror();
 		cclose(c);
