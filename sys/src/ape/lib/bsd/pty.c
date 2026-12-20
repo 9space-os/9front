@@ -71,7 +71,13 @@ mkserver(void)
 		 */
 		_CLOSE(fd);
 		_REMOVE(fssrv);
-		switch(_RFORK(RFPROC|RFFDG)) {
+		/*
+		 * RFNOWAIT: ptyfs' first proc exits after posting the
+		 * service, and nobody waits for it: its wait message went
+		 * to the caller, whose wait(2) returned it as a child's
+		 * (with SIGCHLD a signal and a pid it never forked)
+		 */
+		switch(_RFORK(RFPROC|RFFDG|RFNOWAIT)) {
 		case -1:
 			return;
 		case 0:
