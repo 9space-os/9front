@@ -57,7 +57,7 @@ struct	stat {
 #define S_IFREG 0100000
 #define S_IFIFO 0010000
 #define S_IFLNK 0120000
-#define S_IFSOCK S_IFIFO
+#define S_IFSOCK 0140000	/* 9space: a socket's own (was S_IFIFO's: fstat tells them apart) */
 #endif
 
 #ifdef __cplusplus
@@ -83,8 +83,9 @@ extern int	lstat(const char *, struct stat *);	/* POSIX; libbsd */
 #if defined(__GNUC__) || defined(_APE_GNU)
 /* GCC port: <sys/stat.h> as POSIX has it: fchmod (libap), the
  * S_IF* file types APE has only with _BSD_EXTENSION (the same values), S_ISLNK
- * (only _RESEARCH_SOURCE; 9front has no symbolic links), S_ISSOCK (no sockets in
- * the file system), mkfifoat, fstatat and fchmodat (ap/gnu/at.c) */
+ * (only _RESEARCH_SOURCE; 9front has no symbolic links), S_ISSOCK (9space:
+ * fstat of a socket's descriptor, libbsd's, says S_IFSOCK; none in the file
+ * system), mkfifoat, fstatat and fchmodat (ap/gnu/at.c) */
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -103,13 +104,13 @@ extern int	fchmodat(int, const char *, mode_t, int);
 #define S_IFREG	0100000
 #define S_IFIFO	0010000
 #define S_IFLNK	0120000
-#define S_IFSOCK S_IFIFO
+#define S_IFSOCK 0140000
 #endif
 #ifndef S_ISLNK
 #define S_ISLNK(m)	(((m)&S__MASK) == 0120000)
 #endif
 #ifndef S_ISSOCK
-#define S_ISSOCK(m)	0
+#define S_ISSOCK(m)	(((m)&S__MASK) == 0140000)
 #endif
 #endif
 #endif

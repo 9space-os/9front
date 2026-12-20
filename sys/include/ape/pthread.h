@@ -111,6 +111,21 @@ extern int	pthread_equal(pthread_t, pthread_t);
 extern int	pthread_cancel(pthread_t);
 extern int	pthread_once(pthread_once_t *, void (*)(void));
 
+/*
+ * cleanup handlers: there is no cancellation, so they run at pthread_exit
+ * (last pushed first) and at pthread_cleanup_pop with a nonzero argument;
+ * the two are macros opening and closing a block, as POSIX allows
+ */
+struct __ptcb {
+	void	(*__f)(void *);
+	void	*__x;
+	struct __ptcb	*__next;
+};
+extern void	_pthread_cleanup_push(struct __ptcb *, void (*)(void *), void *);
+extern void	_pthread_cleanup_pop(struct __ptcb *, int);
+#define pthread_cleanup_push(f, x)	do { struct __ptcb __cb; _pthread_cleanup_push(&__cb, (f), (x));
+#define pthread_cleanup_pop(r)	_pthread_cleanup_pop(&__cb, (r)); } while(0)
+
 extern int	pthread_attr_init(pthread_attr_t *);
 extern int	pthread_attr_destroy(pthread_attr_t *);
 extern int	pthread_attr_setdetachstate(pthread_attr_t *, int);

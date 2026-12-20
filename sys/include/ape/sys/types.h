@@ -51,8 +51,10 @@ typedef struct fd_set {
 
 #if defined(__GNUC__) || defined(_APE_GNU)
 /* GCC port: the types of POSIX APE has not had: clockid_t (clock_gettime,
- * ap/gnu/c99time.c) and useconds_t (usleep) */
+ * ap/gnu/c99time.c) and useconds_t (usleep); 9space: suseconds_t, the
+ * type of struct timeval's tv_usec (long, as <sys/time.h> has it) */
 typedef int clockid_t;
 typedef unsigned int useconds_t;
+typedef long suseconds_t;
 #endif
 #endif /* __TYPES_H */

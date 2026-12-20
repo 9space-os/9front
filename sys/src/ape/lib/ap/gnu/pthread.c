@@ -89,6 +89,7 @@ struct __pthread {
 	int	state;
 	int	done;	/* semaphore: the thread is through */
 	jmp_buf	exitjmp;	/* pthread_exit: back to the proc's stack */
+	struct __ptcb	*cleanup;	/* pthread_cleanup_push's handlers, last first */
 	struct {
 		unsigned int	seq;
 		void	*val;
@@ -372,13 +373,29 @@ mainpidinit(void)
 /*
  * 9space: fork's child (plan9/fork.c) has one thread, the one that
  * forked (POSIX): it is main now, with no others on the list (the
- * copy's would be the parent's procs: exit's killothers ended them)
+ * copy's would be the parent's procs: exit's killothers ended them).
+ * It keeps that thread's values of the keys (thread-local storage, gcc's
+ * emutls: OCaml's domain state) and its cleanup handlers: before, the
+ * child lost them and faulted on the first thread-local variable.
  */
 void
 __pthread_forkchild(void)
 {
+	pthread_t self;
+	struct __ptcb *cleanup;
+	static char tsd[sizeof mainthread.tsd];	/* one fork at a time: the child's own copy */
+
+	self = _privates[0];	/* the forking thread's (the copy of its stack has the slot) */
+	cleanup = NULL;
+	if(self != NULL){
+		memmove(tsd, self->tsd, sizeof tsd);
+		cleanup = self->cleanup;
+	}else
+		memset(tsd, 0, sizeof tsd);
 	mainpid = getpid();
 	memset(&mainthread, 0, sizeof mainthread);
+	memmove(mainthread.tsd, tsd, sizeof tsd);
+	mainthread.cleanup = cleanup;
 	mainthread.pid = mainpid;
 	mainthread.state = Detached;
 	_privates[0] = &mainthread;
@@ -806,9 +823,14 @@ void
 pthread_exit(void *ret)
 {
 	pthread_t t;
+	struct __ptcb *cb;
 
 	t = pthread_self();
 	t->ret = ret;
+	while((cb = t->cleanup) != NULL){
+		t->cleanup = cb->__next;
+		cb->__f(cb->__x);
+	}
 	tsdclean(t);
 	if(t != &mainthread)
 		longjmp(t->exitjmp, 1);
@@ -816,6 +838,26 @@ pthread_exit(void *ret)
 	while(__atomic_load_n(&nthreads, __ATOMIC_SEQ_CST) > 1)
 		semwait(&mainthread.done);
 	exit(0);
+}
+
+void
+_pthread_cleanup_push(struct __ptcb *cb, void (*f)(void *), void *x)
+{
+	pthread_t t;
+
+	t = pthread_self();
+	cb->__f = f;
+	cb->__x = x;
+	cb->__next = t->cleanup;
+	t->cleanup = cb;
+}
+
+void
+_pthread_cleanup_pop(struct __ptcb *cb, int run)
+{
+	pthread_self()->cleanup = cb->__next;
+	if(run)
+		cb->__f(cb->__x);
 }
 
 /* no cancellation */

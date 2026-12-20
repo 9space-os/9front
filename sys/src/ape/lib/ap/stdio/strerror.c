@@ -98,10 +98,34 @@ strerror(int n)
 		return "Unknown error";
 }
 
+/* GNU's form, <string.h>'s with _GNU_SOURCE: the message, cut to fit */
 char *
 strerror_r(int n, char *buf, int len)
 {
 	strncpy(buf, strerror(n), len);
 	buf[len-1] = 0;
 	return buf;
+}
+
+/*
+ * 9space: POSIX's form, <string.h>'s strerror_r for gcc and clang without
+ * _GNU_SOURCE (as glibc's): 0, or ERANGE if the message did not fit
+ */
+int
+__xpg_strerror_r(int n, char *buf, size_t len)
+{
+	char *s;
+	size_t l;
+
+	if(len == 0)
+		return ERANGE;
+	s = strerror(n);
+	l = strlen(s);
+	if(l >= len){
+		memcpy(buf, s, len-1);
+		buf[len-1] = 0;
+		return ERANGE;
+	}
+	memcpy(buf, s, l+1);
+	return 0;
 }

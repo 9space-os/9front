@@ -17,6 +17,8 @@ _dirtostat(struct stat *s, Dir *d, Fdinfo *fi)
 	s->st_mode = d->mode&0777;
 	if(fi && (fi->flags&FD_ISTTY))
 		s->st_mode |= S_IFCHR;
+	else if(fi && (fi->flags&FD_ISSOCK))
+		s->st_mode |= 0140000;	/* 9space: S_IFSOCK (sys/stat.h has it with _BSD_EXTENSION) */
 	else if(d->mode & 0x80000000)
 		s->st_mode |= S_IFDIR;
 	else if(d->type == '|' || d->type == 's')

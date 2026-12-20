@@ -53,7 +53,8 @@
 			"_PREAD.S",
 			"_PWRITE.S",
 			"_TSEMACQUIRE.S",
-			"_SEGPROT.S"
+			"_SEGPROT.S",
+			"_NOTESTACK.S"
 		],
 		"Append": true,
 		"Clean": [

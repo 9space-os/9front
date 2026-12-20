@@ -10,6 +10,17 @@
 Fdinfo _fdinfo[OPEN_MAX];
 
 /*
+ * 9space: libbsd's socket, accept and socketpair mark their descriptors
+ * (_sock_newrock): fstat says S_IFSOCK for them, dup keeps the mark
+ */
+void
+__fdsocket(int fd)
+{
+	if(fd >= 0 && fd < OPEN_MAX)
+		_fdinfo[fd].flags |= FD_ISSOCK;
+}
+
+/*
    called from _envsetup, either with the value of the environment
    variable _fdinfo (from s to se-1), or with s==0 if there was no _fdinfo
 */

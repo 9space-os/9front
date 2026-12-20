@@ -46,6 +46,7 @@ typedef struct Fdinfo{
 #define FD_ISTTY	0x20
 #define FD_EVENTFD	0x40	/* GCC port: an eventfd (gnu/epoll.c): write goes to its pipe's other end */
 #define FD_TIMERFD	0x80	/* GCC port: a timerfd (gnu/epoll.c): read gives the count of expirations */
+#define FD_ISSOCK	0x100	/* 9space: a socket of libbsd's (__fdsocket): fstat says S_IFSOCK */
 
 #define MAXSIG SIGWINCH
 

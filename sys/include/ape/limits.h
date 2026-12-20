@@ -59,6 +59,7 @@
 #define _POSIX_STREAM_MAX		8
 #define	_POSIX_TIMER_MAX		32
 #define _POSIX_TZNAME_MAX		3
+#define _POSIX_LOGIN_NAME_MAX	9	/* 9space: POSIX's least; sysconf(_SC_LOGIN_NAME_MAX) is APE's */
 
 /* pedagogy: those that standard allows omitting are commented out */
 /*#define AIO_LIST_MAX _POSIX_AIO_LIST_MAX */

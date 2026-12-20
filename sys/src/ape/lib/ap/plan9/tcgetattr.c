@@ -235,7 +235,7 @@ tcflow(int, int)
 }
 
 int
-tcsendbreak(int)
+tcsendbreak(int, int)	/* 9space: POSIX's arguments, as declared */
 {
 	errno = ENOTTY;
 	return -1;

@@ -105,6 +105,16 @@
 #define TCSADRAIN 2
 #define TCSAFLUSH 3
 
+/* 9space: POSIX's queues for tcflush and actions for tcflow (both say
+ * ENOTTY: plan9/tcgetattr.c) */
+#define TCIFLUSH	0
+#define TCOFLUSH	1
+#define TCIOFLUSH	2
+#define TCOOFF	0
+#define TCOON	1
+#define TCIOFF	2
+#define TCION	3
+
 typedef unsigned long tcflag_t;
 typedef unsigned long speed_t;
 typedef unsigned char cc_t;
@@ -134,6 +144,7 @@ extern int tcsetpgrp(int, pid_t);
 extern int tcdrain(int);
 extern int tcflush(int, int);
 extern int tcflow(int, int);
+extern int tcsendbreak(int, int);	/* 9space: declared (ENOTTY) */
 #ifdef __cplusplus
 }
 #endif

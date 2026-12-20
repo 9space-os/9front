@@ -24,12 +24,17 @@ enum
 
 static struct protoent r;
 
-struct protoent *getprotobyname(const char *name) {
+/*
+ * ask cs(8) for the protocol's tuple (query: the database query, as
+ * "!protocol=tcp ipv4proto=*"): its names and its number
+ */
+static struct protoent*
+protoquery(char *query)
+{
 	int fd, i, m;
 	char *p, *bp;
 	int nn, na;
-	unsigned long x;
-	static char buf[1024], proto[1024];
+	static char buf[1024];
 	static char *nptr[Nname+1];
 
 	/* connect to server */
@@ -39,8 +44,7 @@ struct protoent *getprotobyname(const char *name) {
 		return 0;
 	}
 
-	/* construct the query, always expect a protocol# back */
-	snprintf(buf, sizeof buf, "!protocol=%s ipv4proto=*", name);
+	snprintf(buf, sizeof buf, "%s", query);
 
 	/* query the server */
 	if(write(fd, buf, strlen(buf)) < 0){
@@ -86,4 +90,24 @@ struct protoent *getprotobyname(const char *name) {
 		return 0;
 
 	return &r;
+}
+
+struct protoent*
+getprotobyname(const char *name)
+{
+	char q[256];
+
+	/* always expect a protocol# back */
+	snprintf(q, sizeof q, "!protocol=%s ipv4proto=*", name);
+	return protoquery(q);
+}
+
+/* 9space: by its number, the same query the other way round */
+struct protoent*
+getprotobynumber(int proto)
+{
+	char q[64];
+
+	snprintf(q, sizeof q, "!ipv4proto=%d protocol=*", proto);
+	return protoquery(q);
 }

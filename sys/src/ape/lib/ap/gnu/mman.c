@@ -13,6 +13,8 @@
  * unmapped before go back to the system at once (segfree(2): the heap's pages are
  * released, the addresses stay the block's). MAP_FIXED is not honoured (addr is
  * ignored, as before).
+ * 9space: a new mapping's whole pages are segfree(2)'s, not written: zeros
+ * without memory until touched.
  * 9space: protection (segprot(2): rights of single pages). mprotect gives pages the
  * rights asked for, PROT_NONE too; never write and execute at once (W^X: EACCES).
  * mmap takes PROT_NONE and PROT_EXEC (not with PROT_WRITE) the same way, and a
@@ -99,6 +101,25 @@ writeback(int fd, off_t off, char *p, size_t n)
 	return 0;
 }
 
+/*
+ * 9space: zeros in [p, p+n), p at a page: the whole pages go back to the
+ * system (segfree(2): touched again, they come back zero) instead of being
+ * written, so that a large reservation (OCaml's minor heaps, mmap PROT_NONE)
+ * costs no memory until it is used; only the last part page is written
+ */
+static void
+zeropages(char *p, size_t n)
+{
+	size_t whole;
+
+	whole = n & ~(size_t)(Pagesz-1);
+	if(whole > 0 && _SEGFREE(p, whole) == 0){
+		memset(p + whole, 0, n - whole);
+		return;
+	}
+	memset(p, 0, n);
+}
+
 /* prot's rights for segprot(2) */
 static int
 segprotof(int prot)
@@ -148,7 +169,7 @@ mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 		errno = ENOMEM;
 		return MAP_FAILED;
 	}
-	memset(p, 0, len);
+	zeropages(p, len);
 	b->base = p;
 	b->live = len;
 	b->busy = 0;

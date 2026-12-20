@@ -103,6 +103,25 @@ struct sigaction {
 #define SIG_UNBLOCK	2
 #define SIG_SETMASK	3
 
+/*
+ * 9space: sigaltstack, by notestack(2): the kernel takes the proc's notes
+ * on that stack.  APE has one note handler for every signal, so all of
+ * them run there, with SA_ONSTACK or without.
+ */
+#ifndef _SIZE_T
+#define _SIZE_T
+typedef unsigned long size_t;
+#endif
+typedef struct {
+	void	*ss_sp;
+	int	ss_flags;
+	size_t	ss_size;
+} stack_t;
+#define SS_ONSTACK	1
+#define SS_DISABLE	2
+#define MINSIGSTKSZ	2048
+#define SIGSTKSZ	8192
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -119,6 +138,8 @@ extern int sigaction(int, const struct sigaction *, struct sigaction *);
 extern int sigprocmask(int, sigset_t *, sigset_t *);
 extern int sigpending(sigset_t *);
 extern int sigsuspend(const sigset_t *);
+extern int sigaltstack(const stack_t *, stack_t *);
+extern int sigwait(const sigset_t *, int *);	/* 9space: declared; ENOSYS (plan9/sigsuspend.c) */
 
 #ifdef __cplusplus
 }

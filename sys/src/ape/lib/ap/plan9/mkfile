@@ -82,6 +82,7 @@ OFILES=\
 	setpgid.$O\
 	setsid.$O\
 	setuid.$O\
+	sigaltstack.$O\
 	signal.$O\
 	sigpending.$O\
 	sigprocmask.$O\

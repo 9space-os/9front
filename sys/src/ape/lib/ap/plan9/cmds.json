@@ -94,6 +94,7 @@
 			"setpgid.c",
 			"setsid.c",
 			"setuid.c",
+			"sigaltstack.c",
 			"signal.c",
 			"sigpending.c",
 			"sigprocmask.c",

@@ -169,7 +169,7 @@ extern pid_t tcgetpgrp(int);
 extern int tcsetpgrp(int, pid_t);
 #endif
 
-#ifdef _REENTRANT_SOURCE
+#if defined(_REENTRANT_SOURCE) && !defined(__GNUC__) && !defined(_APE_GNU)	/* gcc's and clang's: below */
 extern char *getlogin_r(char *, int);
 #endif
 
@@ -207,6 +207,17 @@ extern int	optind, opterr, optopt;
 #define _POSIX_THREADS			200809L
 #define _POSIX_TIMEOUTS			200809L
 #define _POSIX_READER_WRITER_LOCKS	200809L
+
+/* 9space: POSIX's getlogin_r (0 or an error number), libap's
+ * __posix_getlogin_r; APE's own (the name, kencc's with _REENTRANT_SOURCE)
+ * stays libap's getlogin_r */
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern int	getlogin_r(char *, size_t) __asm__("__posix_getlogin_r");
+#ifdef __cplusplus
+}
+#endif
 
 #define _SC_PAGESIZE		30
 #define _SC_PAGE_SIZE		_SC_PAGESIZE

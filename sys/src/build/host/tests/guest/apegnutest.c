@@ -11,7 +11,8 @@
  * with an APE program and rc in it (line editing, echo, raw modes, size,
  * interrupt, hangup, end of file); SIGCHLD; MSG_NOSIGNAL (EPIPE, no SIGPIPE);
  * fds past 96 and streams past FOPEN_MAX (9front-ng: OPEN_MAX is the kernel's);
- * the *at functions relative to a directory's descriptor (gnu/at.c).
+ * the *at functions relative to a directory's descriptor (gnu/at.c);
+ * pthread_cleanup_push/pop and sigaltstack (9space: notestack(2)).
  *
  * Output: one "ok name" or "FAIL name: detail" line per check, then
  * "apegnutest: N ok, M failed".
@@ -38,6 +39,7 @@
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <netdb.h>
 #include <sys/time.h>
 #include <time.h>
 #include <threads.h>
@@ -171,6 +173,35 @@ testmmap(void)
 	if(p != MAP_FAILED){
 		p[5] = 'x';
 		check("munmap", munmap(p, 10000) == 0, NULL);
+	}
+	/*
+	 * 9space: a new mapping's pages are segfree(2)'s, not written: a
+	 * reservation larger than the guest's memory (as OCaml's minor heaps)
+	 * costs nothing until touched, and memory malloc used before comes
+	 * back zero
+	 */
+	{
+		size_t big = (size_t)2048*1024*1024, i;
+		char *q;
+		int zero;
+
+		p = mmap(NULL, big, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+		check("mmap PROT_NONE of 2 GB (more than the memory)", p != MAP_FAILED, "%s", strerror(errno));
+		if(p != MAP_FAILED){
+			check("then a page of it read-write: zeros",
+				mprotect(p + big/2, 4096, PROT_READ|PROT_WRITE) == 0 && p[big/2] == 0 && p[big/2 + 4095] == 0, NULL);
+			check("munmap of it", munmap(p, big) == 0, NULL);
+		}
+		q = malloc(1<<20);
+		memset(q, 0x5a, 1<<20);
+		free(q);
+		p = mmap(NULL, (1<<20) + 100, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+		zero = p != MAP_FAILED;
+		for(i = 0; zero && i < (1<<20) + 100; i++)
+			zero = p[i] == 0;
+		check("mmap of memory malloc used before: zeros", zero, NULL);
+		if(p != MAP_FAILED)
+			munmap(p, (1<<20) + 100);
 	}
 	fd = open("/tmp/apegnutest", O_RDWR|O_CREAT|O_TRUNC, 0666);
 	if(fd < 0){
@@ -723,6 +754,64 @@ testposix(void)
 	check("strncasecmp(3)", strncasecmp("ABCx", "abcy", 3) == 0, NULL);
 	check("fsync", fsync(1) == 0, NULL);
 	check("getrlimit(RLIMIT_STACK)", getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur > 0, NULL);
+	/* 9space: POSIX's strerror_r without _GNU_SOURCE, as glibc's */
+	{
+		char eb[64], small[4];
+		int r;
+
+		r = strerror_r(ENOENT, eb, sizeof eb);
+		check("strerror_r (POSIX): 0 and the message", r == 0 && strcmp(eb, strerror(ENOENT)) == 0, "%d %s", r, eb);
+		r = strerror_r(ENOENT, small, sizeof small);
+		check("strerror_r (POSIX): ERANGE, cut", r == ERANGE && strlen(small) == sizeof small - 1, "%d", r);
+	}
+	/* 9space: POSIX's getlogin_r: 0 and getlogin's name, ERANGE if short */
+	{
+		char lb[64], tiny[1];
+		char *g;
+		int r;
+
+		r = getlogin_r(lb, sizeof lb);
+		g = getlogin();
+		check("getlogin_r (POSIX): 0, getlogin's name", r == 0 && g != NULL && strcmp(lb, g) == 0, "%d", r);
+		check("getlogin_r (POSIX): ERANGE", getlogin_r(tiny, sizeof tiny) == ERANGE, NULL);
+	}
+	/* 9space: fstat tells a socket (S_IFSOCK, its own value) from a pipe */
+	{
+		struct stat st;
+		int sv[2], p[2], s, d;
+
+		check("S_IFSOCK is not S_IFIFO", S_IFSOCK != S_IFIFO, NULL);
+		if(pipe(p) == 0){
+			check("fstat of a pipe: S_ISFIFO, not S_ISSOCK",
+				fstat(p[0], &st) == 0 && S_ISFIFO(st.st_mode) && !S_ISSOCK(st.st_mode), "%#o", (unsigned)st.st_mode);
+			close(p[0]);
+			close(p[1]);
+		}
+		if(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0){
+			check("fstat of a socketpair's end: S_ISSOCK", fstat(sv[0], &st) == 0 && S_ISSOCK(st.st_mode), "%#o", (unsigned)st.st_mode);
+			d = dup(sv[1]);
+			check("and of a dup of it", d >= 0 && fstat(d, &st) == 0 && S_ISSOCK(st.st_mode), "%#o", (unsigned)st.st_mode);
+			close(d);
+			close(sv[0]);
+			close(sv[1]);
+		}else
+			check("socketpair", 0, "%s", strerror(errno));
+		s = socket(AF_INET, SOCK_STREAM, 0);
+		check("fstat of a TCP socket: S_ISSOCK", s >= 0 && fstat(s, &st) == 0 && S_ISSOCK(st.st_mode), "%#o", (unsigned)st.st_mode);
+		if(s >= 0)
+			close(s);
+	}
+	/* 9space: getprotobynumber, cs(8)'s answer to getprotobyname turned round */
+	{
+		struct protoent *pe;
+		int num;
+
+		pe = getprotobyname("tcp");
+		check("getprotobyname(tcp)", pe != NULL && pe->p_proto == 6, "%d", pe ? pe->p_proto : -1);
+		num = pe != NULL ? pe->p_proto : 6;
+		pe = getprotobynumber(num);
+		check("getprotobynumber(6): tcp", pe != NULL && strcmp(pe->p_name, "tcp") == 0, "%s", pe ? pe->p_name : "nil");
+	}
 }
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -773,6 +862,223 @@ testthreads(void)
 	check("pthread_join", ok, NULL);
 	check("mutex: 4 x 20000", counter == 80000, "%ld", counter);
 	check("pthread_self in threads", others == 4, "%d", others);
+}
+
+/* 9space: pthread_cleanup_push/pop: pop(0) drops, pop(1) runs, pthread_exit
+ * runs the rest, last pushed first */
+static char cleanorder[8];
+static int ncleanorder;
+
+static void
+cleanup(void *v)
+{
+	cleanorder[ncleanorder++] = *(char*)v;
+}
+
+static void *
+cleanthread(void *v)
+{
+	static char a = 'a', b = 'b', c = 'c', d = 'd';
+
+	pthread_cleanup_push(cleanup, &a);
+	pthread_cleanup_push(cleanup, &b);
+	pthread_cleanup_push(cleanup, &c);
+	pthread_cleanup_pop(0);
+	pthread_cleanup_push(cleanup, &d);
+	pthread_cleanup_pop(1);
+	pthread_exit(v);
+	pthread_cleanup_pop(0);
+	pthread_cleanup_pop(0);
+	return NULL;
+}
+
+static void
+testcleanup(void)
+{
+	pthread_t t;
+	void *r;
+
+	r = NULL;
+	check("pthread_cleanup_push/pop, pthread_exit runs the rest",
+		pthread_create(&t, NULL, cleanthread, (void*)7) == 0 && pthread_join(t, &r) == 0 &&
+		r == (void*)7 && ncleanorder == 3 && memcmp(cleanorder, "dba", 3) == 0,
+		"%.*s", ncleanorder, cleanorder);
+}
+
+/*
+ * 9space: kill(2) of a signal already pending succeeds (POSIX), also when
+ * the proc's queue of notes is full (it said EPERM): a stopped child gets
+ * ten SIGUSR1, then a different note fails while the queue is full
+ */
+static volatile int usr1count;
+
+static void
+countusr1(int sig)
+{
+	usr1count++;
+}
+
+static void
+testkillpending(void)
+{
+	int p[2], i, ok, st, fd, last;
+	pid_t pid;
+	char buf[64], c;
+
+	if(pipe(p) < 0)
+		return;
+	pid = fork();
+	if(pid == 0){
+		/*
+		 * spins without system calls: a stop (ctl) takes it at a clock
+		 * interrupt (one sleeping in pause would never get to it)
+		 */
+		signal(SIGUSR1, countusr1);
+		write(p[1], "r", 1);
+		for(last = 0;;)
+			if(usr1count != last){
+				last = usr1count;
+				c = '0' + last;
+				write(p[1], &c, 1);
+			}
+	}
+	read(p[0], &c, 1);
+	snprintf(buf, sizeof buf, "/proc/%d/ctl", pid);
+	fd = open(buf, O_WRONLY);
+	ok = fd >= 0 && write(fd, "stop", 4) == 4;
+	check("stop the child", ok, "%s", strerror(errno));
+	for(i = 0; ok && i < 10; i++)
+		ok = kill(pid, SIGUSR1) == 0;
+	check("ten SIGUSR1 to a stopped proc: all posted", ok, "the %dth: %s", i, strerror(errno));
+	check("a different one with the queue full: fails", kill(pid, SIGUSR2) < 0, NULL);
+	if(fd >= 0){
+		write(fd, "start", 5);
+		close(fd);
+	}
+	/* delivered: once per note queued (5), not ten times */
+	sleep(1);
+	kill(pid, SIGKILL);
+	waitpid(pid, &st, 0);
+	close(p[1]);
+	i = 0;
+	while(read(p[0], &c, 1) == 1)
+		i = c - '0';
+	close(p[0]);
+	check("the child handled it, once per queued note", i >= 1 && i <= 5, "%d", i);
+}
+
+/*
+ * 9space: fork's child keeps the forking thread's values of pthread keys,
+ * from main and from a thread: the port gcc's __thread is emutls on them
+ * (this test's own build, the host gcc, has none: no __thread here)
+ */
+static pthread_key_t forkkey;
+
+static int
+forkkeeps(int v)
+{
+	pid_t pid;
+	int st;
+
+	pthread_setspecific(forkkey, (void*)(uintptr_t)v);
+	pid = fork();
+	if(pid == 0)
+		_exit(pthread_getspecific(forkkey) == (void*)(uintptr_t)v ? 0 : 1);
+	return pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+static void *
+forkthread(void *v)
+{
+	return (void*)(uintptr_t)forkkeeps(23);
+}
+
+static void
+testforktls(void)
+{
+	pthread_t t;
+	void *r;
+
+	pthread_key_create(&forkkey, NULL);
+	check("fork from main: the child keeps its key values", forkkeeps(17), NULL);
+	check("fork from a thread: the child keeps its values",
+		pthread_create(&t, NULL, forkthread, NULL) == 0 && pthread_join(t, &r) == 0 && r == (void*)1, NULL);
+}
+
+/*
+ * 9space: sigaltstack (notestack(2)): a handler runs on the stack set,
+ * which says SS_ONSTACK there and cannot be changed from it; a thread
+ * starts without one, a forked child keeps it
+ */
+static char *altbase;
+static volatile uintptr_t althere;
+static volatile int altflags, altchange;
+
+static void
+althandler(int sig)
+{
+	stack_t cur, nw;
+	char here;
+
+	althere = (uintptr_t)&here;
+	altflags = sigaltstack(NULL, &cur) == 0 ? cur.ss_flags : -1;
+	nw.ss_sp = altbase;
+	nw.ss_size = SIGSTKSZ;
+	nw.ss_flags = 0;
+	altchange = sigaltstack(&nw, NULL) < 0 && errno == EPERM;
+}
+
+static void *
+altthread(void *v)
+{
+	stack_t cur;
+
+	return (void*)(uintptr_t)(sigaltstack(NULL, &cur) == 0 && cur.ss_flags == SS_DISABLE);
+}
+
+static void
+testaltstack(void)
+{
+	struct sigaction sa;
+	stack_t ss, cur;
+	pthread_t t;
+	void *r;
+	int st;
+	pid_t pid;
+
+	check("sigaltstack: none at first", sigaltstack(NULL, &cur) == 0 && cur.ss_flags == SS_DISABLE, "%d", cur.ss_flags);
+	altbase = malloc(SIGSTKSZ);
+	ss.ss_sp = altbase;
+	ss.ss_size = MINSIGSTKSZ - 1;
+	ss.ss_flags = 0;
+	check("sigaltstack below MINSIGSTKSZ: ENOMEM", sigaltstack(&ss, NULL) < 0 && errno == ENOMEM, NULL);
+	ss.ss_size = SIGSTKSZ;
+	check("sigaltstack set", sigaltstack(&ss, NULL) == 0 && sigaltstack(NULL, &cur) == 0 &&
+		cur.ss_sp == altbase && cur.ss_size == SIGSTKSZ && cur.ss_flags == 0, NULL);
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = althandler;
+	sa.sa_flags = SA_ONSTACK;
+	sigaction(SIGUSR1, &sa, NULL);
+	raise(SIGUSR1);
+	check("the handler runs on the alternate stack",
+		althere > (uintptr_t)altbase && althere <= (uintptr_t)altbase + SIGSTKSZ,
+		"%#" PRIxPTR " not in %p+%d", althere, altbase, SIGSTKSZ);
+	check("SS_ONSTACK in the handler", altflags == SS_ONSTACK, "%d", altflags);
+	check("no change while on it: EPERM", altchange, NULL);
+	check("a thread starts without one",
+		pthread_create(&t, NULL, altthread, NULL) == 0 && pthread_join(t, &r) == 0 && r == (void*)1, NULL);
+	pid = fork();
+	if(pid == 0)
+		_exit(sigaltstack(NULL, &cur) == 0 && cur.ss_sp == altbase && cur.ss_flags == 0 ? 0 : 1);
+	check("a forked child keeps it", pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0, NULL);
+	ss.ss_flags = SS_DISABLE;
+	check("SS_DISABLE", sigaltstack(&ss, NULL) == 0 && sigaltstack(NULL, &cur) == 0 && cur.ss_flags == SS_DISABLE, NULL);
+	althere = 0;
+	raise(SIGUSR1);
+	check("then the handler runs on the stack it interrupted",
+		althere != 0 && (althere <= (uintptr_t)altbase || althere > (uintptr_t)altbase + SIGSTKSZ), NULL);
+	signal(SIGUSR1, SIG_DFL);
+	free(altbase);
 }
 
 /* main's locals shared with threads: main runs on shared memory (pthread.c's
@@ -1405,6 +1711,16 @@ testpty(void)
 	check("posix_openpt (ptyfs started)", m >= 0, "%s", strerror(errno));
 	if(m < 0)
 		return;
+	/*
+	 * ptyfs is no child of ours: its first proc ends after posting the
+	 * service, and its wait message came here (waitpid(-1) returned it,
+	 * the SIGCHLD watcher reported it as a child). Without the watcher
+	 * WNOHANG says 0 while there is no message, children or not.
+	 */
+	usleep(300000);
+	errno = 0;
+	pid = waitpid(-1, &st, WNOHANG);
+	check("ptyfs leaves no wait message: waitpid gives no pid", pid <= 0, "%d %d", pid, errno);
 	name = ptsname(m);
 	check("ptsname: /dev/pttyN", name != NULL && strncmp(name, "/dev/ptty", 9) == 0, "%s", name ? name : "nil");
 	check("grantpt, unlockpt", grantpt(m) == 0 && unlockpt(m) == 0, NULL);
@@ -2030,6 +2346,10 @@ main(int argc, char **argv)
 	testscm();
 	testposix();
 	testthreads();
+	testcleanup();
+	testforktls();
+	testkillpending();
+	testaltstack();
 	testlocals();
 	testselect();
 	testbuf();

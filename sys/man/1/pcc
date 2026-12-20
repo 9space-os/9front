@@ -165,6 +165,17 @@ While only one thread runs,
 .BR getc ,
 .B putc
 and their kin are the macros they were, without a lock.
+There is no cancellation
+.RB ( pthread_cancel
+fails with
+.BR ENOTSUP ):
+handlers of
+.B pthread_cleanup_push
+run at
+.B pthread_exit
+and at
+.B pthread_cleanup_pop
+with a nonzero argument.
 .BR exit ,
 .B _exit
 and

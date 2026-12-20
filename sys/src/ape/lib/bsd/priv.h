@@ -38,6 +38,7 @@ struct Rock
 
 extern Rock*	_sock_findrock(int, struct stat*);
 extern Rock*	_sock_newrock(int);
+extern void	__fdsocket(int);	/* 9space: libap's _fdinfo.c: fstat says S_IFSOCK */
 extern void	_sock_srvname(char*, char*);
 extern int	_sock_srv(char*, int, int*);
 extern int	_sock_data(int, char*, int, int, int, Rock**);

@@ -166,7 +166,7 @@ extern unsigned long	inet_addr(char*);
 extern int		inet_aton(char*, struct in_addr*);
 extern char*		inet_ntoa(struct in_addr);
 
-extern char*		inet_ntop(int af, void *src, char *dst, int size);
+extern char*		inet_ntop(int af, const void *src, char *dst, int size);	/* 9space: src const, as POSIX's */
 extern int		inet_pton(int af, char *src, void *dst);
 
 #define INET_ADDRSTRLEN		16

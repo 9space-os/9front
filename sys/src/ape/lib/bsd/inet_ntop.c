@@ -13,18 +13,18 @@
 #include <errno.h>
 
 char*
-inet_ntop(int af, void *src, char *dst, int size)
+inet_ntop(int af, const void *src, char *dst, int size)
 {
 	static unsigned char v4prefix[12] = {
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 		0x00, 0x00, 0xff, 0xff, };
 
-	unsigned char *p;
+	const unsigned char *p;
 	char *t;
 	int i;
 
 	if(af == AF_INET){
-		p = (unsigned char*)&(((struct in_addr*)src)->s_addr);
+		p = (const unsigned char*)&(((const struct in_addr*)src)->s_addr);
 Dot4:
 		if(size < INET_ADDRSTRLEN){
 			errno = ENOSPC;
@@ -39,7 +39,7 @@ Dot4:
 		return 0;
 	}
 
-	p = (unsigned char*)((struct in6_addr*)src)->s6_addr;
+	p = ((const struct in6_addr*)src)->s6_addr;
 	if(memcmp(p, v4prefix, 12) == 0){
 		p += 12;
 		goto Dot4;
