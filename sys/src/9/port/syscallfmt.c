@@ -264,6 +264,12 @@ syscallfmt(ulong syscallno, uintptr pc, uchar *list)
 		i[0] = ARG(list, int);
 		fmtprint(&fmt, "%#p %d", v, i[0]);
 		break;
+	case NOTESTACK:	/* 9space */
+		v = ARG(list, void*);
+		fmtprint(&fmt, "%#p ", v);
+		v = ARG(list, void*);
+		fmtprint(&fmt, "%#p", v);
+		break;
 	case SEGPROT:	/* 9space */
 		v = ARG(list, void*);
 		p = ARG(list, uintptr);

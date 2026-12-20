@@ -142,6 +142,13 @@ sysrfork(uchar *list)
 
 	p->nnote = 0;
  	p->notify = up->notify;
+	/* 9space: a proc sharing the memory must not take notes on the same stack */
+	if(flag & RFMEM)
+		p->notestack[0] = p->notestack[1] = 0;
+	else{
+		p->notestack[0] = up->notestack[0];
+		p->notestack[1] = up->notestack[1];
+	}
 	p->notified = 0;
 	p->notepending = 0;
 	p->lastnote = nil;
@@ -819,6 +826,7 @@ sysexec(uchar *list)
 	freenote(up->lastnote);
 	up->lastnote = nil;
 	up->notify = nil;
+	up->notestack[0] = up->notestack[1] = 0;
 	up->notified = 0;
 	up->noteureg = nil;
 	up->privatemem = 0;
@@ -1024,6 +1032,58 @@ sysnotify(uchar *list)
 		validaddr((uintptr)f, sizeof(void*), 0);
 	up->notify = f;
 	return 0;
+}
+
+/*
+ * 9space: notestack(2), the stack notes are taken on: notify's frame
+ * (the Ureg, the note, the handler's arguments) goes there instead of
+ * below the interrupted stack pointer, unless that is on it already.
+ * POSIX's sigaltstack: OCaml's fibers and Rust's guard pages need the
+ * handler off the stack that was running.
+ */
+uintptr
+sysnotestack(uchar *list)
+{
+	uintptr *nw, *old, v[2];
+
+	nw = ARG(list, uintptr*);
+	old = ARG(list, uintptr*);
+	if(nw != nil){
+		validaddr((uintptr)nw, 2*sizeof(uintptr), 0);
+		v[0] = nw[0];
+		v[1] = nw[1];
+		if(v[0] == 0 || v[1] == 0)
+			v[0] = v[1] = 0;
+		else if(v[0]+v[1] < v[0] || v[0]+v[1] > USTKTOP)
+			error(Ebadarg);
+	}
+	if(old != nil){
+		validaddr((uintptr)old, 2*sizeof(uintptr), 1);
+		old[0] = up->notestack[0];
+		old[1] = up->notestack[1];
+	}
+	if(nw != nil){
+		up->notestack[0] = v[0];
+		up->notestack[1] = v[1];
+	}
+	return 0;
+}
+
+/*
+ * where notify builds its frame: the top of notestack(2)'s stack if one
+ * is set and sp is not on it, else below sp as ever (256 bytes kept for
+ * debugging, the context that caused the note)
+ */
+uintptr
+notesp(uintptr sp)
+{
+	uintptr b, n;
+
+	b = up->notestack[0];
+	n = up->notestack[1];
+	if(n != 0 && (sp <= b || sp > b+n))
+		return b+n;
+	return sp - 256;
 }
 
 int

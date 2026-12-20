@@ -4,7 +4,7 @@
 # jc's layout, which the kernel reads (sys/src/9/riscv64/dat.h: ARG).
 # 9space's segattach, segfree and segflush take a usize length, which
 # the kernel reads as 8 bytes (port/sysproc.c); its segprot (9space's own
-# call) a usize length and an int.
+# call) a usize length and an int; notestack (its own too) two pointers.
 #	NAME (as in sys.h) sizes...
 SYSR1
 _ERRSTR 8
@@ -59,3 +59,4 @@ PWRITE 4 8 4 8
 TSEMACQUIRE 8 4
 _NSEC
 SEGPROT 8 8 4
+NOTESTACK 8 8

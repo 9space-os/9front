@@ -1118,6 +1118,8 @@ popnote(Ureg *u)
 	return up->lastnote->msg;
 }
 
+static int pendingnote(Proc*, char*);
+
 static Note*
 mknote(char *msg, int flag)
 {
@@ -1145,7 +1147,29 @@ pushnote(Proc *p, Note *n)
 		procinterrupt(p);
 		return 1;
 	}
+	/*
+	 * 9space: the queue is full, but the same note waits in it: it is
+	 * pending and will be delivered, so this one counts as posted (as a
+	 * POSIX signal already pending; APE's kill(2) said EPERM). A queue
+	 * with room is unchanged: each note is delivered.
+	 */
+	if(n->flag == NUser && pendingnote(p, n->msg)){
+		freenote(n);
+		return 1;
+	}
 	freenote(n);
+	return 0;
+}
+
+/* a note with msg is in p's queue (with p->debug) */
+static int
+pendingnote(Proc *p, char *msg)
+{
+	int i;
+
+	for(i = 0; i < p->nnote; i++)
+		if(p->note[i]->flag == NUser && strcmp(p->note[i]->msg, msg) == 0)
+			return 1;
 	return 0;
 }
 
@@ -1689,6 +1713,7 @@ kproc(char *name, void (*func)(void *), void *arg)
 
 	p->nnote = 0;
  	p->notify = nil;
+	p->notestack[0] = p->notestack[1] = 0;
 	p->notified = 0;
 	p->notepending = 0;
 	p->lastnote = nil;

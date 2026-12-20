@@ -97,6 +97,7 @@ Walkqid*	devwalk(Chan*, Chan*, char**, int, Dirtab*, int, Devgen*);
 int		devwstat(Chan*, uchar*, int);
 Dir*		dirchanstat(Chan *);
 int		donotify(Ureg*);
+uintptr		notesp(uintptr);
 int		dosyscall(ulong, Sargs*, uintptr*);
 void		drawactive(int);
 void		drawcmap(void);

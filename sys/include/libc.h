@@ -817,6 +817,13 @@ extern	int	segdetach(void*);
 extern	int	segflush(void*, usize);
 extern	int	segfree(void*, usize);
 extern	int	segprot(void*, usize, int);
+typedef struct Notestack Notestack;
+struct Notestack	/* 9space: notestack(2) */
+{
+	void	*base;
+	usize	len;	/* 0: none */
+};
+extern	int	notestack(Notestack*, Notestack*);
 extern	int	semacquire(int*, int);	/* GCC port: int*, the kernel's 32 bits (was long*: 64 bits under gcc) */
 extern	long	semrelease(int*, long);
 extern	int	sleep(long);

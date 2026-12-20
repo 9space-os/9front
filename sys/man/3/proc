@@ -222,6 +222,10 @@ The note should be less than
 .B ERRLEN-1
 characters long;
 the last character is reserved for a terminating NUL character.
+A process holds a few notes not yet delivered; when they are that many,
+a write fails, unless the same note waits among them (9space): then the
+write succeeds and the note is delivered once, as a POSIX signal already
+pending.
 A read of at least
 .B ERRLEN
 characters will retrieve the oldest note posted to the

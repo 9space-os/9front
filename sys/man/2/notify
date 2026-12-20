@@ -1,6 +1,6 @@
 .TH NOTIFY 2
 .SH NAME
-notify, noted, atnotify \- handle asynchronous process notification
+notify, noted, atnotify, notestack \- handle asynchronous process notification
 .SH SYNOPSIS
 .B #include <u.h>
 .br
@@ -14,6 +14,9 @@ int noted(int v)
 .PP
 .B
 int atnotify(int (*f)(void*, char*), int in)
+.PP
+.B
+int notestack(Notestack *new, Notestack *old)
 .SH DESCRIPTION
 When a process raises an exceptional condition such as dividing by zero
 or writing on a closed pipe, a
@@ -98,6 +101,53 @@ RISC-V calling conventions (\c
 .BR A0 ,
 .BR A1 ),
 on a stack aligned to 16 bytes; 9front's kernels do only the first.
+.PP
+The handler runs on the stack the process was on when the note came:
+the kernel puts the
+.BR Ureg ,
+the note and the handler's arguments 256 bytes below the interrupted
+stack pointer.
+In 9space
+.I notestack
+gives the process a stack of its own for this, as POSIX's
+.IR sigaltstack :
+.IP
+.EX
+typedef struct Notestack {
+	void	*base;
+	usize	len;	/* 0: none */
+} Notestack;
+.EE
+.PP
+If
+.I new
+is not nil, its
+.B base
+and
+.B len
+become the process's note stack; a nil
+.B base
+or a zero
+.B len
+takes it away.
+If
+.I old
+is not nil, the one before is stored there.
+While one is set, the kernel builds a note's frame at its top
+.RB ( base + len ),
+unless the stack pointer is on it already (a note taken in a handler).
+A note stack is the process's own:
+.IR fork (2)
+keeps it when the child gets a copy of the memory, not when it shares
+the memory
+.RB ( RFMEM :
+two processes must not take notes on one stack), and
+.IR exec (2)
+drops it.
+APE's
+.I sigaltstack
+sets it.
+.PP
 The
 .B Ureg
 argument is usually not needed; it is provided to help recover from traps such

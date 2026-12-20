@@ -134,6 +134,7 @@
 			"9syscall/tsemacquire.S",
 			"9syscall/_nsec.S",
 			"9syscall/segprot.S",
+			"9syscall/notestack.S",
 			"fmt/dofmt.c",
 			"fmt/dorfmt.c",
 			"fmt/errfmt.c",

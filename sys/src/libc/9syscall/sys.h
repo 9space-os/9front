@@ -51,3 +51,4 @@
 #define	TSEMACQUIRE	52
 #define _NSEC		53
 #define	SEGPROT		54
+#define	NOTESTACK	55

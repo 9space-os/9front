@@ -453,8 +453,7 @@ notify(Ureg *ureg, char *msg)
 	Ureg *nureg;
 	uintptr sp, str;
 
-	sp = ureg->sp;
-	sp -= 256;	/* debugging: preserve context causing problem */
+	sp = notesp(ureg->sp);	/* 9space: notestack(2), or 256 bytes below */
 	sp -= sizeof(Ureg);
 	/*
 	 * GCC port: the handler entered as a function the System V way too:

@@ -884,6 +884,7 @@ struct Proc
 	short	nnote;
 	short	notified;	/* sysnoted is due */
 	int	(*notify)(void*, char*);
+	uintptr	notestack[2];	/* 9space: notestack(2)'s base and length; length 0: none */
 
 	Lock	*lastlock;	/* debugging */
 	Lock	*lastilock;	/* debugging */

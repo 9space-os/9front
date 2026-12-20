@@ -460,8 +460,7 @@ notify(Ureg* ureg, char *msg)
 	Ureg *nureg;
 	ulong sp;
 
-	sp = ureg->usp;
-	sp -= 256;	/* debugging: preserve context causing problem */
+	sp = notesp(ureg->usp);	/* 9space: notestack(2), or 256 bytes below */
 	sp -= sizeof(Ureg);
 
 	if(!okaddr(sp-ERRMAX-4*BY2WD, sizeof(Ureg)+ERRMAX+4*BY2WD, 1))
