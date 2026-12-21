@@ -26,19 +26,20 @@
 # toolchain/go (GO_DIR; likewise: its out/$objtype from scripts/install.sh,
 # only if GO_OUT is set), and sys/src/build/host/guest/boot/clangproto /amd64/clang,
 # clang and lld of toolchain/clang (CLANG_DIR; its out/$objtype from build.sh
-# native and runtimes; only if CLANG_OUT is set); uiproto, vkproto, wlproto the ui
-# and gpu groups' files;
+# native and runtimes; only if CLANG_OUT is set), and sys/src/build/host/guest/boot/ocamlproto
+# /amd64/ocaml, OCaml of toolchain/ocaml (OCAML_DIR; its out/$objtype from scripts/install.sh;
+# only if OCAML_OUT is set); uiproto, vkproto, wlproto the ui and gpu groups' files;
 # sys/src/build/host/guest/proto.py expands the protos. Our
 # binaries carry DWARF (8l writes none) and are stripped. The guest's install script
 # (sys/src/build/host/guest/boot/mkdisk.rc; mkiso.rc, mkstick.rc) reads the result as /n/src9.
 #
 # PROFILE (sys/src/build/host/guest/profiles: minimal, gpu, ui, full; default full) leaves the
-# files of the groups it does not keep off; DEV (a list of gcc, rust, go, clang, e.g.
+# files of the groups it does not keep off; DEV (a list of gcc, rust, go, clang, ocaml, e.g.
 # DEV=gcc,rust; DEV=all; DEV= none) says which languages come along: gcc as /$objtype/gnu with
 # /$objtype/lib.gcc, Rust from RUST_OUT (default its out/$objtype), Go from GO_OUT,
-# clang from CLANG_OUT (likewise); Rust links with gcc, and clang with gcc's
-# /$objtype/lib.gcc (APE's libraries), so rust and clang take gcc along. Without DEV,
-# as before: gcc if it is built, Rust, Go and clang if RUST_OUT, GO_OUT, CLANG_OUT are set. MCP=1: the MCP server
+# clang from CLANG_OUT, OCaml from OCAML_OUT (likewise); Rust, clang and OCaml link with gcc,
+# so they take gcc along. Without DEV, as before: gcc if it is built, Rust, Go, clang and OCaml
+# if RUST_OUT, GO_OUT, CLANG_OUT, OCAML_OUT are set. MCP=1: the MCP server
 # (MCP_DIR, tools/mcp) as /$objtype/bin/9front-mcp, built with 9space's Go. BROWSER=1:
 # the browser (BROWSER_DIR: its out/$objtype, ./build.sh there) as /$objtype/bin/servoshell
 # and webfs-rs, /rc/bin/browser (browser(1)) and /sys/lib/browser (its licences, the MPL's
@@ -61,7 +62,7 @@
 #        sys/src/build/host/guest/stage-dist.sh dir
 set -e
 ROOT=${PLAN9:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
-. "$ROOT/sys/src/build/lib/paths.sh"	# GCC_DIR, RUST_DIR, GO_DIR, CLANG_DIR, MCP_DIR, KEEN_DIR, DISTFILES (the distribution's paths.env)
+. "$ROOT/sys/src/build/lib/paths.sh"	# GCC_DIR, RUST_DIR, GO_DIR, CLANG_DIR, OCAML_DIR, MCP_DIR, KEEN_DIR, DISTFILES (the distribution's paths.env)
 OUT=${1:?usage: stage-dist.sh dir}
 DIST=$ROOT/sys/lib/dist
 VIEW=$(mktemp -d)
@@ -123,13 +124,14 @@ mapfile -t omit < <(awk -v keep=" $keep " '/^[a-z]/ && $1 != "profile" && index(
 # the languages: DEV given, exactly those; else as before
 if [ -n "${DEV+set}" ]; then
 	dev=" $(echo "$DEV" | tr , ' ') "
-	for l in $dev; do case $l in gcc|rust|go|clang) ;; all) dev=" gcc rust go clang " ;; *) echo "stage-dist: DEV: no language $l (gcc, rust, go, clang)" >&2; exit 1 ;; esac; done
-	for l in rust clang; do
+	for l in $dev; do case $l in gcc|rust|go|clang|ocaml) ;; all) dev=" gcc rust go clang ocaml " ;; *) echo "stage-dist: DEV: no language $l (gcc, rust, go, clang, ocaml)" >&2; exit 1 ;; esac; done
+	for l in rust clang ocaml; do
 		case $dev in *" $l "*) case $dev in *" gcc "*) ;; *) dev="$dev gcc "; echo "stage-dist: $l links with gcc's files, gcc comes along" >&2 ;; esac ;; esac
 	done
 	case $dev in *" rust "*) RUST_OUT=${RUST_OUT:-$RUST_DIR/out/$A} ;; *) RUST_OUT= ;; esac
 	case $dev in *" go "*) GO_OUT=${GO_OUT:-$GO_DIR/out/$A} ;; *) GO_OUT= ;; esac
 	case $dev in *" clang "*) CLANG_OUT=${CLANG_OUT:-$CLANG_DIR/out/$A} ;; *) CLANG_OUT= ;; esac
+	case $dev in *" ocaml "*) OCAML_OUT=${OCAML_OUT:-$OCAML_DIR/out/$A} ;; *) OCAML_OUT= ;; esac
 fi
 lang(){ [ -z "${DEV+set}" ] || case $dev in *" $1 "*) return 0;; *) return 1;; esac; }
 langs="as built"
@@ -209,6 +211,15 @@ if [ -n "$GO_OUT" ]; then
 	[ -d "$GO_OUT/$A/go" ] || { echo "stage-dist: no $GO_OUT/$A/go" >&2; exit 1; }
 	ln -s "$GO_OUT/$A/go" "$VIEW/$A/go"
 	PROTOS+=("$ROOT/sys/src/build/host/guest/boot/goproto")
+fi
+# ocaml only if asked (OCAML_OUT=$OCAML_DIR/out/$objtype, its scripts/install.sh): an optional
+# install, else from its archive (ocaml-plan9-$objtype.tgz) on the installed system; as
+# /$objtype/ocaml. Its programs link with the gcc above (bind /$objtype/gnu/bin) and find
+# the standard library at /$objtype/ocaml/lib/ocaml (baked in, scripts/build.sh)
+if [ -n "$OCAML_OUT" ]; then
+	[ -d "$OCAML_OUT/$A/ocaml" ] || { echo "stage-dist: no $OCAML_OUT/$A/ocaml" >&2; exit 1; }
+	ln -s "$OCAML_OUT/$A/ocaml" "$VIEW/$A/ocaml"
+	PROTOS+=("$ROOT/sys/src/build/host/guest/boot/ocamlproto")
 fi
 # clang only if asked (CLANG_OUT=$CLANG_DIR/out/$objtype: build.sh native and
 # runtimes there), as /$objtype/clang: bin (clang, lld and their rc scripts), lib

@@ -7,7 +7,7 @@
 #	GROUP PATH		relative to the root, $objtype the architecture; a
 #				directory: all of it
 #
-# The languages (gcc, Rust, Go: DEV=) are an option of every profile, not a group.
+# The languages (gcc, Rust, Go, clang, OCaml: DEV=) are an option of every profile, not a group.
 
 profile	minimal
 profile	gpu	gpu
