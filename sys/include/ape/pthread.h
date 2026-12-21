@@ -144,6 +144,13 @@ extern int	pthread_mutexattr_destroy(pthread_mutexattr_t *);
 extern int	pthread_mutexattr_settype(pthread_mutexattr_t *, int);
 extern int	pthread_mutexattr_gettype(const pthread_mutexattr_t *, int *);
 
+/* 9space: process-shared mutexes. ape's mutexes are semaphores in shared
+ * memory (rfork RFMEM), so PTHREAD_PROCESS_SHARED is a no-op (the mutex
+ * is already shareable). */
+#define PTHREAD_PROCESS_PRIVATE	0
+#define PTHREAD_PROCESS_SHARED	1
+extern int	pthread_mutexattr_setpshared(pthread_mutexattr_t *, int);
+
 extern int	pthread_cond_init(pthread_cond_t *, const pthread_condattr_t *);
 extern int	pthread_cond_destroy(pthread_cond_t *);
 extern int	pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
@@ -181,6 +188,15 @@ extern int	pthread_setname_np(pthread_t, const char *);
 extern int	pthread_key_delete(pthread_key_t);
 extern void	*pthread_getspecific(pthread_key_t);
 extern int	pthread_setspecific(pthread_key_t, const void *);
+
+/* 9space: no cancellation (pthread_cancel says ENOTSUP); setcancelstate
+ * is a no-op so that programs that disable cancellation link and run. */
+#define PTHREAD_CANCEL_ENABLE		0
+#define PTHREAD_CANCEL_DISABLE		1
+#define PTHREAD_CANCEL_DEFERRED		0
+#define PTHREAD_CANCEL_ASYNCHRONOUS	1
+extern int	pthread_setcancelstate(int, int *);
+extern int	pthread_setcanceltype(int, int *);
 
 #ifdef __cplusplus
 }

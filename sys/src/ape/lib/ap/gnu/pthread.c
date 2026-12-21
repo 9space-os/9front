@@ -867,6 +867,26 @@ pthread_cancel(pthread_t t)
 	return ENOTSUP;
 }
 
+/* 9space: no cancellation; setcancelstate is a no-op (dune and others
+ * disable cancellation before fork/exec; there is nothing to cancel). */
+int
+pthread_setcancelstate(int state, int *oldstate)
+{
+	if(oldstate)
+		*oldstate = PTHREAD_CANCEL_DISABLE;
+	return 0;
+}
+
+/* 9space: no cancellation; setcanceltype is a no-op too (SDL3 and others
+ * set PTHREAD_CANCEL_ASYNCHRONOUS as a hint; there is nothing to cancel). */
+int
+pthread_setcanceltype(int type, int *oldtype)
+{
+	if(oldtype)
+		*oldtype = PTHREAD_CANCEL_DEFERRED;
+	return 0;
+}
+
 int
 pthread_attr_init(pthread_attr_t *a)
 {
@@ -1060,6 +1080,17 @@ int
 pthread_mutexattr_gettype(const pthread_mutexattr_t *a, int *type)
 {
 	*type = a->__type;
+	return 0;
+}
+
+/* 9space: process-shared mutexes. ape's mutexes are semaphores in shared
+ * memory (rfork RFMEM), so they are already shareable; setpshared is a
+ * no-op. */
+int
+pthread_mutexattr_setpshared(pthread_mutexattr_t *a, int pshared)
+{
+	(void)a;
+	(void)pshared;
 	return 0;
 }
 

@@ -110,6 +110,12 @@ extern unsigned int sleep(unsigned int);
 extern pid_t fork(void);
 #endif
 
+/* 9space: vfork on plan9 is fork (fork copies the address space; safe
+ * for spawn+exec, which is all vfork is used for). */
+#ifdef __TYPES_H
+extern pid_t vfork(void);
+#endif
+
 /* process environment */
 extern char *getlogin(void);
 extern char *cuserid(char *);
@@ -133,6 +139,11 @@ extern pid_t setsid(void);
 
 /* files and directories */
 extern int chdir(const char *);
+
+/* 9space: fchdir via /fd/<n> (the path to fd n); plan9 has no fd-based
+ * cwd syscall, but /fd/<n> is a path that resolves to the fd's file. */
+extern int fchdir(int);
+
 extern int chroot(const char *);
 extern int link(const char *, const char *);
 extern char *getcwd(char *, size_t);

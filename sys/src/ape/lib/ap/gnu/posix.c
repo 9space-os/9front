@@ -241,3 +241,22 @@ strsignal(int sig)
 	snprintf(buf, sizeof buf, "signal %d", sig);
 	return buf;
 }
+
+/* 9space: vfork is fork on plan9 (fork copies the address space; safe
+ * for spawn+exec, which is all vfork is used for). */
+pid_t
+vfork(void)
+{
+	return fork();
+}
+
+/* 9space: fchdir via /fd/<n> (the path to fd n). plan9 has no fd-based
+ * cwd syscall, but /fd/<n> is a path that resolves to the fd's file. */
+int
+fchdir(int fd)
+{
+	char buf[32];
+
+	snprintf(buf, sizeof buf, "/fd/%d", fd);
+	return chdir(buf);
+}
