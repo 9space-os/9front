@@ -22,7 +22,7 @@ done
 end=$((SECONDS + ${PROMPTWAIT:-300}))
 while [ $SECONDS -lt $end ]; do
 	sleep 0.5
-	out=$(tail -c +$((start + 1)) "$log" | tr -d '\r')
+	out=$(tail -c +$((start + 1)) "$log" | tr '\r' '\n')	# \r a line break: progress displays redraw with it
 	case ${out##*$'\n'} in
 	*'% '|*'# ')	[ "$out" != "${out%%$'\n'*}" ] && break ;;	# a prompt after the echoed line
 	esac

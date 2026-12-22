@@ -2471,3 +2471,9 @@ Plan in ../9front-ui PLAN §12 (Entscheidung: eigener Server `wlsys` in C auf AP
   Neu gebaut: libap, dann der ape-Schritt (SDL3, Mesa, foot, wlsys, cxxwidgets), amd64 mit dem Cross-gcc.
 - **`DEV=all` mit ocaml (hebt den Satz „OCaml ist nicht in `DEV=all`" vom Eintrag oben 2026-12-21 auf):** `DEV=all` = `gcc rust go clang ocaml` (`stage-dist.sh`; in `mkcd` wird `all` darauf erweitert, Namensprüfung, Usage; nix lehnt clang und ocaml weiterhin ab). `build-toolchains`' Default bleibt `gcc,rust,go,clang` — `mkcd full` mit `all` braucht vorher `build-toolchains -only ocaml` (Kommentar in mkcd und im Wiki, nicht erzwungen). `build-all` unverändert: gibt OCAML_OUT nur weiter, wenn der Compiler gebaut ist.
 - **Statische Tests:** 22 bestanden.
+
+## 2026-12-22: boot-cli.sh: \r als Zeilengrenze (Prompt nach Fortschrittsanzeige)
+
+- **Der Gast-Test von dune hing** (build lief durch, die Antwort nie): dunes Fortschrittsanzeige zeichnet mit `\r` neu und endet ohne Zeilenvorschub; rc's Prompt folgt dem `\r` in derselben Zeile. `boot-cli.sh` stripped in `prompted`, `replied` und der Prompt-Aufnahme alle `\r` (`tr -d '\r'`), `replied` verlangt den Prompt nach einem `\n` → matcht nie; nach CMDWAIT wird der ganze Anhang zum „Prompt", die nächste Zeile antwortet nie → SIGTERM.
+- **Fix:** `tr '\r' '\n'` an den drei Stellen (`prompted`, `replied`, Prompt-Aufnahme); ebenso `guest-cmd.sh` (Lesbarkeit). `\r` wird nur zu Zeilengrenzen; verankerte Muster (`# ` am Ende, `\n`+Prompt) matchen weiter, was vorher matchte. Unverändert: nvram-Schleife, WAITFOR, End-Dump.
+- **Verifiziert:** Gastlauf mit `UFS_EXTRA=cache/ocaml-guest`: `dune build` (28,8 s, 8 Aufträge, „Saving workspace cache…"), `hello.exe` druckt „Hello, world!", `echo ocaml-guest-test-done` antwortet. Statisch 22/22; OCaml-Tests 20/20 (neu: `tests/prog/sigunavail.ml`, `Sys.signal` wirft `Invalid_argument`).

@@ -423,21 +423,25 @@ for cmd in ({'execute': 'qmp_capabilities'}, {'execute': 'cont'}):
 	f.readline()
 PY
 # type a line only when rc prompts for it (term% , sysname# ): input that
-# arrives while init and cpurc/termrc still run gets lost
+# arrives while init and cpurc/termrc still run gets lost. \r counts as a
+# line break: a command's progress display redraws with \r (dune), and rc's
+# prompt follows it without a newline
 prompted(){
 	local log
-	log=$(tr -d '\r' < "$CLI_DIR/console.log")
+	log=$(tr '\r' '\n' < "$CLI_DIR/console.log")
 	case ${log##*$'\n'} in
 	*'% '|*'# ')	return 0 ;;
 	esac
 	return 1
 }
 # rc prompted since the console log had $1 bytes: its prompt $2 begins a
-# line after the echoed input line. Anywhere, not only at the end: a
-# command in the background (cmd &) may write after the prompt.
+# line after the echoed input line (\r counts as a line break: a progress
+# display redraws with \r, and rc's prompt follows without a newline).
+# Anywhere, not only at the end: a command in the background (cmd &) may
+# write after the prompt.
 replied(){
 	local out
-	out=$(tail -c +$(($1 + 1)) "$CLI_DIR/console.log" | tr -d '\r')
+	out=$(tail -c +$(($1 + 1)) "$CLI_DIR/console.log" | tr '\r' '\n')
 	case $out in
 	*$'\n'"$2"*)	return 0 ;;
 	esac
@@ -496,7 +500,7 @@ for c in "${cmds[@]}"; do
 	fi
 	# rc's prompt as it stands at the end of the log (it may change)
 	if [ $ready = 0 ] && prompted; then
-		prompt=$(tr -d '\r' < "$CLI_DIR/console.log")
+		prompt=$(tr '\r' '\n' < "$CLI_DIR/console.log")
 		prompt=${prompt##*$'\n'}
 	fi
 	ready=0
