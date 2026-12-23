@@ -1,4 +1,4 @@
-version 3.5.2
-url https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz
-sha256 f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc
-tar $DISTFILES/libffi-3.5.2.tar.gz
+version 3.8.3
+url https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz
+sha256 ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2
+tar $DISTFILES/libffi-3.8.3.tar.gz
