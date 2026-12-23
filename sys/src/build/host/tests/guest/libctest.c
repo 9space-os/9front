@@ -265,8 +265,14 @@ testnotifynil(void)
  * memory (RFMEM: libthread's, rio's) and calls notify(nil) does not take
  * it away (the gcc port's trampoline kept one handler for them all: the
  * other died at pc 0); and it is entered as a System V function: the
- * stack 16-byte aligned in its frame
+ * stack 16-byte aligned in its frame (386: 4, as its code is compiled
+ * for: -mincoming-stack-boundary=2, a function that needs more aligns itself)
  */
+#ifdef __i386__
+#define STACKALIGN 4
+#else
+#define STACKALIGN 16
+#endif
 static int sharedok;
 
 static void
@@ -276,7 +282,7 @@ sharedhandler(void*, char *msg)
 
 	fp = (uintptr)__builtin_frame_address(0);
 	if(strcmp(msg, "shared") == 0)
-		sharedok = (fp & 15) == 0 ? 1 : 2;
+		sharedok = (fp & (STACKALIGN-1)) == 0 ? 1 : 2;
 	noted(NCONT);
 }
 
