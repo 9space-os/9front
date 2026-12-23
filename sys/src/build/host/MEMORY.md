@@ -2483,3 +2483,9 @@ Plan in ../9front-ui PLAN §12 (Entscheidung: eigener Server `wlsys` in C auf AP
 - **`fchdir`** wechselte nach `/fd/n`, das kein Verzeichnis ist: immer ENOTDIR. Jetzt zum Namen des Deskriptors (`fd2path`, `ap/gnu/at.c`, `dirpath` gemeinsam mit den `*at`-Funktionen).
 - **`fcntl`** `F_SETLK`/`F_SETLKW`/`F_GETLK` sagten EINVAL (opam brach bei `lockf` ab). Jetzt gewährt wie `flock`; `F_GETLK` sagt `F_UNLCK`. **Unterschied zu 9front.** Die Sperren halten keinen anderen Prozess ab: Plan 9 hat keine beratenden Sperren. Servos SQLite nimmt weiter `unix-none`.
 - **Tests:** `apegnutest` prüft beides (`at: fchdir`, `fcntl: locks granted`). `libap.a` bisher nur für amd64 neu gebaut.
+
+## 2026-12-23: stage-dist: APEs Kopfdateien nach Inhalt statt nach Zeit
+
+- **Anlass:** ein geänderter Kommentar in `sys/include/ape/unistd.h` (c7d512c9d) sperrte `mkupdate` für amd64: `apefresh` verlangte neue `libc++` für amd64, 386 und arm64 (clang bringt die Laufzeiten der anderen Maschinen mit). `mkcd` prüft dasselbe (dasselbe `stage-dist.sh`).
+- **Jetzt:** `sys/src/build/lib/apeheaders.py sum` schreibt je Kopfdatei eine Prüfsumme ohne Kommentare und Leerraum; `build.sh` von toolchain/gcc (`native`) und toolchain/clang (`runtimes`, `native`) legen sie vor dem Übersetzen an und nach dem Bau als `out/$objtype/apeheaders.STAGE` ab, `apefresh` vergleicht (`check`) und nennt die geänderten Dateien. `libap.a` zählt weiter nach der Zeit. Ohne Prüfsummen (ein Bau von vorher) lehnt `apefresh` ab.
+- 386 und arm64: `apeheaders.runtimes` für die `libc++` vom 2026-12-21 nachgetragen (Kopfdateien von 8bfacd7e4 gleich den heutigen bis auf den Kommentar). riscv64 und die nativen Toolchains von 386/arm64 haben noch keine: beim nächsten `build.sh native` bzw. `runtimes`.

@@ -143,41 +143,30 @@ for f in "$ROOT"/$A/*; do ln -s "$f" "$VIEW/.$A/$(basename "$f")"; done
 rm "$VIEW/$A"; mv "$VIEW/.$A" "$VIEW/$A"
 # the native toolchain (GCC_DIR: build.sh native) as /$objtype/gnu
 GCC_OUT=${GCC_OUT:-$GCC_DIR/out/$A}
-# apefresh FILE HOW: a native program linked over APE statically, its
+# apefresh FILE SUMS HOW: a native program linked over APE statically, its
 # objects compiled before a change of APE's headers, may be linked again
 # with the new libap: old struct layouts against new code (2026-11-26:
 # toolchain/gcc's ld with the old struct stat crashed when it overwrote a
-# file). No CD or update when FILE is older than APE's headers or libap
-# (a fix in libap reaches the program only by linking it again: _dirfstat,
-# patch-upstream 0067); HOW names the rebuild. gcc and binutils (build.sh
-# native relinks with the tree's libap); clang and lld (likewise). Not
-# Rust's rustc: its APE is its own
+# file). No CD or update when APE's headers are not those FILE was compiled
+# over, or libap is newer than FILE (a fix in libap reaches the program only
+# by linking it again: _dirfstat, patch-upstream 0067); HOW names the
+# rebuild. gcc and binutils (build.sh native relinks with the tree's libap);
+# clang and lld (likewise). Not Rust's rustc: its APE is its own
 # renamed copy (toolchain/rust's ape9), compiled and linked with it.
-# apefresh -a FILE HOW [MACHINE]: an archive compiled over APE's headers
+# SUMS: the headers' sums the build kept (sys/src/build/lib/apeheaders.py:
+# without comments, so that a changed comment asks for no rebuild).
+# apefresh -a FILE SUMS HOW [MACHINE]: an archive compiled over APE's headers
 # (libc++.a): only the headers count, the program it goes into links
 # the current libap. MACHINE: whose APE (default $A)
-# APE's headers are its own, as branch gcc has them (9front's and the
-# port's): not what other parts install beside them on main (Mesa's
-# vulkan, EGL, GL; SDL3, GLFW, freetype2, Wayland's, libffi's, libui's
-# ui.hh), which gcc, binutils, clang and lld never include (a change to
-# libui stopped every update until a relink). APE's own on main alone
-# (epoll, timerfd: gnu/) come with a new libap.a, which counts for a
-# program. Without the branch: all of them.
-apeheaders(){
-	local m=$1
-	if git -C "$ROOT" rev-parse -q --verify gcc >/dev/null 2>&1; then
-		git -C "$ROOT" ls-tree -r --name-only gcc -- sys/include/ape "$m/include/ape" | sed "s|^|$ROOT/|"
-	else
-		find "$ROOT/sys/include/ape" "$ROOT/$m/include/ape" -type f
-	fi
-}
 apefresh(){
-	local stale lib=1
+	local diff lib=1 ap
 	[ "$1" != -a ] || { lib=; shift; }
-	local m=${3:-$A}
-	stale=$( { apeheaders "$m"; [ -n "$lib" ] && echo "$ROOT/$m/lib.gcc/ape/libap.a"; } |
-		while read -r f; do [ -f "$f" ] && [ "$f" -nt "$1" ] && { echo "$f"; break; }; done; true)	# set -e: no match is no error
-	[ -z "$stale" ] || { echo "stage-dist: $1 is older than APE's ${stale#$ROOT/}: build it again ($2)" >&2; exit 1; }
+	local m=${4:-$A}
+	[ -s "$2" ] || { echo "stage-dist: no $2 (the APE headers $1 was compiled over): build it again ($3)" >&2; exit 1; }
+	diff=$("$ROOT/sys/src/build/lib/apeheaders.py" check "$ROOT" "$m" "$2") ||
+		{ echo "stage-dist: APE's headers are not those $1 was compiled over: build it again ($3):" >&2; echo "$diff" | sed 's/^/	/' >&2; exit 1; }
+	ap=$m/lib.gcc/ape/libap.a
+	[ -z "$lib" ] || [ ! "$ROOT/$ap" -nt "$1" ] || { echo "stage-dist: $1 is older than APE's $ap: build it again ($3)" >&2; exit 1; }
 }
 # gccproto: /$objtype/lib.gcc, gcc's archives (with gcc); uiproto: the desktop's files
 # of the main branch (TrueType fonts, themes, wbar's menu; the ui group)
@@ -188,7 +177,7 @@ if ! lang gcc; then
 	:
 elif [ -d "$GCC_OUT/$A/gnu" ]; then
 	# its ld is the oldest part (binutils first)
-	apefresh "$GCC_OUT/$A/gnu/bin/ld" "toolchain/gcc: objtype=$A ./build.sh native"
+	apefresh "$GCC_OUT/$A/gnu/bin/ld" "$GCC_OUT/apeheaders.native" "toolchain/gcc: objtype=$A ./build.sh native"
 	ln -s "$GCC_OUT/$A/gnu" "$VIEW/$A/gnu"
 	PROTOS+=("$ROOT/sys/src/build/host/guest/boot/gnuproto")
 elif [ -n "${DEV+set}" ]; then
@@ -244,8 +233,8 @@ if [ -n "$CLANG_OUT" ]; then
 	C=$CLANG_OUT/$A/clang
 	[ -x "$C/bin/clang" ] || { echo "stage-dist: no $C/bin/clang (toolchain/clang: objtype=$A ./build.sh native)" >&2; exit 1; }
 	[ -f "$C/lib/libc++.a" ] && [ -d "$C/include" ] || { echo "stage-dist: no $C/lib or include (toolchain/clang: objtype=$A ./build.sh runtimes)" >&2; exit 1; }
-	apefresh "$C/bin/clang" "toolchain/clang: objtype=$A ./build.sh native"
-	apefresh -a "$C/lib/libc++.a" "toolchain/clang: objtype=$A ./build.sh runtimes"
+	apefresh "$C/bin/clang" "$CLANG_OUT/apeheaders.native" "toolchain/clang: objtype=$A ./build.sh native"
+	apefresh -a "$C/lib/libc++.a" "$CLANG_OUT/apeheaders.runtimes" "toolchain/clang: objtype=$A ./build.sh runtimes"
 	mkdir -p "$VIEW/$A/clang"
 	ln -s "$C/bin" "$VIEW/$A/clang/bin"
 	ln -s "$C/include" "$VIEW/$A/clang/include"
@@ -258,7 +247,7 @@ if [ -n "$CLANG_OUT" ]; then
 		R=$CLANG_DIR/out/$X/$X/clang
 		[ -f "$R/lib/libc++.a" ] || { echo "stage-dist: clang for $X left out: no $R/lib (toolchain/clang: objtype=$X ./build.sh runtimes)" >&2; continue; }
 		[ -f "$ROOT/$X/lib.gcc/libc.a" ] && [ -f "$ROOT/$X/plan9.ld" ] || { echo "stage-dist: clang for $X left out: no $X/lib.gcc or plan9.ld (CC=gcc ARCH=$X build.exe)" >&2; continue; }
-		apefresh -a "$R/lib/libc++.a" "toolchain/clang: objtype=$X ./build.sh runtimes" $X
+		apefresh -a "$R/lib/libc++.a" "$CLANG_DIR/out/$X/apeheaders.runtimes" "toolchain/clang: objtype=$X ./build.sh runtimes" $X
 		rm "$VIEW/$X"
 		mkdir -p "$VIEW/$X/clang" "$VIEW/$X/lib.gcc/ape"
 		for f in "$ROOT"/$X/*; do
