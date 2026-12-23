@@ -216,12 +216,13 @@ testmmap(void)
 	 * back zero
 	 */
 	{
-		size_t big = (size_t)2048*1024*1024, i;
+		/* 386: a segment has at most 1984 MB (pc/mem.h, SEGMAPSIZE) */
+		size_t big = (size_t)(sizeof(void *) == 8 ? 2048 : 512)*1024*1024, i;
 		char *q;
 		int zero;
 
 		p = mmap(NULL, big, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
-		check("mmap PROT_NONE of 2 GB (more than the memory)", p != MAP_FAILED, "%s", strerror(errno));
+		check(sizeof(void *) == 8 ? "mmap PROT_NONE of 2 GB (more than the memory)" : "mmap PROT_NONE of 512 MB", p != MAP_FAILED, "%s", strerror(errno));
 		if(p != MAP_FAILED){
 			check("then a page of it read-write: zeros",
 				mprotect(p + big/2, 4096, PROT_READ|PROT_WRITE) == 0 && p[big/2] == 0 && p[big/2 + 4095] == 0, NULL);
@@ -473,8 +474,10 @@ testshm(void)
 	char seg[64];
 	char *p, *q, path[64];
 	int fd, fd2, st;
+	size_t len;	/* the object's at last: only on 64 bits it reserves addresses to grow (ap/gnu/mman.c) */
 	pid_t pid;
 
+	len = sizeof(void *) == 8 ? 2<<20 : 1<<20;
 	snprintf(seg, sizeof seg, "#g/apegnutest.%d", getpid());
 	if(mkdir(seg, 0700) == 0){
 		check("a new segment is 0660, as front's (create's 0700 not taken)", segmode(seg) == 0660, "%#o", segmode(seg));
@@ -496,7 +499,10 @@ testshm(void)
 	q = mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 8192);
 	check("a second mmap: the same memory at an offset", q == p + 8192, "%p %p", p, q);
 	strcpy(p + 8192, "parent");
-	check("ftruncate larger, within what it reserved", ftruncate(fd, 2<<20) == 0, "%s", strerror(errno));
+	if(len > 1<<20)
+		check("ftruncate larger, within what it reserved", ftruncate(fd, len) == 0, "%s", strerror(errno));
+	else
+		check("ftruncate larger fails: nothing reserved", ftruncate(fd, 2<<20) < 0 && errno == EFBIG, "%s", strerror(errno));
 	switch(pid = fork()){
 	case -1:
 		check("fork", 0, "%s", strerror(errno));
@@ -504,15 +510,15 @@ testshm(void)
 	case 0:
 		munmap(q, 4096);
 		munmap(p, 1<<20);
-		p = mmap(NULL, 2<<20, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
+		p = mmap(NULL, len, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
 		if(p == MAP_FAILED || strcmp(p + 8192, "parent") != 0)
 			_exit(1);
-		strcpy(p + (1<<20) + 5, "child");
+		strcpy(p + len - 4096 + 5, "child");
 		_exit(0);
 	default:
 		waitpid(pid, &st, 0);
 		check("another mapping in the child sees the parent's bytes", WIFEXITED(st) && WEXITSTATUS(st) == 0, "%#x", st);
-		check("the child's write seen here", strcmp(p + (1<<20) + 5, "child") == 0, NULL);
+		check("the child's write seen here", strcmp(p + len - 4096 + 5, "child") == 0, NULL);
 	}
 	fd2 = dup(fd);
 	if(fd2 >= 0){
