@@ -69,6 +69,7 @@ _sock_newrock(int fd)
 	r->rest = 0;
 	memset(&r->raddr, 0, sizeof(r->raddr));
 	memset(&r->addr, 0, sizeof(r->addr));
+	r->srv[0] = 0;
 	r->reserved = 0;
 	r->other = -1;
 	return r;

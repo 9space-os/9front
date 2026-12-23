@@ -21,7 +21,7 @@ accept(int fd, void *a, int *alen)
 	int n, nfd, cfd;
 	Rock *r, *nr;
 	char name[Ctlsize];
-	char file[8+Ctlsize+1];
+	char file[Srvname];
 	char *p, *net;
 
 	r = _sock_findrock(fd, 0);
@@ -78,12 +78,15 @@ accept(int fd, void *a, int *alen)
 			n = read(fd, name, sizeof(name) - 1);
 			if(n < 0)
 				return -1;
-			if(n == 0)
-				continue;
+			if(n == 0){
+				/* 9space: its entry in /srv is gone, nobody can connect any more */
+				errno = EINVAL;
+				return -1;
+			}
 			name[n] = 0;
 
 			/* open new connection */
-			_sock_srvname(file, name);
+			_sock_srvtmp(file, name);
 			nfd = open(file, O_RDWR);
 			if(nfd < 0)
 				continue;

@@ -159,7 +159,10 @@ listen(int fd, int backlog)
 			return -1;
 		}
 		lunix = (struct sockaddr_un*)&r->addr;
-		if(_sock_srv(lunix->sun_path, r->other, NULL) < 0){
+		/* 9space: named by bind, as a relative path is meant */
+		if(r->srv[0] == 0)
+			_sock_srvname(r->srv, lunix->sun_path);
+		if(_sock_srv(r->srv, r->other, NULL) < 0){
 			r->other = -1;
 			return -1;
 		}

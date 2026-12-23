@@ -15,32 +15,66 @@
 #include "lib.h"
 #include "sys9.h"
 
-/* we can't avoid overrunning npath because we don't know how big it is. */
+/* a one-time entry's file in /srv: connect's, whose name accept reads */
 void
-_sock_srvname(char *npath, char *path)
+_sock_srvtmp(char *file, char *name)
 {
-	char *p;
-
-	strcpy(npath, "/srv/UD.");
-	p = strrchr(path, '/');
-	if(p == 0)
-		p = path;
-	else
-		p++;
-	strcat(npath, p);
+	snprintf(file, Srvname, "/srv/%s", name);
 }
 
+/*
+ * 9space: the file in /srv of the socket path (file has Srvname bytes): its
+ * last element, and before it a hash of the whole path, absolute and clean.
+ * With the last element alone the sockets of all programs that name theirs
+ * alike were one (dune's _build/.rpc/dune in each directory): the second
+ * took the first one's entry away.
+ */
+void
+_sock_srvname(char *file, char *path)
+{
+	char buf[1024], *p, *q, *e;
+	unsigned long long h;
+
+	buf[0] = 0;
+	if(path[0] != '/' && getcwd(buf, sizeof buf - 1) == NULL)
+		buf[0] = 0;
+	p = buf + strlen(buf);
+	while(*path){
+		while(*path == '/')
+			path++;
+		e = path;
+		while(*e && *e != '/')
+			e++;
+		if(e-path == 2 && path[0] == '.' && path[1] == '.'){
+			while(p > buf && *--p != '/')
+				;
+		}else if(e > path && !(e-path == 1 && path[0] == '.')){
+			if(p + 1 + (e-path) >= buf + sizeof buf)
+				break;
+			*p++ = '/';
+			memmove(p, path, e-path);
+			p += e-path;
+		}
+		path = e;
+	}
+	*p = 0;
+
+	h = 0xcbf29ce484222325ULL;	/* FNV-1a */
+	for(q = buf; *q; q++)
+		h = (h ^ (unsigned char)*q) * 0x100000001b3ULL;
+	q = strrchr(buf, '/');
+	snprintf(file, Srvname, "/srv/UD.%016llx.%.64s", h, q != NULL ? q+1 : "");
+}
+
+/* fd as file, a name in /srv */
 int
-_sock_srv(char *path, int fd, int *sfdp)
+_sock_srv(char *file, int fd, int *sfdp)
 {
 	int sfd;
-	char msg[8+256+1];
-
-	/* change the path to something in srv */
-	_sock_srvname(msg, path);
+	char msg[16];
 
 	/* remove any previous instance */
-	unlink(msg);
+	unlink(file);
 
 	/*
 	 * put the fd in /srv; 9front-ng: the entry stays while this process
@@ -48,7 +82,7 @@ _sock_srv(char *path, int fd, int *sfdp)
 	 * execs: OCEXEC), as a listening socket's file names a live listener
 	 * (a Wayland server's was left after it exited)
 	 */
-	sfd = _CREATE(msg, OWRITE|ORCLOSE|OCEXEC, 0666);
+	sfd = _CREATE(file, OWRITE|ORCLOSE|OCEXEC, 0666);
 	if(sfd < 0){
 		_syserrno();
 		close(fd);

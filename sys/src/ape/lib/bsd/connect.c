@@ -79,7 +79,8 @@ connect(int fd, void *a, int alen)
 		/* put far end of our pipe in /srv */
 		snprintf(msg, sizeof msg, "UD.%d.%d", getpid(), vers++);
 		sfd = -1;
-		if(_sock_srv(msg, r->other, &sfd) < 0){
+		_sock_srvtmp(file, msg);
+		if(_sock_srv(file, r->other, &sfd) < 0){
 			r->other = -1;
 			return -1;
 		}

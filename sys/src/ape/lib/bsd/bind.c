@@ -47,8 +47,11 @@ bind(int fd, void *a, int alen)
 	memmove(&r->addr, a, alen);
 
 	/* the rest is IP sepecific */
-	if (r->domain != PF_INET && r->domain != PF_INET6)
+	if (r->domain != PF_INET && r->domain != PF_INET6){
+		if(r->domain == PF_UNIX)
+			_sock_srvname(r->srv, ((struct sockaddr_un*)&r->addr)->sun_path);
 		return 0;
+	}
 
 	cfd = open(r->ctl, O_RDWR);
 	if(cfd < 0){

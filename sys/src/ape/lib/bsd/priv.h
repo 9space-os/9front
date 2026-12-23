@@ -3,6 +3,7 @@ typedef struct Rock Rock;
 enum
 {
 	Ctlsize=	128,
+	Srvname=	128,		/* a socket's file in /srv */
 
 	/* states */
 	Sopen=	0,
@@ -32,6 +33,7 @@ struct Rock
 	int		reserved;	/* use a priveledged port # (< 1024) */
 	struct sockaddr	raddr;		/* peer address */
 	char		ctl[Ctlsize];	/* name of control file (if any) */
+	char		srv[Srvname];	/* 9space: a Unix socket's file in /srv, from bind */
 	int		other;		/* fd of the remote end for Unix domain */
 	int		rest;		/* 9front-ng: bytes of a sendmsg's message still in the pipe (sendmsg.c) */
 };
@@ -40,6 +42,7 @@ extern Rock*	_sock_findrock(int, struct stat*);
 extern Rock*	_sock_newrock(int);
 extern void	__fdsocket(int);	/* 9space: libap's _fdinfo.c: fstat says S_IFSOCK */
 extern void	_sock_srvname(char*, char*);
+extern void	_sock_srvtmp(char*, char*);
 extern int	_sock_srv(char*, int, int*);
 extern int	_sock_data(int, char*, int, int, int, Rock**);
 extern int	_sock_ipattr(char*);
