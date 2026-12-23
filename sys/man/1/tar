@@ -146,7 +146,8 @@ for
 .B .tar.Z
 and
 .BR .tz .
-If no extension matches,
+If no extension matches, the first bytes of an archive being read
+tell the type; otherwise
 .I gzip
 is used.
 The

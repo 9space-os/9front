@@ -123,13 +123,14 @@ typedef struct {
 	char	*comp;
 	char	*decomp;
 	char	*sfx[4];
+	char	*magic;		/* the compressed data's first bytes */
 } Compress;
 
 static Compress comps[] = {
-	"gzip",		"gunzip",	{ ".tar.gz", ".tgz" },	/* default */
-	"compress",	"uncompress",	{ ".tar.Z",  ".tz" },
+	"gzip",		"gunzip",	{ ".tar.gz", ".tgz" },	"\x1f\x8b",	/* default */
+	"compress",	"uncompress",	{ ".tar.Z",  ".tz" },	"\x1f\x9d",
 	"bzip2",	"bunzip2",	{ ".tar.bz", ".tbz",
-					  ".tar.bz2",".tbz2" },
+					  ".tar.bz2",".tbz2" },	"BZh",
 };
 
 typedef struct {
@@ -526,13 +527,32 @@ parsename(Blk *bp, char *buf, int nbuf)
 	return buf;
 }
 
+/*
+ * the octal number in a header's field, which ends with the field where no
+ * space or nul does: some writers (ocaml-tar) fill all 8 bytes of chksum,
+ * and strtoull read on into linkflag.
+ */
+static uvlong
+octal(char *st, char *end)
+{
+	uvlong n;
+
+	while(st < end && *st == ' ')
+		st++;
+	for(n = 0; st < end && *st >= '0' && *st <= '7'; st++)
+		n = n<<3 | *st-'0';
+	return n;
+}
+
+#define OCTAL(f)	octal(f, f + sizeof f)
+
 static int
 isdir(Blk *bp, char *name)
 {
 	/* the mode test is ugly but sometimes necessary */
 	return bp->linkflag == LF_DIR ||
 		strrchr(name, '\0')[-1] == '/' ||
-		(strtoul(bp->mode, nil, 8)&0170000) == 040000;
+		(OCTAL(bp->mode)&0170000) == 040000;
 }
 
 static int
@@ -576,7 +596,7 @@ hdrotoull(char *st, char *end, uvlong errval, char *name, char *field)
 	for (numb = st; (*numb == ' ' || *numb == '\0') && numb < end; numb++)
 		;
 	if (numb < end && isascii(*numb) && isdigit(*numb))
-		return strtoull(numb, nil, 8);
+		return octal(numb, end);
 	else if (numb >= end)
 		fprint(2, "%s: %s: empty %s in header\n", argv0, name, field);
 	else
@@ -807,7 +827,7 @@ parsehdr(Hdr *hdr, Blk *bp)
 
 	ustar = isustar(bp);
 	if(hdr->mode == -1)
-		hdr->mode = (strtoul(bp->mode, nil, 8) & 0777);
+		hdr->mode = (OCTAL(bp->mode) & 0777);
 	if(hdr->mode == -1)
 		hdr->mode = globlhdr.mode;
 	if (isdir(bp, hdr->name))
@@ -817,7 +837,7 @@ parsehdr(Hdr *hdr, Blk *bp)
 	if (hdr->atime == -1)
 		hdr->atime = globlhdr.atime;
 	if (hdr->mtime == -1)
-		hdr->mtime = strtol(bp->mtime, nil, 8);
+		hdr->mtime = OCTAL(bp->mtime);
 	if (hdr->mtime == -1)
 		hdr->mtime = globlhdr.mtime;
 	if (hdr->size == -1)
@@ -1462,6 +1482,28 @@ skip(int ar, Blk *bp, Hdr *hdr)
 	}
 }
 
+/*
+ * compmethod for reading: where the name has none of the extensions, the
+ * file's first bytes say it (a cache's files are named by their hash).
+ */
+static Compress *
+decompmethod(char *name, int fd)
+{
+	char buf[8];
+	int n;
+	Compress *cp, *byname;
+
+	byname = compmethod(name);
+	if (byname != comps || name == nil || fd < 0)
+		return byname;
+	n = pread(fd, buf, sizeof buf, 0);
+	for (cp = comps; cp < comps + nelem(comps); cp++)
+		if (n >= (int)strlen(cp->magic) &&
+		    memcmp(buf, cp->magic, strlen(cp->magic)) == 0)
+			return cp;
+	return byname;
+}
+
 static char *
 extract(char **argv)
 {
@@ -1475,7 +1517,7 @@ extract(char **argv)
 		ar = open(usefile, OREAD);
 	else
 		ar = Stdin;
-	comp = compmethod(usefile);
+	comp = decompmethod(usefile, ar);
 	if (comp)
 		ar = push(ar, comp->decomp, Input, &ps);
 	if (ar < 0)
