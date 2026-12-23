@@ -1,6 +1,11 @@
 #include <stdlib.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <string.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include "sed.h"
 
 struct label	*labtab = ltab;
@@ -81,6 +86,10 @@ main(int argc, char **argv)
 			gflag++;
 			continue;
 
+		case 'i':	/* the rest is the backup's suffix */
+			inplace = (char*)eargv[0]+2;
+			continue;
+
 		default:
 			fprintf(stderr, "sed: Unknown flag: %c\n", eargv[0][1]);
 			continue;
@@ -108,6 +117,16 @@ main(int argc, char **argv)
 
 /*	abort();	/*DEBUG*/
 
+	if(inplace != NULL) {
+		if(eargc <= 0) {
+			fprintf(stderr, "sed: -i needs a file\n");
+			exit(2);
+		}
+		while(--eargc >= 0)
+			edit((char*)*eargv++);
+		exit(0);
+	}
+
 	if(eargc <= 0)
 		execute((uchar *)NULL);
 	else while(--eargc >= 0) {
@@ -116,6 +135,62 @@ main(int argc, char **argv)
 	fclose(stdout);
 	exit(0);
 }
+
+/*
+ * 9space: -i: the file is replaced by what sed makes of it alone, in a
+ * process of its own (line numbers, $ and the hold space begin anew)
+ */
+void
+edit(char *file)
+{
+	char *tmp, *bak;
+	struct stat st;
+	int fd, status;
+	pid_t pid;
+
+	if(stat(file, &st) < 0 || !S_ISREG(st.st_mode)) {
+		fprintf(stderr, "sed: Can't edit %s\n", file);
+		exit(2);
+	}
+	tmp = malloc(strlen(file) + 32);
+	bak = malloc(strlen(file) + strlen(inplace) + 1);
+	if(tmp == NULL || bak == NULL) {
+		fprintf(stderr, "sed: Out of memory\n");
+		exit(2);
+	}
+	sprintf(tmp, "%s.sed%d", file, (int)getpid());
+	sprintf(bak, "%s%s", file, inplace);
+	if((fd = open(tmp, O_WRONLY|O_CREAT|O_EXCL, st.st_mode&0777)) < 0) {
+		fprintf(stderr, "sed: Can't create %s\n", tmp);
+		exit(2);
+	}
+	fflush(stdout);
+	switch(pid = fork()) {
+	case -1:
+		unlink(tmp);
+		fprintf(stderr, "sed: Can't fork\n");
+		exit(2);
+	case 0:
+		dup2(fd, 1);
+		close(fd);
+		eargc = 0;	/* $ is this file's last line */
+		execute((uchar*)file);
+		exit(fclose(stdout) == 0 ? 0 : 2);
+	}
+	close(fd);
+	if(waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		unlink(tmp);
+		fprintf(stderr, "sed: %s not changed\n", file);
+		exit(2);
+	}
+	if((*inplace != '\0' && rename(file, bak) < 0) || rename(tmp, file) < 0) {
+		fprintf(stderr, "sed: Can't replace %s, the new text is in %s\n", file, tmp);
+		exit(2);
+	}
+	free(tmp);
+	free(bak);
+}
+
 void
 fcomp(void)
 {

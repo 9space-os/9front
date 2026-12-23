@@ -31,8 +31,10 @@ if(! ifs=() eval `{aux/getflags $*}){
 	exit usage
 }
 
+# the total line only for a directory's list, as POSIX has it
 fn fixlong {
-	echo total 1000
+	if(~ $total 1)
+		echo total 1000
 	/$cputype/bin/sed 's/^(.).(.........) . [0-9]+ /\1\2 1 /'
 }
 
@@ -56,4 +58,37 @@ if(~ $flagt 1) all=($all -t)
 if(~ $flagu 1) all=($all -u)
 # ignore -1
 
-/$cputype/bin/ls $all $* | $post
+# POSIX: a directory's names come without it, a file as it was given; names unquoted
+st=''
+fn list {
+	/$cputype/bin/ls -Q $all $* | $post
+	if(! ~ $"status '' '|')
+		st=ls
+}
+
+files=()
+dirs=()
+for(f){
+	if(! ~ $flagd 1 && test -d $f)
+		dirs=($dirs $f)
+	if not
+		files=($files $f)
+}
+total=()
+if(~ $#* 0){
+	total=1
+	list
+}
+if(! ~ $#files 0)
+	list $files
+if(! ~ $flagd 1)
+	total=1
+if(~ $#dirs 1 && ~ $#files 0)
+	list -p $dirs
+if not for(d in $dirs){
+	if(! ~ $#files 0 || ! ~ $d $dirs(1))
+		echo
+	echo $d:
+	list -p $d
+}
+exit $st

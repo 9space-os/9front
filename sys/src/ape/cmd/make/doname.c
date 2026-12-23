@@ -2,6 +2,7 @@
 
 static int docom1(char *, int, int, int, int);
 static void expand(depblkp);
+static void setfirst(lineblkp, chainp);
 
 /*  BASIC PROCEDURE.  RECURSIVE.  */
 
@@ -25,8 +26,8 @@ depblkp qtemp, suffp, suffp1;
 nameblkp p1, p2;
 struct shblock *implcom, *explcom;
 lineblkp lp;
-lineblkp lp1, lp2;
-char sourcename[100], prefix[100], temp[100], concsuff[20];
+lineblkp lp1, lp2, explp;
+char sourcename[NAMEMAX], prefix[NAMEMAX], temp[NAMEMAX], concsuff[NAMEMAX];
 char *stem;
 char *pnamep, *p1namep;
 chainp allchain, qchain;
@@ -57,6 +58,7 @@ errstat = 0;
 tdep = 0;
 implcom = 0;
 explcom = 0;
+explp = 0;
 ptime = exists(p->namep);
 ptime1 = 0;
 didwork = NO;
@@ -110,6 +112,7 @@ for(lp = p->linep ; lp ; lp = lp->nxtlineblock)
 			set3var("@", p->namep);
 			setvar("?", mkqlist(qchain,qbuf), YES);
 			setvar("^", mkqlist(allchain,tgsbuf), YES);
+			setfirst(lp, NULL);
 			qchain = NULL;
 			if( !questflag )
 				errstat += docom(lp->shp, nowait, nproc1);
@@ -126,7 +129,10 @@ for(lp = p->linep ; lp ; lp = lp->nxtlineblock)
 			if(explcom)
 				fprintf(stderr, "Too many command lines for `%s'\n",
 					p->namep);
-			else	explcom = lp->shp;
+			else	{
+				explcom = lp->shp;
+				explp = lp;
+				}
 			}
 
 		if(td > tdep) tdep = td;
@@ -219,7 +225,10 @@ if(errstat==0 && (ptime<tdep || (ptime==0 && tdep==0) ) )
 	setvar("?", mkqlist(qchain,qbuf), YES);
 	setvar("^", mkqlist(allchain,tgsbuf), YES);
 	if(explcom)
+		{
+		setfirst(explp, allchain);
 		errstat += docom(explcom, nowait, nproc1);
+		}
 	else if(implcom)
 		errstat += docom(implcom, nowait, nproc1);
 	else if(p->septype == 0)
@@ -262,6 +271,25 @@ p->modtime = ptime;
 *tval = ptime;
 return errstat;
 }
+
+/*
+9space: $< in a rule that is not an inference rule: the first dependent of
+the line with the commands, or of all, as GNU's and BSD's makes have it
+*/
+static void
+setfirst(lineblkp lp, chainp all)
+{
+depblkp q;
+
+for(q = lp->depp ; q ; q = q->nxtdepblock)
+	if(q->depname)
+		{
+		set3var("<", q->depname->namep);
+		return;
+		}
+set3var("<", all ? all->datap : "");
+}
+
 
 docom(struct shblock *q, int nowait, int nproc1)
 {

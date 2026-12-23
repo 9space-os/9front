@@ -1,40 +1,77 @@
 #!/bin/rc
-# Usage: install [options] srcfile dstfile
+# install for configure scripts and Makefiles, as the BSDs' and GNU's
+# Usage: install [-cps] [-m mode] srcfile dstfile
+# Usage: install [-cps] [-m mode] srcfile ... dstdir
+# Usage: install -d [-m mode] dir ...
 # Usage: install srcfile dstfile owner group mode
+# -c, -p and -s, -o owner and -g group are taken and do nothing.
 
 fn usage {
-	echo 'usage: install [-c|-m mode] srcfile dstfile' >[1=2]
-	exit 1
+	echo 'usage: install [-cps] [-m mode] srcfile ... dst' >[1=2]
+	echo '       install -d [-m mode] dir ...' >[1=2]
+	exit usage
+}
+
+fn copy {
+	if(! test -f $1){
+		echo install: $1: no such file >[1=2]
+		exit file
+	}
+	if(! test -f $2 || ! cmp -s $1 $2){
+		rm -f $2
+		cp $1 $2 || exit copy
+	}
+	chmod $mode $2 || exit mode
 }
 
 mode=775
-while(! ~ $#* 0){
+dflag=()
+while(~ $1 -*){
 	switch($1){
-	case -c
+	case -[cps] -[cps][cps]
 		;
+	case -d
+		dflag=1
 	case -m
 		mode=$2
 		shift
-	case -*
-		usage
+	case -m*
+		mode=`{echo $1 | sed 's/^-m//'}
+	case -[og]
+		shift
+	case --
+		;
 	case *
-		switch($#*) {
-		case 2
-			;
-		case 5
-			mode=$5	# backward compatibility
-		case *
-			usage
-		}
-		srcfile=$1
-		dstfile=$2
-		if (! test -f $dstfile || ! cmp -s $srcfile $dstfile) {
-			cp $srcfile $dstfile
-			chmod $mode $dstfile
-			chmod g+w $dstfile
-		}
-		exit 0
+		usage
 	}
 	shift
 }
-usage
+if(~ $#* 0)
+	usage
+
+if(~ $#dflag 1){
+	for(d){
+		if(! test -d $d)
+			mkdir -p $d || exit mkdir
+		chmod $mode $d
+	}
+	exit ''
+}
+
+if(~ $#* 1)
+	usage
+dst=$*($#*)
+if(test -d $dst){
+	while(! ~ $#* 1){
+		copy $1 $dst/`{basename $1}
+		shift
+	}
+	exit ''
+}
+if(~ $#* 5){	# backward compatibility
+	mode=$5
+	dst=$2
+}
+if not if(! ~ $#* 2)
+	usage
+copy $1 $dst

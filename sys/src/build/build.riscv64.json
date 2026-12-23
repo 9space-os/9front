@@ -122,6 +122,7 @@
 			"/sys/src/ape/cmd/pdksh/cmds.riscv64.json",
 			"/sys/src/ape/cmd/ptyfs/cmds.riscv64.json",
 			"/sys/src/ape/cmd/sed/cmds.riscv64.json",
+			"/sys/src/ape/cmd/tr/cmds.riscv64.json",
 			"/acme/bin/source/cmds.riscv64.json",
 			"/acme/bin/source/win/cmds.riscv64.json",
 			"/acme/news/src/cmds.riscv64.json",

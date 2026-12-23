@@ -35,6 +35,7 @@
 		],
 		"SourceFilesCmd": [
 			"basename.c",
+			"cut.c",
 			"dirname.c",
 			"kill.c",
 			"uname.c"

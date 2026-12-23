@@ -155,8 +155,8 @@ srchdir(char *pat, int mkchain, depblkp nextdbl)
 {
 DIR *dirf;
 struct dirhd *dirptr;
-char *dirname, *dirpref, *endir, *filepat, *p, temp[100];
-char fullname[100];
+char *dirname, *dirpref, *endir, *filepat, *p, temp[NAMEMAX];
+char fullname[NAMEMAX];
 nameblkp q;
 depblkp thisdbl;
 struct pattern *patp;

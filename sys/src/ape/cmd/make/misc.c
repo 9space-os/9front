@@ -192,15 +192,69 @@ fatal("out of memory");
 return 0;/* NOTREACHED */
 }
 
+/* 9space: $(name:from=to): the macro's words with the suffix from changed to to */
+static char *
+substsuffix(char *name, char *from, char *to, char *b)
+{
+struct varblock *vbp;
+char *val, *f, *t, *p, *q;
+int lf, n;
+
+vbp = varptr(name);
+if(vbp->varval == 0)
+	{
+	*b = '\0';
+	return b;
+	}
+vbp->used = YES;
+val = (char *) ckalloc(OUTMAX);
+f = (char *) ckalloc(OUTMAX);
+t = (char *) ckalloc(OUTMAX);
+subst(vbp->varval, val);
+subst(from, f);
+subst(to, t);
+lf = strlen(f);
+for(p = val ; *p ; )
+	{
+	if(*p == ' ' || *p == '\t')
+		{
+		*b++ = *p++;
+		continue;
+		}
+	for(q = p ; *q && *q!=' ' && *q!='\t' ; ++q)
+		;
+	n = q - p;
+	if(n >= lf && strncmp(q-lf, f, lf) == 0)
+		{
+		memcpy(b, p, n-lf);
+		b += n-lf;
+		strcpy(b, t);
+		b += strlen(t);
+		}
+	else
+		{
+		memcpy(b, p, n);
+		b += n;
+		}
+	p = q;
+	}
+*b = '\0';
+free(val);
+free(f);
+free(t);
+return b;
+}
+
 /* copy string a into b, substituting for arguments */
 char *
 subst(char *a, char *b)
 {
 static depth	= 0;
-char *s;
-char vname[100];
+char *s, *t, *sfx;
+char vname[NAMEMAX];
 struct varblock *vbp;
 char closer;
+int nest;
 
 if(++depth > 100)
 	fatal("infinitely recursive macro?");
@@ -216,9 +270,33 @@ if(a)  while(*a)
 			closer = ( *a=='(' ? ')' : '}');
 			++a;
 			while(*a == ' ') ++a;
-			while(*a!=' ' && *a!=closer && *a!='\0') *s++ = *a++;
+			/* 9space: $(name:.x=.y) keeps all up to its own closer */
+			sfx = NULL;
+			nest = 0;
+			for( ; *a!='\0' && (nest>0 || *a!=closer) ; ++a)
+				{
+				if(*a == ' ' && !sfx)
+					break;
+				if(*a == ':' && !sfx)
+					sfx = s;
+				if(*a == '(' || *a == '{')
+					++nest;
+				else if((*a == ')' || *a == '}') && nest > 0)
+					--nest;
+				if(s >= vname+sizeof(vname)-1)
+					fatal("macro name too long");
+				*s++ = *a;
+				}
 			while(*a!=closer && *a!='\0') ++a;
 			if(*a == closer) ++a;
+			*s = '\0';
+			if(sfx && (t = strchr(sfx, '=')) != NULL)
+				{
+				*sfx++ = '\0';
+				*t++ = '\0';
+				b = substsuffix(vname, sfx, t, b);
+				continue;
+				}
 			}
 		else	*s++ = *a++;
 
@@ -368,8 +446,8 @@ return YES;
 void
 fatal1(char *s, char *t)
 {
-char buf[100];
-sprintf(buf, s, t);
+char buf[NAMEMAX+100];
+snprintf(buf, sizeof(buf), s, t);
 fatal(buf);
 }
 
@@ -489,7 +567,7 @@ return stem;
 char *
 wildsub(char *pat, char *stem)
 {
-static char temp[100];
+static char temp[NAMEMAX];
 char *s, *t;
 
 s = temp;

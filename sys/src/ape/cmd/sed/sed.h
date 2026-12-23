@@ -62,6 +62,7 @@ uchar	*spend;
 uchar	*hspend;
 int	nflag;
 int	gflag;
+char	*inplace;	/* 9space: -i: the backup's suffix, or empty */
 uchar	*braelist[NBRA];
 uchar	*braslist[NBRA];
 long	tlno[NLINES];
@@ -165,6 +166,7 @@ int	depth;
 void	dosub(uchar *);
 int		ecmp(uchar *, uchar *, int);
 void	execute(uchar *);
+void	edit(char *);
 void		fcomp(void);
 uchar	*gline(uchar *);
 uchar	*lformat(int, uchar *);

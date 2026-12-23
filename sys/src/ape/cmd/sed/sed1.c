@@ -555,6 +555,12 @@ command(union reptr *ipc)
 				putc('\n', stdout);
 			}
 			if(aptr > abuf)	arout();
+			if(inplace != NULL) {	/* the rest of the file stays */
+				if(ebp > cbp)
+					fwrite(cbp, 1, ebp-cbp, stdout);
+				while((i = read(f, ibuf, sizeof ibuf)) > 0)
+					fwrite(ibuf, 1, i, stdout);
+			}
 			fclose(stdout);
 			lseek(f,(long)(cbp-ebp),2);
 			exit(0);

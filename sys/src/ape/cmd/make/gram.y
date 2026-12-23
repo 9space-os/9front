@@ -154,7 +154,7 @@ static int yylineno;
 static FILE * fin;
 static int retsh(char *);
 static int nextlin(void);
-static int isinclude(char *);
+static int isinclude(char *, int);
 
 int yyparse(void);
 
@@ -336,6 +336,9 @@ else	{
 					break;
 			case EOF:
 				*p = '\0';
+				/* 9space: a last line without its newline counts; the end comes again */
+				if(p > yytext)
+					goto endloop;
 				if(ninclude > 1)
 					{
 					register struct fstack *stp;
@@ -389,7 +392,12 @@ strcpy(yytext, templin);
 
 /* process include files after macro substitution */
 if(strncmp(text, "include", 7) == 0) {
- 	if (isinclude(text+7))
+ 	if (isinclude(text+7, YES))
+		goto again;
+}
+/* 9space: -include, a file that need not be there */
+if(strncmp(text, "-include", 8) == 0) {
+ 	if (isinclude(text+8, NO))
 		goto again;
 }
 
@@ -401,7 +409,7 @@ goto again;
 
 
 static int
-isinclude(char *s)
+isinclude(char *s, int must)
 {
 char *t;
 struct fstack *p;
@@ -423,7 +431,17 @@ p->fin = fin;
 p->lineno = yylineno;
 p->fname = copys(t);
 if( (fin = fopen(t, "r")) == NULL)
-	fatal1("Cannot open include file %s", t);
+	{
+	/* 9space: main makes it by its rule and reads all again, or complains */
+	struct missing *m = ALLOC(missing);
+	m->name = copys(t);
+	m->must = must;
+	m->nxtmissing = firstmissing;
+	firstmissing = m;
+	free(p->fname);
+	fin = p->fin;
+	return YES;
+	}
 yylineno = 0;
 ++ninclude;
 return YES;

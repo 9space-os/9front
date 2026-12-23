@@ -34,6 +34,16 @@ typedef char flag;	/* represent a few bit flag */
 #define MAXPROC	100
 #define MAXINCLUDE	17
 #define PROCLIMIT	3
+#define NAMEMAX	1000	/* a file name in doname */
+
+/* 9space: included files that were not there */
+struct missing
+	{
+	struct missing *nxtmissing;
+	char *name;
+	int must;
+	};
+extern struct missing *firstmissing;
 
 #define ALLDEPS	1
 #define SOMEDEPS	2

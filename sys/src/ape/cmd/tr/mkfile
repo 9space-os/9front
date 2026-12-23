@@ -1,0 +1,13 @@
+APE=/sys/src/ape
+<$APE/config
+
+TARG=tr
+OFILES=str.$O\
+	tr.$O
+
+HFILES=extern.h
+
+BIN=$APEBIN
+</sys/src/cmd/mkone
+
+CFLAGS=-c -D_POSIX_SOURCE

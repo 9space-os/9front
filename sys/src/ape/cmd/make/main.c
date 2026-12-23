@@ -2,6 +2,7 @@
 /*
 command make to update programs.
 Posix Flags:
+	'C'  the next argument is the directory to work in (9space)
 	'e'  use environment macros after rather than before makefiles
 	'f'  the next argument is the name of the description file;
 	     "makefile" is the default
@@ -19,6 +20,7 @@ Posix Flags:
 
 Nonposix Flags:
 	'd'  print out debugging comments
+	'jn' set process limit to n (9space; as GNU's and BSD's makes)
 	'N'  use % patterns instead of old suffix rules
 	'Pn' set process limit to n
 	'z'  always use shell, never issue commands directly
@@ -73,6 +75,9 @@ char *prompt	= "";
 int nopdir	= 0;
 char funny[128];
 
+struct missing *firstmissing	= NULL;
+
+static void	remakeincludes(char **);
 static void	loadenv(void);
 static int	isprecious(char *);
 static int	rddescf(char *);
@@ -90,6 +95,7 @@ time_t tjunk;
 char c, *s, *mkflagp;
 static char makeflags[30] = "-";
 static char onechar[2] = "X";
+char **again;
 
 descset = 0;
 mkflagp = makeflags+1;
@@ -102,6 +108,32 @@ for(s = "\n\t :;&>|" ; *s ; ++s)
 
 
 newhash(HASHSIZE);
+
+/* 9space: the directory first, wherever -C stands: -f's file is relative to it */
+for(i=1; i<argc; ++i)
+	if(argv[i]!=0 && argv[i][0]=='-' && argv[i][1]=='C')
+		{
+		s = argv[i]+2;
+		if(*s == '\0')
+			{
+			if(i >= argc-1)
+				fatal("No directory argument after -C flag");
+			argv[i++] = 0;
+			s = argv[i];
+			}
+		if(chdir(s) < 0)
+			fatal1("Cannot change to directory %s", s);
+		argv[i] = 0;
+		}
+	else if(argv[i]!=0 && equal(argv[i], "-f"))
+		++i;
+
+/* the arguments for remakeincludes, without -C: its directory is ours now */
+again = (char **)ckalloc((argc+1) * sizeof(char *));
+for(i=j=0; i<argc; ++i)
+	if(argv[i] != 0)
+		again[j++] = copys(argv[i]);
+again[j] = 0;
 
 inarglist = YES;
 for(i=1; i<argc; ++i)
@@ -138,6 +170,26 @@ for(i=1; i<argc; ++i)
 		case 'i':
 			ignerr = YES;
 			*mkflagp++ = 'i';
+			break;
+
+		case 'j':
+			s = &argv[i][j+1];
+			if(*s=='\0' && i<argc-1 && argv[i+1]!=0 && isdigit(argv[i+1][0]))
+				{
+				s = argv[i+1];
+				argv[i+1] = 0;
+				}
+			else
+				while(isdigit(argv[i][j+1]))
+					++j;
+			if(isdigit(*s))
+				{
+				proclimit = atoi(s);
+				if(proclimit < 1)
+					proclimit = 1;
+				if(proclimit > MAXPROC)
+					proclimit = MAXPROC;
+				}
 			break;
 
 		case 'k':
@@ -252,6 +304,9 @@ if(sufflist && !oldflag)
 	sigqvalue = (int) signal(SIGQUIT, SIG_IGN);
 	enbint(intrupt);
 
+if(firstmissing)
+	remakeincludes(again);
+
 nfargs = 0;
 
 for(i=1; i<argc; ++i)
@@ -287,6 +342,52 @@ if(nfargs == 0)
 if(!nowait)
 	waitstack(0);
 exit(0);
+}
+
+
+/*
+9space: included files that were missing and have a rule are made (even
+with -n, -q and -t), then make starts anew and reads them, as GNU's and
+BSD's makes do. One without a rule is an error, but for -include's.
+*/
+static void
+remakeincludes(char **argv)
+{
+struct missing *m;
+nameblkp p;
+time_t tjunk;
+int made, noex, quest, touch;
+
+made = NO;
+noex = noexflag;
+quest = questflag;
+touch = touchflag;
+noexflag = questflag = touchflag = NO;
+for(m = firstmissing ; m ; m = m->nxtmissing)
+	{
+	if((p = srchname(m->name)) != NULL && p->linep != NULL)
+		{
+		doname(p, 0, &tjunk, NO);
+		waitstack(0);
+		if(access(m->name, R_OK) == 0)
+			{
+			made = YES;
+			continue;
+			}
+		}
+	if(m->must)
+		fatal1("Cannot open include file %s", m->name);
+	}
+noexflag = noex;
+questflag = quest;
+touchflag = touch;
+if(made)
+	{
+	fflush(stdout);
+	enbint(SIG_DFL);
+	execvp(argv[0], argv);
+	fatal1("Cannot start %s again", argv[0]);
+	}
 }
 
 

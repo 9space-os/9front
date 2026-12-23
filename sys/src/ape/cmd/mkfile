@@ -2,6 +2,7 @@ APE=/sys/src/ape
 <$APE/config
 
 TARG=basename\
+	cut\
 	dirname\
 	kill\
 	uname
@@ -13,6 +14,7 @@ DIRS=\
 	pdksh\
 	ptyfs\
 	sed\
+	tr\
 
 BIN=$APEBIN
 </sys/src/cmd/mkmany
