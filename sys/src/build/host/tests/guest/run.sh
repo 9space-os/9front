@@ -31,7 +31,10 @@ ldbltable(){
 buildtests(){
 	ldbltable &&
 	(cd "$HERE" && env PLAN9="$ROOT" ARCH=$objtype CC="${CC:-gcc}" "$BUILDEXE" build.json) &&
-	install -m 755 "$HERE/run.rc" "$HERE/root/tests/run"
+	install -m 755 "$HERE/run.rc" "$HERE/root/tests/run" &&
+	install -m 755 "$HERE/tartest.rc" "$HERE/root/tests/tartest" &&
+	install -m 755 "$HERE/apecmdtest.rc" "$HERE/root/tests/apecmdtest" &&
+	python3 "$HERE/tartest.py" "$HERE/root/tests/tar"
 }
 check "build sys/src/build/host/tests/guest with the port toolchain" buildtests || { done_tests; exit; }
 
@@ -53,5 +56,5 @@ while read -r st name; do
 	esac
 done < <(grep -E '^(ok|FAIL) ' "$TMPD/log")
 sed -n 's/^ldbltest: skipped: //p' "$TMPD/log" | while read -r why; do skip "guest: ldbltest" "$why"; done
-grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|todtest|apetest|ape9test|apegnutest|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
+grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|todtest|apetest|ape9test|apegnutest|tartest|apecmdtest|ext4test|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
 done_tests

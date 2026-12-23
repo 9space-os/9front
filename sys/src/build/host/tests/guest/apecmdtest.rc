@@ -1,0 +1,115 @@
+#!/bin/rc
+# APE's commands, as packages' configure and Makefiles use them: sed -i, make, cut, tr, install, ls
+rfork ne
+ramfs
+bind -b /$cputype/bin/ape /bin	# make's shell is /bin/sh, as in ape/psh
+failed=()
+fn check {
+	if(~ $"2 $"3)
+		echo ok $1
+	if not {
+		echo FAIL $1: $2, not $3
+		failed=($failed $1)
+	}
+}
+cd /tmp
+nl='
+'
+echo 'a 1
+b 1' >f
+echo 'a 1
+c 1' >g
+chmod 755 f
+ape/sed -i -e 's/1/2/' -e '$s/$/ end/' f g
+check 'sed -i: two files, $ in each' `''{cat f g} 'a 2'$nl^'b 2 end'$nl^'a 2'$nl^'c 2 end'$nl
+check 'sed -i: the mode stays' `{test -x f && echo yes} yes
+ape/sed -i.bak 1d f
+check 'sed -i.bak: the file' `''{cat f} 'b 2 end'$nl
+check 'sed -i.bak: the old one' `''{cat f.bak} 'a 2'$nl^'b 2 end'$nl
+ape/sed -i 1q g
+check 'sed -i: q keeps the rest' `''{cat g} 'a 2'$nl^'c 2 end'$nl
+check 'sed -i: no file left over' `{ls -p | grep '\.sed' | wc -l} 0
+if(ape/sed -i s/a/b/ none >[2]/dev/null)
+	check 'sed -i: a missing file' ok fails
+if not
+	check 'sed -i: a missing file' fails fails
+
+echo 'V = none
+-include none.mk
+-include there.mk
+all:
+	@echo $(V)' >Makefile
+check 'make: -include of no file' `{ape/make} none
+echo 'V = there' >there.mk
+check 'make: -include' `{ape/make} there
+
+mkdir d
+echo 'O = a.o dir/b.o c.x
+S = .c
+all: first second
+	@echo $(O:.o=$(S)) $(NO:.o=.c)
+first second: Makefile gen
+	@echo $@ $<
+include gen
+gen:
+	@echo ''X = made'' >gen' >d/Makefile
+check 'make: -C -j, include by a rule, $<, $(X:.o=.c)' `''{ape/make -j4 -C d} 'first Makefile'$nl^'second Makefile'$nl^'a.c dir/b.c c.x'$nl
+echo -n 'X = last' >d/x.mk
+echo -n 'include x.mk
+all:
+	@echo $(X)' >d/Makefile
+check 'make: a last line without newline' `{ape/make -C d} last
+echo 'all:
+	@echo $(X)
+include nix' >d/Makefile
+if(ape/make -C d >[2]/dev/null)
+	check 'make: include of no file, no rule' ok fails
+if not
+	check 'make: include of no file, no rule' fails fails
+
+echo '5.5.2
+a.b.c.d
+none' >c
+check 'cut -f1 -d.' `''{ape/cut -f1 -d. c} '5'$nl^'a'$nl^'none'$nl
+check 'cut -f2- -s' `''{ape/cut -f 2- -d . -s c} '5.2'$nl^'b.c.d'$nl
+check 'cut -c' `''{echo äbcdef | ape/cut -c 1,3-4} 'äcd'$nl
+check 'cut -b' `''{echo abcdef | ape/cut -b -2,5} 'abe'$nl
+if(ape/cut -f 0 c >[2]/dev/null)
+	check 'cut -f 0' ok fails
+if not
+	check 'cut -f 0' fails fails
+
+check 'tr: \n' `''{echo 'n1
+n2' | ape/tr '\n' ' '} 'n1 n2 '
+check 'tr: classes, -s, -cd' `''{echo aab1 | ape/tr '[:lower:]' '[:upper:]' | ape/tr -s A | ape/tr -cd 'A-Z\n'} 'AB'$nl
+
+bind -b /rc/bin/ape /bin
+mkdir i
+install -d i/x/y i/z
+check 'install -d' `{test -d i/x/y && test -d i/z && echo yes} yes
+echo one >i/one; echo two >i/two
+install -c -m 0644 i/one i/x/uno
+x=`{cat i/x/uno; ls -l i/x/uno | sed 's/ .*//'}
+check 'install: a file and its mode' $"x 'one -rw-r--r--'
+install -m 755 i/one i/x/uno
+check 'install: the mode of an equal file' `{ls -l i/x/uno | sed 's/ .*//'} -rwxr-xr-x
+install i/one i/two i/z
+x=`{cat i/z/one i/z/two}
+check 'install: into a directory' $"x 'one two'
+if(install i/none i/z >[2]/dev/null)
+	check 'install: a missing file' ok fails
+if not
+	check 'install: a missing file' fails fails
+
+check 'ls: a directory' `''{ls i/z} 'one'$nl^'two'$nl
+check 'ls: files' `''{ls i/one i/two} 'i/one'$nl^'i/two'$nl
+check 'ls: two directories' `''{ls i/z i/x/y i/one} 'i/one'$nl^$nl^'i/z:'$nl^'one'$nl^'two'$nl^$nl^'i/x/y:'$nl
+check 'ls -l: total for a directory only' `{ls -l i/one i/z | grep -c '^total'} 1
+check 'ls -d' `''{ls -d i/z} 'i/z'$nl
+if(ls i/none >[2]/dev/null)
+	check 'ls: a missing file' ok fails
+if not
+	check 'ls: a missing file' fails fails
+if(~ $#failed 0)
+	exit
+exit failed

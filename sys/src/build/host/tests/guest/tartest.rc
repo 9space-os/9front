@@ -1,0 +1,20 @@
+#!/bin/rc
+# tar(1) on the archives of tartest.py: a checksum field without a terminator, and
+# compressed archives whose names have no extension
+rfork ne
+ramfs
+failed=()
+for(t in plain full gz.tgz bz.tbz gzhash bzhash){
+	z=x
+	if(~ $t gz* bz*)
+		z=xz
+	mkdir /tmp/$t
+	r=`{cd /tmp/$t && tar $z^f /tests/tar/$t && cat dir/hello}
+	if(~ $"r 'hello tar' && test -x /tmp/$t/dir/hello)
+		echo ok tar: $t
+	if not {
+		echo FAIL tar: $t: $"r
+		failed=($failed $t)
+	}
+}
+exit $"failed

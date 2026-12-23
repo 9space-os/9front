@@ -740,7 +740,83 @@ testscm(void)
 	close(fd);
 	close(s);
 	unlink("/tmp/apegnutest.sock");
-	unlink("/srv/UD.apegnutest.sock");	/* listen's entry (APE's PF_UNIX sockets are in /srv) */
+}
+
+/*
+ * 9space: two sockets with the same last element are two (their entries in
+ * /srv were one: dune's in each directory), a relative path is the one at
+ * bind; accept on a socket whose entry is gone fails (it looped)
+ */
+static void
+testunixnames(void)
+{
+	static char *dir[2] = {"/tmp/apeun1", "/tmp/apeun2"};
+	struct sockaddr_un a;
+	char c, path[64], cwd[256];
+	int i, s[2], cs, fd, st;
+	pid_t pid;
+
+	if(getcwd(cwd, sizeof cwd) == NULL)
+		strcpy(cwd, "/");
+	for(i = 0; i < 2; i++){
+		mkdir(dir[i], 0777);
+		memset(&a, 0, sizeof a);
+		a.sun_family = AF_UNIX;
+		strcpy(a.sun_path, i == 0 ? "/tmp/apeun1/s" : "./x/../s");
+		if(chdir(dir[i]) < 0 || (s[i] = socket(AF_UNIX, SOCK_STREAM, 0)) < 0 ||
+		    bind(s[i], (struct sockaddr *)&a, sizeof a) < 0 || chdir(cwd) < 0 || listen(s[i], 1) < 0){
+			check("two Unix sockets", 0, "%s", strerror(errno));
+			return;
+		}
+	}
+	for(i = 0; i < 2; i++){
+		if((pid = fork()) == 0){
+			snprintf(a.sun_path, sizeof a.sun_path, "%s/s", dir[i]);
+			cs = socket(AF_UNIX, SOCK_STREAM, 0);
+			if(cs < 0 || connect(cs, (struct sockaddr *)&a, sizeof a) < 0)
+				_exit(1);
+			c = '0' + i;
+			write(cs, &c, 1);
+			read(cs, &c, 1);
+			_exit(0);
+		}
+		alarm(20);	/* the wrong socket: accept waits */
+		fd = accept(s[i], NULL, NULL);
+		c = 0;
+		if(fd >= 0)
+			read(fd, &c, 1);
+		alarm(0);
+		check(i == 0 ? "Unix sockets of one name: the first" : "Unix sockets of one name: the second",
+			c == '0' + i, "%d %#x %s", fd, c, strerror(errno));
+		if(fd >= 0){
+			write(fd, "x", 1);
+			close(fd);
+		}
+		waitpid(pid, &st, 0);
+	}
+	/* the entries go: nobody can connect any more */
+	{
+		DIR *d;
+		struct dirent *e;
+
+		if((d = opendir("/srv")) != NULL){
+			while((e = readdir(d)) != NULL)
+				if(strncmp(e->d_name, "UD.", 3) == 0 && strlen(e->d_name) == 3+16+2 && strcmp(e->d_name+3+16, ".s") == 0){
+					snprintf(path, sizeof path, "/srv/%s", e->d_name);
+					unlink(path);
+				}
+			closedir(d);
+		}
+	}
+	alarm(20);
+	errno = 0;
+	fd = accept(s[0], NULL, NULL);
+	alarm(0);
+	check("accept, the socket's entry gone", fd == -1 && errno == EINVAL, "%d %s", fd, strerror(errno));
+	for(i = 0; i < 2; i++){
+		close(s[i]);
+		rmdir(dir[i]);
+	}
 }
 
 static void
@@ -2374,6 +2450,7 @@ main(int argc, char **argv)
 	testsigchldearly();
 	testnosignal();
 	testscm();
+	testunixnames();
 	testposix();
 	testthreads();
 	testcleanup();

@@ -39,7 +39,8 @@
 			"segshared.c",
 			"segmgrp.c",
 			"segprottest.c",
-			"todtest.c"
+			"todtest.c",
+			"ext4test.c"
 		]
 	},
 	{
