@@ -2477,3 +2477,9 @@ Plan in ../9front-ui PLAN §12 (Entscheidung: eigener Server `wlsys` in C auf AP
 - **Der Gast-Test von dune hing** (build lief durch, die Antwort nie): dunes Fortschrittsanzeige zeichnet mit `\r` neu und endet ohne Zeilenvorschub; rc's Prompt folgt dem `\r` in derselben Zeile. `boot-cli.sh` stripped in `prompted`, `replied` und der Prompt-Aufnahme alle `\r` (`tr -d '\r'`), `replied` verlangt den Prompt nach einem `\n` → matcht nie; nach CMDWAIT wird der ganze Anhang zum „Prompt", die nächste Zeile antwortet nie → SIGTERM.
 - **Fix:** `tr '\r' '\n'` an den drei Stellen (`prompted`, `replied`, Prompt-Aufnahme); ebenso `guest-cmd.sh` (Lesbarkeit). `\r` wird nur zu Zeilengrenzen; verankerte Muster (`# ` am Ende, `\n`+Prompt) matchen weiter, was vorher matchte. Unverändert: nvram-Schleife, WAITFOR, End-Dump.
 - **Verifiziert:** Gastlauf mit `UFS_EXTRA=cache/ocaml-guest`: `dune build` (28,8 s, 8 Aufträge, „Saving workspace cache…"), `hello.exe` druckt „Hello, world!", `echo ocaml-guest-test-done` antwortet. Statisch 22/22; OCaml-Tests 20/20 (neu: `tests/prog/sigunavail.ml`, `Sys.signal` wirft `Invalid_argument`).
+
+## 2026-12-23: APE: fchdir über fd2path, fcntl-Sperren gewährt (OCaml-Überprüfung, opam)
+
+- **`fchdir`** wechselte nach `/fd/n`, das kein Verzeichnis ist: immer ENOTDIR. Jetzt zum Namen des Deskriptors (`fd2path`, `ap/gnu/at.c`, `dirpath` gemeinsam mit den `*at`-Funktionen).
+- **`fcntl`** `F_SETLK`/`F_SETLKW`/`F_GETLK` sagten EINVAL (opam brach bei `lockf` ab). Jetzt gewährt wie `flock`; `F_GETLK` sagt `F_UNLCK`. **Unterschied zu 9front.** Die Sperren halten keinen anderen Prozess ab: Plan 9 hat keine beratenden Sperren. Servos SQLite nimmt weiter `unix-none`.
+- **Tests:** `apegnutest` prüft beides (`at: fchdir`, `fcntl: locks granted`). `libap.a` bisher nur für amd64 neu gebaut.

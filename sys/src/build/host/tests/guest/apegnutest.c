@@ -2272,6 +2272,24 @@ testat(void)
 		"errno %d", errno);
 	if(fd >= 0)
 		close(fd);
+	/* locks are granted (plan9/fcntl.c), as flock's */
+	{
+		struct flock lk;
+		int r;
+
+		memset(&lk, 0, sizeof lk);
+		lk.l_type = F_WRLCK;
+		lk.l_whence = SEEK_SET;
+		fd = openat(df, "f", O_RDWR);
+		r = fcntl(fd, F_SETLK, &lk) == 0 && fcntl(fd, F_SETLKW, &lk) == 0 &&
+			fcntl(fd, F_GETLK, &lk) == 0 && lk.l_type == F_UNLCK;
+		check("fcntl: locks granted", r, "%s, type %d", strerror(errno), lk.l_type);
+		lk.l_type = 99;
+		errno = 0;
+		check("fcntl: no such lock", fcntl(fd, F_SETLK, &lk) < 0 && errno == EINVAL, "errno %d", errno);
+		if(fd >= 0)
+			close(fd);
+	}
 	{
 		char was[256], now[256];
 

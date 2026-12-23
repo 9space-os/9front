@@ -5,7 +5,8 @@
 #include "sys9.h"
 
 /*
- * BUG: advisory locking not implemented
+ * BUG: advisory locking not implemented: a lock is granted, as flock's
+ * (gnu/flock.c), and keeps no other process out
  */
 
 #define OFL (O_ACCMODE|O_NONBLOCK|O_APPEND)
@@ -17,6 +18,7 @@ fcntl(int fd, int cmd, ...)
 {
 	int arg, i, ans, err;
 	Fdinfo *fi, *fans;
+	struct flock *lk;
 	va_list va;
 	unsigned long oflags;
 
@@ -104,7 +106,15 @@ fcntl(int fd, int cmd, ...)
 		case F_GETLK:
 		case F_SETLK:
 		case F_SETLKW:
-			err = EINVAL;
+			va_start(va, cmd);
+			lk = va_arg(va, struct flock*);
+			va_end(va);
+			if(lk == 0)
+				err = EFAULT;
+			else if(lk->l_type != F_RDLCK && lk->l_type != F_WRLCK && lk->l_type != F_UNLCK)
+				err = EINVAL;
+			else if(cmd == F_GETLK)
+				lk->l_type = F_UNLCK;	/* nobody's in the way */
 			break;
 		case F_ADD_SEALS:	/* 9front-ng: a memfd's (gnu/mman.c) */
 		case F_GET_SEALS:
