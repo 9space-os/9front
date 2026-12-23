@@ -36,6 +36,8 @@
 #include <sys/resource.h>
 #include <wchar.h>
 #include <math.h>
+#include <float.h>
+#include <complex.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -87,6 +89,37 @@ check1(char *name, int ok, char *fmt, ...)
  * call that sets errno (a stale errno in the message)
  */
 #define check(name, cond, ...) do { int ok_ = (cond); check1(name, ok_, __VA_ARGS__); } while(0)
+
+/* what musl 1.2.6 corrects of APE's part: %a's rounding at a long double's last hex digit, fma's sign, catan near pi/2 */
+static void
+musl126(void)
+{
+	char buf[80], want[80];
+	volatile long double one = 1.0L;
+	volatile double tiny = DBL_MIN, big = 1e17;
+	int p = (LDBL_MANT_DIG-1)/4;	/* 15 (x87), 28 (binary128): the last whole hex digit */
+	int n;
+
+	/* 1 + 3/4 of the last of n digits rounds up to 1 there (n < the digits there are) */
+	n = (LDBL_MANT_DIG-1) % 4 == 0 ? p-1 : p;
+#if defined(__i386__) || defined(__x86_64__)
+	/* the x87 starts with 53 bits (the kernel's fldcw 0x232): all 64 for this check */
+	unsigned short cw, cwext;
+
+	__asm__ volatile("fnstcw %0" : "=m"(cw));
+	cwext = cw | 0x300;
+	__asm__ volatile("fldcw %0" : : "m"(cwext));
+#endif
+	snprintf(buf, sizeof buf, "%.*La", n, one + scalbnl(3.0L, -4*n-2));
+#if defined(__i386__) || defined(__x86_64__)
+	__asm__ volatile("fldcw %0" : : "m"(cw));
+#endif
+	snprintf(want, sizeof want, "0x1.%0*dp+0", n, 1);
+	check("printf %La rounds at the last hex digit", strcmp(buf, want) == 0, "%s, want %s", buf, want);
+	check("fma(-tiny, tiny, 0) is -0", fma(-tiny, tiny, 0.0) == 0 && signbit(fma(-tiny, tiny, 0.0)), NULL);
+	check("catan(1e17) is pi/2", fabs(creal(catan(big)) - M_PI_2) < 1e-15, "%g", creal(catan(big)));
+	check("catanf(1e10) is pi/2", fabsf(crealf(catanf(1e10f)) - (float)M_PI_2) < 1e-6f, "%g", (double)crealf(catanf(1e10f)));
+}
 
 static void
 teststdio(void)
@@ -2430,6 +2463,7 @@ main(int argc, char **argv)
 		exit(nfail != 0);
 	}
 	teststdio();
+	musl126();
 	testalloc();
 	testmmap();
 	testmunmap();

@@ -1,6 +1,6 @@
 ld128: long double functions for a binary128 long double (arm64, riscv64)
 
-musl 1.2.5 has no binary128 versions of these functions: for
+musl 1.2.6 has no binary128 versions of these functions: for
 LDBL_MANT_DIG == 113 its files return the double function ("TODO: broken
 implementation to make things compile"), up to 10^37 ulp off and out of
 range past double's.  On the machines whose long double is binary128,

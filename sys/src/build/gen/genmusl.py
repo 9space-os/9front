@@ -95,7 +95,7 @@ REGEX = [
 ]
 REGEX_RENAMES = {'mbtowc': '__apecompat_mbtowc'}
 
-# The machines whose long double is binary128: musl 1.2.5 has no binary128
+# The machines whose long double is binary128: musl 1.2.6 has no binary128
 # versions of these files (they return the double function); ld128/ (FreeBSD's
 # msun, Arm's tgamma128; ld128/README) has them.  Each musl file and what is
 # built in its place (several of musl's files are one there).
