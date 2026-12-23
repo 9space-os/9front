@@ -1,10 +1,10 @@
 {
 	"name": "foot",
-	"version": "1.28.0",
-	"url": "https://codeberg.org/dnkl/foot/archive/1.28.0.tar.gz",
-	"sha256": "4296be402b5684d049534598e69db92b918f92beac9dab76b585207045f0b037",
-	"key": "none: Codeberg's archive of the tag 1.28.0 (the project signs no tarballs)",
-	"tar": "$DISTFILES/foot-1.28.0.tar.gz",
+	"version": "1.29.0",
+	"url": "https://codeberg.org/dnkl/foot/archive/1.29.0.tar.gz",
+	"sha256": "52020beae63a66e747d8712e07d5dbf36c2133b04b7153dc53e1366f085a4e38",
+	"key": "none: Codeberg's archive of the tag 1.29.0 (the project signs no tarballs)",
+	"tar": "$DISTFILES/foot-1.29.0.tar.gz",
 	"top": "foot",
 	"keep": [
 		"LICENSE",
@@ -24,7 +24,7 @@
 			"",
 			"sh",
 			"-c",
-			"LC_ALL=C sh generate-version.sh 1.28.0 /nonexistent version.h"
+			"LC_ALL=C sh generate-version.sh 1.29.0 /nonexistent version.h"
 		],
 		[
 			"",

@@ -3361,6 +3361,7 @@ grid_render(struct terminal *term)
         term->render.margins)
     {
         force_full_repaint(term, buf);
+        term->render.margins = false;
     }
 
     else if (buf->age > 0) {
@@ -4853,7 +4854,7 @@ render_resize(struct terminal *term, int width, int height, uint8_t opts)
          */
         tll_foreach(term->wl->seats, it) {
             if (it->item.kbd_focus == term)
-                selection_finalize(&it->item, term, it->item.pointer.serial);
+                selection_finalize(&it->item, term, it->item.selection_serial);
         }
     }
 
@@ -5045,8 +5046,8 @@ render_xcursor_update(struct seat *seat)
         LOG_DBG("hiding cursor using client-side NULL-surface");
         wl_surface_attach(seat->pointer.surface.surf, NULL, 0, 0);
         wl_pointer_set_cursor(
-            seat->wl_pointer, seat->pointer.serial, seat->pointer.surface.surf,
-            0, 0);
+            seat->wl_pointer, seat->cursor_shape_serial,
+            seat->pointer.surface.surf, 0, 0);
         wl_surface_commit(seat->pointer.surface.surf);
         return;
     }
@@ -5075,7 +5076,7 @@ render_xcursor_update(struct seat *seat)
 
             wp_cursor_shape_device_v1_set_shape(
                 seat->pointer.shape_device,
-                seat->pointer.serial,
+                seat->cursor_shape_serial,
                 wp_shape);
 
             return;
@@ -5113,7 +5114,7 @@ render_xcursor_update(struct seat *seat)
     wl_surface_attach(seat->pointer.surface.surf, buf, 0, 0);
 
     wl_pointer_set_cursor(
-        seat->wl_pointer, seat->pointer.serial,
+        seat->wl_pointer, seat->cursor_shape_serial,
         seat->pointer.surface.surf,
         image->hotspot_x / scale, image->hotspot_y / scale);
 

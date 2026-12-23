@@ -928,7 +928,9 @@ mark_selected_region(struct terminal *term, pixman_box32_t *boxes,
             for (int c = box->x1, empty_count = 0; c < box->x2; c++) {
                 struct cell *cell = &row->cells[c];
 
-                if (cell->wc == 0 && !highlight_empty) {
+                if ((cell->wc == 0 || cell->wc == CELL_SPACER) &&
+                    !highlight_empty)
+                {
                     /*
                      * We used to highlight empty cells *if* they were
                      * followed by non-empty cell(s), since this
@@ -1138,17 +1140,22 @@ selection_update(struct terminal *term, int col, int row)
     struct coord new_start = term->selection.coords.start;
     struct coord new_end = {col, term->grid->view + row};
 
+    int rel_new_start_row = grid_row_abs_to_sb(term->grid, term->rows, new_start.row);
+    int rel_new_end_row = grid_row_abs_to_sb(term->grid, term->rows, new_end.row);
+
     LOG_DBG("selection updated: start = %d,%d, end = %d,%d -> %d, %d",
             term->selection.coords.start.row, term->selection.coords.start.col,
             term->selection.coords.end.row, term->selection.coords.end.col,
             new_end.row, new_end.col);
 
     /* Adjust start point if the selection has changed 'direction' */
-    if (!(new_end.row == new_start.row && new_end.col == new_start.col)) {
+    if (!(rel_new_end_row == rel_new_start_row && new_end.col == new_start.col)) {
         enum selection_direction new_direction = term->selection.direction;
 
         struct coord *pivot_start = &term->selection.pivot.start;
         struct coord *pivot_end = &term->selection.pivot.end;
+
+        int rel_pivot_start_row = grid_row_abs_to_sb(term->grid, term->rows, pivot_start->row);
 
         if (term->selection.kind == SELECTION_BLOCK) {
             if (new_end.col >= pivot_start->col)
@@ -1165,8 +1172,8 @@ selection_update(struct terminal *term, int col, int row)
                 new_start = *pivot_start;
             term->selection.direction = new_direction;
         } else {
-            if (new_end.row < pivot_start->row ||
-                (new_end.row == pivot_start->row &&
+            if (rel_new_end_row < rel_pivot_start_row ||
+                (rel_new_end_row == rel_pivot_start_row &&
                  new_end.col < pivot_start->col))
             {
                 /* New end point is before the start point */
@@ -1255,23 +1262,43 @@ selection_update(struct terminal *term, int col, int row)
     const struct row *row_start = term->grid->rows[start_row_idx];
     const struct row *row_end = term->grid->rows[end_row_idx];
 
-    /* If an end point is in the middle of a multi-column character,
-     * expand the selection to cover the entire character */
-    if (new_start.row < new_end.row ||
-        (new_start.row == new_end.row && new_start.col <= new_end.col))
-    {
+    /*
+     * Don't allow leading/trailing pad cells in the selection. Pull
+     * the start/endpoint that is inside the pad region into the
+     * multi-cell character, and then let the next step below move it
+     * to the beginning of the multi-cell character.
+     */
+    while (unlikely(row_start->cells[new_start.col].wc == CELL_SPACER)) {
+        new_start.col--;
+    }
+    while (unlikely(row_end->cells[new_end.col].wc == CELL_SPACER)) {
+        new_end.col--;
+    }
+
+    /*
+     * If an end point is in the middle of a multi-column character,
+     * expand the selection to cover the entire character.
+     *
+     * Note that we check for CELL_SPACER+0 *inclusive* when backing
+     * off. We do *not* want the point to be inside the pad area.
+     *
+     * But, we check for CELL_SPACER+0 *exclusive* when moving forward
+     * _into_ the multi-cell character. Again, because we do *not*
+     * want the point to be inside the pad area.
+     */
+    if (term->selection.direction != SELECTION_LEFT) {
         while (new_start.col >= 1 &&
                row_start->cells[new_start.col].wc >= CELL_SPACER)
             new_start.col--;
         while (new_end.col < term->cols - 1 &&
-               row_end->cells[new_end.col + 1].wc >= CELL_SPACER)
+               row_end->cells[new_end.col + 1].wc > CELL_SPACER)
             new_end.col++;
     } else {
         while (new_end.col >= 1 &&
                row_end->cells[new_end.col].wc >= CELL_SPACER)
             new_end.col--;
         while (new_start.col < term->cols - 1 &&
-               row_start->cells[new_start.col + 1].wc >= CELL_SPACER)
+               row_start->cells[new_start.col + 1].wc > CELL_SPACER)
             new_start.col++;
     }
 
