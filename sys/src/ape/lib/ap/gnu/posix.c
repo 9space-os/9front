@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <utime.h>
 #include <pwd.h>
+#include <grp.h>
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -94,6 +95,59 @@ int
 getpwnam_r(const char *name, struct passwd *pw, char *buf, size_t n, struct passwd **res)
 {
 	return pwcopy(getpwnam(name), pw, buf, n, res);
+}
+
+/* g into gr, the member list and the strings into buf */
+static int
+grcopy(struct group *g, struct group *gr, char *buf, size_t n, struct group **res)
+{
+	char *e, **m;
+	size_t i, k, l;
+
+	*res = NULL;
+	if(g == NULL)
+		return 0;
+	for(k = 0; g->gr_mem != NULL && g->gr_mem[k] != NULL; k++)
+		;
+	e = buf + n;
+	/* the pointers first, aligned */
+	i = -(size_t)buf % sizeof(char *);
+	if(n < i || (n-i)/sizeof(char *) < k+1)
+		return ERANGE;
+	m = (char **)(buf + i);
+	buf = (char *)(m + k + 1);
+	*gr = *g;
+	gr->gr_mem = m;
+	for(i = 0; i < k+2; i++){
+		char *s = i < k ? g->gr_mem[i] : i == k ? g->gr_name : g->gr_passwd;
+
+		l = strlen(s) + 1;
+		if((size_t)(e - buf) < l)
+			return ERANGE;
+		memcpy(buf, s, l);
+		if(i < k)
+			m[i] = buf;
+		else if(i == k)
+			gr->gr_name = buf;
+		else
+			gr->gr_passwd = buf;
+		buf += l;
+	}
+	m[k] = NULL;
+	*res = gr;
+	return 0;
+}
+
+int
+getgrgid_r(gid_t gid, struct group *gr, char *buf, size_t n, struct group **res)
+{
+	return grcopy(getgrgid(gid), gr, buf, n, res);
+}
+
+int
+getgrnam_r(const char *name, struct group *gr, char *buf, size_t n, struct group **res)
+{
+	return grcopy(getgrnam(name), gr, buf, n, res);
 }
 
 int

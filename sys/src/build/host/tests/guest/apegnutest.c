@@ -41,6 +41,7 @@
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/un.h>	/* 9space: twice, it had no guard */
 #include <netdb.h>
 #include <sys/time.h>
 #include <time.h>
@@ -52,6 +53,7 @@
 #include <byteswap.h>
 #include <regex.h>
 #include <pwd.h>
+#include <grp.h>
 #include <signal.h>
 #include <termios.h>
 #include <sys/ioctl.h>
@@ -2436,6 +2438,52 @@ testat(void)
 		"%s", strerror(errno));
 }
 
+/* 9space: getgrnam_r and getgrgid_r: getgrnam's group, all of it in the caller's buffer */
+static int
+samegroup(struct group *g, struct group *h, char *buf, size_t n)
+{
+	int i;
+
+#define IN(p) ((char *)(p) >= buf && (char *)(p) < buf + n)
+	if(strcmp(g->gr_name, h->gr_name) != 0 || g->gr_gid != h->gr_gid ||
+	    !IN(g->gr_name) || !IN(g->gr_passwd) || !IN(g->gr_mem))
+		return 0;
+	for(i = 0; h->gr_mem[i] != NULL; i++)
+		if(g->gr_mem[i] == NULL || !IN(g->gr_mem[i]) || strcmp(g->gr_mem[i], h->gr_mem[i]) != 0)
+			return 0;
+#undef IN
+	return g->gr_mem[i] == NULL;
+}
+
+static void
+testgetgr(void)
+{
+	struct group g, *h, *res;
+	char buf[4096];
+	char *name;
+	int e, fd;
+
+	name = getlogin();
+
+	h = getgrnam(name);
+	check("getgrnam(getlogin())", h != NULL, "no group");
+	if(h != NULL){
+		e = getgrnam_r(name, &g, buf+1, sizeof buf-1, &res);
+		check("getgrnam_r", e == 0 && res == &g && samegroup(&g, h, buf+1, sizeof buf-1), "error %d", e);
+		e = getgrgid_r(h->gr_gid, &g, buf, sizeof buf, &res);
+		check("getgrgid_r", e == 0 && res == &g && samegroup(&g, getgrnam(name), buf, sizeof buf), "error %d", e);
+		e = getgrnam_r(name, &g, buf, 9, &res);
+		check("getgrnam_r: a buffer too small", e == ERANGE && res == NULL, "error %d", e);
+	}
+	res = &g;
+	e = getgrnam_r("no such group", &g, buf, sizeof buf, &res);
+	check("getgrnam_r: no such group", e == 0 && res == NULL, "error %d", e);
+	fd = open("/dev/null", O_RDONLY|O_NOFOLLOW);
+	check("open with O_NOFOLLOW", fd >= 0, "errno %d", errno);
+	if(fd >= 0)
+		close(fd);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2497,6 +2545,7 @@ main(int argc, char **argv)
 	testdupfile();
 	testmanyfds(argv[0]);
 	testat();
+	testgetgr();
 	testgetpw();
 	/* exit goes with a thread and a copy proc still there (run.rc: ps) */
 	pthread_create(&s, NULL, sleeper, NULL);

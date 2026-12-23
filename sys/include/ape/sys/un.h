@@ -17,6 +17,9 @@
  *	@(#)un.h	7.3 (Berkeley) 6/27/88
  */
 
+#ifndef __SYS_UN_H__
+#define __SYS_UN_H__
+
 /*
  * Definitions for UNIX IPC domain.
  */
@@ -24,3 +27,5 @@ struct	sockaddr_un {
 	short	sun_family;		/* AF_UNIX */
 	char	sun_path[108];		/* path name (gag) */
 };
+
+#endif

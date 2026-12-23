@@ -19,6 +19,11 @@ extern "C" {
 
 extern struct group *getgrgid(gid_t);
 extern struct group *getgrnam(const char *);
+#if defined(__GNUC__) || defined(_APE_GNU)
+/* GCC port: ap/gnu/posix.c */
+extern int	getgrgid_r(gid_t, struct group *, char *, size_t, struct group **);
+extern int	getgrnam_r(const char *, struct group *, char *, size_t, struct group **);
+#endif
 
 #ifdef __cplusplus
 }

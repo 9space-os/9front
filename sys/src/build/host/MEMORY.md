@@ -2501,6 +2501,7 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 - **tar**: oktale Felder enden am Feldende (8-stellige Prüfsumme ohne Abschluss, wie ocaml-tar schreibt); beim Lesen entscheiden ohne bekannte Endung die ersten Bytes über gzip, bzip2, compress (`tar(1)`).
 - **ext4srv**: ein Verzeichnis wird beim Lesen ab 0 als Ganzes festgehalten. Vorher fehlten oder verdoppelten sich Einträge, wenn es sich zwischen zwei Lesevorgängen änderte (`ext4test`: von 300 fehlten 34 bis 81). Anlegen, Löschen und Umbenennen ändern jetzt mtime und Version des Verzeichnisses, Kürzen die mtime der Datei: dune hielt neu installierte Bibliotheken für nicht vorhanden, weil das Verzeichnis unverändert aussah. `create` mit ORCLOSE löscht die Datei jetzt beim Schließen (galt nur für `open`).
 - **APE, Unix-Sockets**: `/srv/UD.<FNV-1a des Pfads>.<Name>` statt `/srv/UD.<Name>`; alle dunes teilten sich `/srv/UD.dune`. `accept` meldet EINVAL, wenn der Lesevorgang 0 liefert (war eine Endlosschleife). Programme, die sich über Unix-Sockets verbinden, müssen beide mit der neuen `libbsd.a` gelinkt sein.
+- **APE, Header**: `<sys/un.h>` verträgt doppeltes Einbinden; `getgrnam_r` und `getgrgid_r` (POSIX) neu in `ap/gnu/posix.c`; `O_NOFOLLOW` ist 0, es gibt keine symbolischen Links (lwt braucht alle drei).
 - **Tests:** `apecmdtest` (sed, make, cut, tr, install, ls), `tartest`, `ext4test` neu in `tests/guest`; `apegnutest` prüft Unix-Sockets mit gleichem Namen.
 
 ## 2026-12-23: musl 1.2.6, libffi 3.8.3, foot 1.29.0, Go 1.27.5, CA-Wurzeln
