@@ -746,7 +746,7 @@ k45is(char *sym)
 	char *km, *l, *e, want[16];
 	int ok;
 
-	if(keymapfd < 0 || (km = mmap(NULL, keymapsize, PROT_READ, MAP_PRIVATE, keymapfd, 0)) == MAP_FAILED)
+	if(keymapfd < 0 || (km = mmap(NULL, keymapsize, PROT_READ|PROT_WRITE, MAP_PRIVATE, keymapfd, 0)) == MAP_FAILED)
 		return 0;
 	ok = 0;
 	snprintf(want, sizeof want, "[ %s,", sym);
