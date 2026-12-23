@@ -105,7 +105,8 @@ struct Aux {
 	Part *p;
 	u32int uid;
 	char *path;
-	int doff;
+	char **names;	/* GCC port branch: the open directory's entries, see dirnames */
+	int nnames;
 	union {
 		ext4_file *file;
 		ext4_dir *dir;
@@ -214,6 +215,29 @@ haveparentperm(Aux *a)
 	r = haveperm(&o, OWRITE, nil);
 	free(o.path);
 	return r == 1;
+}
+
+/*
+ * GCC port branch: the entry path was made in, removed from or renamed in its directory:
+ * the directory's mtime and version change (stat(5)). dune and other build programs read a
+ * directory again only when they do.
+ */
+static void
+dirchanged(struct ext4_mountpoint *mp, char *path)
+{
+	struct ext4_inode inode;
+	u32int ino;
+	char *d, *s;
+
+	d = estrdup9p(path);
+	if((s = strrchr(d, '/')) != nil)
+		*s = 0;
+	else
+		*d = 0;
+	ext4_mtime_set(mp, d, time(nil));
+	if(ext4_raw_inode_fill(mp, d, &ino, &inode) == 0)
+		vbump(ino);
+	free(d);
 }
 
 static void
@@ -351,8 +375,10 @@ ropen(Req *r)
 			return;
 		}
 		a->rclose = (r->ifcall.mode & ORCLOSE) != 0;
-		if(r->ifcall.mode & OTRUNC)
+		if(r->ifcall.mode & OTRUNC){
 			vbump(a->file->inode);
+			ext4_mtime_set(mp, a->path, time(nil));	/* GCC port branch: without a write too */
+		}
 		break;
 
 Nomem:
@@ -453,6 +479,7 @@ rcreate(Req *r)
 	ext4_atime_set(mp, s, tm);	/* GCC port branch: atime too, as other Plan 9 servers (it was 0) */
 	ext4_mtime_set(mp, s, tm);
 	ext4_ctime_set(mp, s, tm);
+	dirchanged(mp, s);
 
 	r->fid->qid.path = a->p->qidmask.path | a->file->inode;
 	vbump(a->file->inode);
@@ -464,6 +491,8 @@ rcreate(Req *r)
 
 	free(a->path);
 	a->path = s;
+	if(!mkdir)	/* GCC port branch: create(5) has ORCLOSE too */
+		a->rclose = (r->ifcall.mode & ORCLOSE) != 0;
 	r->ofcall.iounit = 0;
 	respond(r, nil);
 	return;
@@ -544,35 +573,60 @@ dirfill(Dir *dir, Aux *a, char *path)
 	return 0;
 }
 
+static void
+freenames(Aux *a)
+{
+	int i;
+
+	for(i = 0; i < a->nnames; i++)
+		free(a->names[i]);
+	free(a->names);
+	a->names = nil;
+	a->nnames = 0;
+}
+
+/*
+ * GCC port branch: a directory's names are taken at once, by the read at offset 0,
+ * and the reads after it go on in that list.  A position in the directory itself
+ * does not hold: entries removed, renamed or sorted anew (ext4_dir_dx_split_data)
+ * between two reads moved others past it, and the reader missed files that were
+ * there all the time.
+ */
+static void
+dirnames(Aux *a)
+{
+	const ext4_direntry *e;
+	char *s;
+
+	freenames(a);
+	ext4_dir_entry_rewind(a->dir);
+	while((e = ext4_dir_entry_next(a->dir)) != nil){
+		s = (char*)e->name;
+		if(e->inode_type != EXT4_DE_REG_FILE && e->inode_type != EXT4_DE_DIR)
+			continue;
+		if(strcmp(s, ".") == 0 || strcmp(s, "..") == 0)
+			continue;
+		if((a->nnames & 63) == 0)
+			a->names = erealloc9p(a->names, (a->nnames+64)*sizeof(char*));
+		a->names[a->nnames++] = estrdup9p(s);
+	}
+}
+
 static int
 dirgen(int n, Dir *dir, void *aux)
 {
-	const ext4_direntry *e;
 	Aux *a;
 
 	a = aux;
-	if(n == 0 || n != a->doff){
-		ext4_dir_entry_rewind(a->dir);
-		a->doff = 0;
-	}
-
-	for(;;){
-		do{
-			if((e = ext4_dir_entry_next(a->dir)) == nil)
-				return -1;
-		}while(e->name == nil || strcmp((char*)e->name, ".") == 0 || strcmp((char*)e->name, "..") == 0);
-
-		if(e->inode_type != EXT4_DE_REG_FILE && e->inode_type != EXT4_DE_DIR)
-			continue;
-
-		if(a->doff++ != n)
-			continue;
-
-		if(dirfill(dir, a, (char*)e->name) == 0)
+	while(n < a->nnames){
+		if(dirfill(dir, a, a->names[n]) == 0)
 			return 0;
-
-		a->doff--;
+		/* removed since */
+		free(a->names[n]);
+		a->nnames--;
+		memmove(a->names+n, a->names+n+1, (a->nnames-n)*sizeof(char*));
 	}
+	return -1;
 }
 
 static void
@@ -583,6 +637,8 @@ rread(Req *r)
 
 	a = r->fid->aux;
 	if(a->type == Adir && a->dir != nil){
+		if(r->ifcall.offset == 0)
+			dirnames(a);
 		dirread9p(r, dirgen, a);
 	}else if(a->type == Afile && a->file != nil){
 		if(ext4_fseek(a->file, r->ifcall.offset, 0) != 0)
@@ -693,6 +749,7 @@ rremove(Req *r)
 				goto error;
 		}else if(ext4_fremove(mp, a->path) < 0)
 			goto error;
+		dirchanged(mp, a->path);
 	}else{
 		werrstr(Eperm);
 		goto error;
@@ -800,6 +857,7 @@ rwstat(Req *r)
 		}
 		free(a->path);
 		a->path = s;
+		dirchanged(mp, s);
 	}
 
 	/* truncate */
@@ -828,6 +886,7 @@ rwstat(Req *r)
 		ext4_fclose(&f);
 		if(res != 0)
 			goto error;
+		ext4_mtime_set(mp, a->path, time(nil));	/* GCC port branch: shortened too */
 	}
 
 	/* mode */
@@ -945,6 +1004,8 @@ rclone(Fid *oldfid, Fid *newfid)
 	c->path = estrdup9p(a->path);
 	c->file = nil;
 	c->dir = nil;
+	c->names = nil;
+	c->nnames = 0;
 	c->rclose = false;
 	c->exclino = 0;
 
@@ -970,14 +1031,15 @@ rdestroyfid(Fid *fid)
 	}else if(a->type == Afile && a->file != nil){
 		ext4_fclose(a->file);
 		free(a->file);
-		if(a->rclose)
-			ext4_fremove(&a->p->mp, a->path);
+		if(a->rclose && ext4_fremove(&a->p->mp, a->path) == 0)
+			dirchanged(&a->p->mp, a->path);
 	}
 	if(a->exclino != 0)	/* GCC port branch: the DMEXCL file is free */
 		exclclose(a->p, a->exclino);
 
 	if(decref(a->p) < 1)
 		closepart(a->p);
+	freenames(a);
 	free(a->path);
 	free(a);
 }
