@@ -2240,7 +2240,7 @@ testmanyfds(char *argv0)
 	check("8 threads fopen and fclose at once, each its own stream", bad == 0, "%d wrong", bad);
 }
 
-/* openat, fstatat, unlinkat, dirfd relative to a directory's descriptor (gnu/at.c) */
+/* openat, fstatat, unlinkat, fchdir, dirfd relative to a directory's descriptor (gnu/at.c) */
 static void
 testat(void)
 {
@@ -2272,6 +2272,18 @@ testat(void)
 		"errno %d", errno);
 	if(fd >= 0)
 		close(fd);
+	{
+		char was[256], now[256];
+
+		check("at: fchdir", getcwd(was, sizeof was) != NULL && fchdir(df) == 0 &&
+			getcwd(now, sizeof now) != NULL && strcmp(now, dir) == 0 && stat("f", &st) == 0 && chdir(was) == 0,
+			"%s", strerror(errno));
+		fd = open("/dev/null", O_RDONLY);
+		errno = 0;
+		check("at: fchdir, not a directory", fchdir(fd) < 0 && errno == ENOTDIR, "errno %d", errno);
+		if(fd >= 0)
+			close(fd);
+	}
 	check("at: fchmodat relative", fchmodat(df, "f", 0600, 0) == 0 && stat(dir, &st) == 0 &&
 		fstatat(df, "f", &st, 0) == 0 && (st.st_mode & 0777) == 0600, "%s, mode %o", strerror(errno), (unsigned)st.st_mode & 0777);
 	/* as chown on the same file: APE's needs the ids in /adm/users (EINVAL

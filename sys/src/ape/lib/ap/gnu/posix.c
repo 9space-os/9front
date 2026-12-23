@@ -249,14 +249,3 @@ vfork(void)
 {
 	return fork();
 }
-
-/* 9space: fchdir via /fd/<n> (the path to fd n). plan9 has no fd-based
- * cwd syscall, but /fd/<n> is a path that resolves to the fd's file. */
-int
-fchdir(int fd)
-{
-	char buf[32];
-
-	snprintf(buf, sizeof buf, "/fd/%d", fd);
-	return chdir(buf);
-}

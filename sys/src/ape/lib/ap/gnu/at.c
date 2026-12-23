@@ -19,6 +19,25 @@
 /* libap (plan9/sys9.h): fd2path(2) */
 extern int _FD2PATH(int, char*, int);
 
+/* the name of the directory fd is open on in dir (n bytes); -1 and errno */
+static int
+dirpath(int fd, char *dir, int n)
+{
+	struct stat st;
+
+	if(fstat(fd, &st) < 0)
+		return -1;	/* EBADF */
+	if(!S_ISDIR(st.st_mode)){
+		errno = ENOTDIR;
+		return -1;
+	}
+	if(_FD2PATH(fd, dir, n) < 0){
+		errno = EBADF;
+		return -1;
+	}
+	return 0;
+}
+
 /*
  * the path fd and path name: path itself for AT_FDCWD or an absolute one,
  * else fd's directory's name, '/', path in buf (n bytes); nil and errno
@@ -27,7 +46,6 @@ static const char*
 atpath(int fd, const char *path, char *buf, int n)
 {
 	char dir[PATH_MAX];
-	struct stat st;
 
 	if(path == NULL){
 		errno = EFAULT;
@@ -39,16 +57,8 @@ atpath(int fd, const char *path, char *buf, int n)
 		errno = ENOENT;
 		return NULL;
 	}
-	if(fstat(fd, &st) < 0)
-		return NULL;	/* EBADF */
-	if(!S_ISDIR(st.st_mode)){
-		errno = ENOTDIR;
+	if(dirpath(fd, dir, sizeof dir) < 0)
 		return NULL;
-	}
-	if(_FD2PATH(fd, dir, sizeof dir) < 0){
-		errno = EBADF;
-		return NULL;
-	}
 	if(snprintf(buf, n, "%s/%s", strcmp(dir, "/") == 0 ? "" : dir, path) >= n){
 		errno = ENAMETOOLONG;
 		return NULL;
@@ -137,4 +147,15 @@ dirfd(DIR *d)
 		return -1;
 	}
 	return d->dd_fd;
+}
+
+/* /fd/n is no directory to chdir(2): by the directory's name */
+int
+fchdir(int fd)
+{
+	char dir[PATH_MAX];
+
+	if(dirpath(fd, dir, sizeof dir) < 0)
+		return -1;
+	return chdir(dir);
 }

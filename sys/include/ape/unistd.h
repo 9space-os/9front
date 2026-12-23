@@ -140,8 +140,7 @@ extern pid_t setsid(void);
 /* files and directories */
 extern int chdir(const char *);
 
-/* 9space: fchdir via /fd/<n> (the path to fd n); plan9 has no fd-based
- * cwd syscall, but /fd/<n> is a path that resolves to the fd's file. */
+/* 9space: chdir to the descriptor's name, fd2path(2) (ap/gnu/at.c) */
 extern int fchdir(int);
 
 extern int chroot(const char *);
