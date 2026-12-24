@@ -95,7 +95,7 @@ next(STR *s)
 			return (next(s));
 		}
 		return (1);
-	case SET:
+	case CSET:
 		if ((s->lastch = s->set[s->cnt++]) == OOBCH) {
 			s->state = NORMAL;
 			return (next(s));
@@ -195,7 +195,7 @@ genclass(STR *s)
 	}
 
 	s->cnt = 0;
-	s->state = SET;
+	s->state = CSET;
 	s->set = cp->set;
 }
 
@@ -223,7 +223,7 @@ genequiv(STR *s)
 	}
 	s->str += 2;
 	s->cnt = 0;
-	s->state = SET;
+	s->state = CSET;
 	s->set = s->equiv;
 }
 

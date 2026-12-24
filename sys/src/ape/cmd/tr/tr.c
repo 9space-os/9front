@@ -30,7 +30,8 @@
  * SUCH DAMAGE.
  */
 
-/* 9space: from OpenBSD's usr.bin/tr, without pledge(2) and err(3) */
+/* 9space: from OpenBSD's usr.bin/tr, without pledge(2) and err(3);
+   SET is CSET: a keyword of 9front's C compilers */
 
 #include <sys/types.h>
 

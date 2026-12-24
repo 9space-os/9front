@@ -34,7 +34,7 @@
 
 typedef struct {
 	enum { STRING1, STRING2 } which;
-	enum { EOS, INFINITE, NORMAL, RANGE, SEQUENCE, SET } state;
+	enum { EOS, INFINITE, NORMAL, RANGE, SEQUENCE, CSET } state;
 	int	 cnt;			/* character count */
 	int	 lastch;		/* last character */
 	int	equiv[2];		/* equivalence set */
