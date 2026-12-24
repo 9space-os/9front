@@ -379,6 +379,15 @@ bootargsinit(void)
 	if(dtbpa == 0 || (len = cankaddr(dtbpa)) == 0)
 		return;
 	va = KADDR(dtbpa);
+	/*
+	 * the firmware puts the tree near the end of the ram, l.s maps
+	 * only the first 4 GB and meminit the rest later, from the tree
+	 */
+	if(dtbpa >= PHYSDRAM){
+		kmapram(dtbpa, dtbpa+8);	/* magic, size */
+		if(beget4(va) == DtHeader)
+			kmapram(dtbpa, dtbpa+beget4((uchar*)va+4));
+	}
 	if(parsedevtree(va, len) == 0){
 		/* user can provide fewer ncpu */
 		if(findconf("*ncpu") < 0){

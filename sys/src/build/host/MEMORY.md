@@ -2511,3 +2511,7 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 - **foot 1.29.0**, tests/wayland grün; wlclient schrieb in eine PROT_READ-Abbildung (seit APEs mmap die Rechte setzt, ein Fault).
 - **Go 1.27.5**: Patch 0019, os/exec hing: dup löscht in 9front close-on-exec (toolchain/go/NOTES.md).
 - **Ergebnisse:** Bau aller vier Architekturen; static 22; guest amd64 551, arm64 559, riscv64 559; wayland. **386 rot (5):** libctest „notify: … stack aligned: misaligned“, mmap PROT_NONE 2 GB, ftruncate über die erste Größe, eine zweite Abbildung im Kind, Prozesse nach apegnutest übrig; keine davon in Code, den musl oder libffi änderte. Offen.
+
+## 2026-12-24: riscv64: Start mit mehr als 4 GB
+- **Der Kernel starb beim Start mit 6 GB** (qemu virt): `l.S` bildet die ersten 4 GB ab, OpenSBI legt den Gerätebaum ans Ende des Speichers, `bootargsinit` las ihn, bevor `meminit` den Rest abbildet. Jetzt bildet `bootargsinit` den Bereich des Baums vorher ab (`kmapram`, erst Kopf, dann die Länge daraus).
+- **Geprüft:** qemu virt mit 2, 4, 6, 8 GB; Gast riscv64 565/565; statisch 22/22. Auf dem VisionFive 2 mit 8 GB nicht geprüft.
