@@ -12,8 +12,8 @@ in `git format-patch` form, one change per patch, without the port's
 They stay on the branch they come from as well (marked there) until
 9front has taken or declined them.
 
-- Base: `origin/front` at `4bd1d4ba0` (2026-12-17, "sshnet: respond to
-  MSG_CHANNEL_REQUESTS with `"want_reply"` flag set (thanks ieliedon)").
+- Base: `origin/front` at `5f9dfc40f` (2026-12-24, "5e: allow multiply
+  into same register").
 - Source: branch `upstream` of this repository (worktree
   `../tree-upstream`, see `dist/docs/upstream.md`), one commit per patch on top of `origin/front`.
 - The numbers stay: a patch keeps its number for good (they are quoted in
@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`.
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -106,6 +106,7 @@ change is then front's.
 | 0020 | `890656a50` devip/tcp: raise error(Ehungup) when other side already close | 2026-11-22 |
 | 0023 | `71f7e9dd5` kernel: fix SG_FAULT handling (fix \|\| vs ? precedence bug) | 2026-11-22 |
 | 0032 | `e58d29dbf` libaml: handle Store() to anonymous (Buffer)Field | 2026-11-22 |
+| 0036 | `f6a9c243f` nusb/kb: get Collection Usage right. | 2026-12-24 |
 | 0037 | `1dabff7ac` kernel/pci: configure bars also for base class codes (0x13, 0x14 and 0xFF) | 2026-11-22 |
 | 0046 | `9bff2eaa5` nusb/cam: fix skipping the '-' dash in pformatwrite() | 2026-11-22 |
 | 0049 | `74016e4ec` pc, pc64: default to 0 for pcibusno() when _BBN is missing from root bridge | 2026-11-22 |
@@ -153,7 +154,7 @@ change is then front's.
 | 0033 | 9boot (efi): the boot device first, PXE through the firmware's MTFTP | bug fix |
 | 0034 | bootrc: cdboot takes the ISO 9660 with this machine's init | bug fix |
 | 0035 | kbmap: the maps sorted by name | bug fix |
-| 0036 | nusb/kb: a collection's usage | bug fix |
+| 0036 | nusb/kb: a collection's usage | bug fix, taken (`f6a9c243f`, archive/) |
 | 0037 | pci: the BARs of a device of class 0xFF | bug fix, taken (`1dabff7ac`, archive/) |
 | 0038 | nusb(4): cam's file is formats | documentation |
 | 0039 | sam: journalv with snprint, not sprint | bug fix (a crash, only with -DDEBUG) |
@@ -683,6 +684,8 @@ now. Shown by: kbmap on a machine booted by PXE with that root. Not
 done: compiled with 9front's own compilers.
 
 ### 0036 nusb/kb: a collection's usage
+
+*Taken by 9front as `f6a9c243f` (2026-12-18); the patch is in `archive/`.*
 
 `repparse1` cleared the local items at a Collection, then read its usage
 from `l[Nu]`, past the list of usages (the first is `l[Nl]`): every
@@ -1497,4 +1500,4 @@ minutes before, none after; the build is through, 9space's guest tests
 565/565. That kernel has the same instruction in its GAS form (l.S);
 this patch's four l.s are only assembled (7a, `main`'s files with the
 same change), no kencc kernel built or run. Written on `upstream`
-(`148bd8e31`); exported 2026-12-24.
+(`148bd8e31`, `bf6add080` after the rebase of 2026-12-24); exported 2026-12-24.
