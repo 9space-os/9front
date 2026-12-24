@@ -2515,3 +2515,8 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 ## 2026-12-24: riscv64: Start mit mehr als 4 GB
 - **Der Kernel starb beim Start mit 6 GB** (qemu virt): `l.S` bildet die ersten 4 GB ab, OpenSBI legt den Gerätebaum ans Ende des Speichers, `bootargsinit` las ihn, bevor `meminit` den Rest abbildet. Jetzt bildet `bootargsinit` den Bereich des Baums vorher ab (`kmapram`, erst Kopf, dann die Länge daraus).
 - **Geprüft:** qemu virt mit 2, 4, 6, 8 GB; Gast riscv64 565/565; statisch 22/22. Auf dem VisionFive 2 mit 8 GB nicht geprüft.
+
+## 2026-12-24: arm64: spllo gibt den alten Zustand zurück
+- **Falsche Werte in Programmen** (gcc, ocamlopt, gas stürzten beim Bau von dune ab, 6 Prozessoren): `spllo()` schaltete die Unterbrechungen ein, ließ aber x0 stehen, statt das alte DAIF zu liefern. `dosyscall` (`s = spllo(); ... splx(s)`) verließ Systemaufrufe deshalb mit offenen Unterbrechungen; kam eine in `fpukexit`, lief der Prozess mit den FP-Registern eines anderen weiter (gcc kopiert auch `va_list` darüber). Derselbe Fehler in 9front (arm64, bcm64, imx8, lx2k; Kandidat für `upstream`). riscv64, amd64, 386, zynq und cycv liefern den Zustand.
+- **Jetzt:** `mrs x0, daif` davor, in `l.S` und den vier `l.s`.
+- **Geprüft:** eine Diagnose bei jeder Rückkehr ins Programm meldete vorher 29 fremde Zustände in 50 Minuten, danach keinen; toolchain/ocaml `tests/opam-real.sh` auf arm64 grün (dune baute vorher nie durch); Gast arm64 565/565; statisch 22/22. `l.s` nur mit 7a übersetzt, Kernel für bcm64, imx8 und lx2k nicht gebaut.

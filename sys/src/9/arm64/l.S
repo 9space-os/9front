@@ -337,6 +337,7 @@ splfhi:
 
 .globl spllo
 spllo:
+	mrs	x0, daif	// the old level, for splx
 	msr	daifclr, #0x3
 	ret
 
