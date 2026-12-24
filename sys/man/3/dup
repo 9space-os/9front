@@ -52,7 +52,84 @@ may be read to discover the properties of the associated file descriptor, in for
 .B fd
 file in
 .IR proc (3).
+.PP
+Writes to it lock the file that
+.I n
+is open on, against the other processes of this machine that ask for such a lock;
+reads and writes are not held up (advisory locks).
+There are two kinds, which do not see each other:
+.TP
+.B flock \fR{\fPsh\fR|\fPex\fR|\fPun\fR} [\fPnb\fR]
+Lock the whole file, shared or exclusive, or unlock it.
+The open file holds the lock: descriptors made by
+.IR dup (2),
+and those a process shares or got by
+.IR fork (2),
+are the same holder, another
+.IR open (2)
+is another one.
+It is free when the last of these descriptors is closed.
+.TP
+.B lock \fR{\fPrd\fR|\fPwr\fR|\fPun\fR} \fIstart length\fR [\fBnb\fR]
+Lock
+.I length
+bytes from
+.IR start ,
+shared
+.RB ( rd ,
+the file open for reading) or exclusive
+.RB ( wr ,
+open for writing), or unlock them;
+.I length
+0 means to the end, however far the file grows.
+The descriptor table holds the lock: the process, with those that share its
+descriptors, over an
+.IR exec (2)
+too, but not a process that
+.IR fork (2)
+made.
+It is free when the process closes any of its descriptors of that file.
+.TP
+.B test \fR{\fPrd\fR|\fPwr\fR} \fIstart length
+Fail if such a
+.B lock
+would have to wait. The error is
+.B "file is locked:"
+and the lock in the way, as
+.BR rd " or " wr ,
+its start and length, and the number of the process that made it.
+.PP
+A lock that is not free is waited for, or with
+.B nb
+fails with
+.BR "file is locked" .
+A note ends the wait.
+A
+.B lock
+whose holder waits, itself or through others, for the one that asks fails at once.
+From exclusive to shared a
+.B flock
+changes in one step; from shared to exclusive others may have it in between, if it has to wait.
+Both kinds are freed when the process ends, however it does.
+.PP
+A file is the same by its server's qid in the tree attached, also when that server is mounted
+more than once with the same specifier.
+The locks are the kernel's, not the file server's: processes on other machines do not see them.
+APE's
+.IR flock ,
+.I lockf
+and
+.IR fcntl 's
+.BR F_SETLK ,
+.B F_SETLKW
+and
+.B F_GETLK
+are made of them.
 .SH SEE ALSO
 .IR dup (2)
 .SH SOURCE
 .B /sys/src/9/port/devdup.c
+.br
+.B /sys/src/9/port/flock.c
+.SH BUGS
+The locks are 9space's; 9front's ctl files are read-only.

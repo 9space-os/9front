@@ -136,6 +136,8 @@ void		fdclose(int, int);
 Chan*		fdtochan(int, int, int, int);
 int		findmount(Chan *volatile*, Mhead *volatile*, int, int, Qid);	/* GCC port: namec's c and m (chan.c) */
 void		flushmmu(void);
+void		flockclose(Chan*);
+void		flockctl(int, char*, long);
 void		forceclosefgrp(void);
 void		forkchild(Proc*, Ureg*);
 void		forkret(void);
@@ -266,6 +268,8 @@ void		pathclose(Path*);
 ulong		perfticks(void);
 _Noreturn void	pexit(char*, int);
 void		pgrpcpy(Pgrp*, Pgrp*, int);
+void		plockclose(Fgrp*, Chan*);
+void		plockfree(Fgrp*);
 void		pgrpupdate(Pgrp*);
 ulong		pidalloc(Proc*);
 #define		waserror()		setlabel(&up->errlab[up->nerrlab++])

@@ -45,6 +45,7 @@ OFILES=\
 	execve.$O\
 	execvp.$O\
 	fcntl.$O\
+	filelock.$O\
 	fork.$O\
 	frexp.$O\
 	fstat.$O\

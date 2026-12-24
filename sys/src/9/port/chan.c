@@ -220,6 +220,8 @@ newchan(void)
 	c->mux = nil;
 	c->aux = nil;
 	c->mchan = nil;
+	c->fsid = 0;
+	c->flock = nil;
 	memset(&c->mqid, 0, sizeof(c->mqid));
 	c->path = nil;
 	c->srvname = nil;
@@ -547,6 +549,7 @@ cclosegoing(Chan *c)
 static void
 cclose0(Chan *c)
 {
+	flockclose(c);
 	if(devtab[c->type]->dc == L'M')
 	if((c->flag&COPEN) == 0 || (c->flag&(CRCLOSE|CCACHE)) == CCACHE)
 	if((c->qid.type&(QTEXCL|QTMOUNT|QTAUTH)) == 0)
@@ -568,8 +571,10 @@ ccloseq(Chan *c)
 	if(c == nil || c->Ref.ref < 1 || c->flag&CFREE)
 		panic("ccloseq %#p", getcallerpc(&c));
 
-	if(decref(&c->Ref) == 0)
+	if(decref(&c->Ref) == 0){
+		flockclose(c);
 		closechanq(c);
+	}
 }
 
 /* 9space: ccloseq by an exiting process (forceclosefgrp): as cclosegoing */
@@ -581,6 +586,7 @@ ccloseqgoing(Chan *c)
 
 	if(decref(&c->Ref) == 0){
 		c->flag |= CGOING;
+		flockclose(c);
 		closechanq(c);
 	}
 }

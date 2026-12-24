@@ -44,6 +44,14 @@ struct Mntproc
 	void	(*f)(Mntrpc*, void*);
 };
 
+/* 9space: an attach specifier seen on a Mnt, its tree's number */
+struct Mntspec
+{
+	Mntspec	*next;
+	ulong	id;
+	char	spec[];
+};
+
 struct Mnt
 {
 	Lock;
@@ -57,6 +65,7 @@ struct Mnt
 	Mnt	*list;		/* Free list */
 	char	*version;	/* 9P version */
 	Queue	*q;		/* input queue */
+	Mntspec	*specs;			/* 9space: the trees attached (mntfsid) */
 };
 
 enum
@@ -331,6 +340,41 @@ mntauth(Chan *c, char *spec)
 
 }
 
+/*
+ * 9space: an attached tree's number, the same for each mount of this
+ * connection with this specifier (c->dev is each mount's own): file
+ * locks know a file by it (flock.c)
+ */
+static ulong
+mntfsid(Mnt *m, char *spec)
+{
+	Mntspec *s, *n;
+	ulong id;
+
+	if(spec == nil)
+		spec = "";
+	n = smalloc(sizeof(Mntspec)+strlen(spec)+1);
+	strcpy(n->spec, spec);
+	lock(&mntalloc.Lock);
+	n->id = mntalloc.id++;
+	unlock(&mntalloc.Lock);
+
+	lock(&m->Lock);
+	for(s = m->specs; s != nil; s = s->next)
+		if(strcmp(s->spec, spec) == 0)
+			break;
+	if(s == nil){
+		n->next = m->specs;
+		m->specs = n;
+		s = n;
+		n = nil;
+	}
+	id = s->id;
+	unlock(&m->Lock);
+	free(n);
+	return id;
+}
+
 Chan*
 mntattach(Chan *c, Chan *ac, char *spec, int flags)
 {
@@ -382,6 +426,7 @@ mntattach(Chan *c, Chan *ac, char *spec, int flags)
 
 	poperror();	/* c */
 
+	c->fsid = mntfsid(m, spec);
 	if(flags&MCACHE)
 		c->flag |= CCACHE;
 	return c;
@@ -600,10 +645,15 @@ muxclose(Mnt *m)
 {
 	Mnt *f, **l;
 	Mntrpc *r;
+	Mntspec *s;
 
 	while((r = m->queue) != nil){
 		m->queue = r->list;
 		mntfree(r);
+	}
+	while((s = m->specs) != nil){
+		m->specs = s->next;
+		free(s);
 	}
 	m->id = 0;
 	free(m->version);

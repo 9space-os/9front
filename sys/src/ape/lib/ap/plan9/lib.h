@@ -71,6 +71,8 @@ extern void	_notetramp(int, void (*)(int, char*, Ureg*), Ureg*);
 extern void	_syserrno(void);
 extern int	_getpw(int *, char **, char **);
 extern int _isatty(int);
+extern int _filelock(int, char *, char *, int);	/* 9space: filelock.c */
+extern int _fcntllock(int, int, struct flock *);
 extern void _fdinit(char*, char*);
 
 

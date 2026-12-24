@@ -159,6 +159,7 @@ devclone(Chan *c)
 	nc->aux = c->aux;
 	nc->mqid = c->mqid;
 	nc->mcp = c->mcp;
+	nc->fsid = c->fsid;
 	return nc;
 }
 

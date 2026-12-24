@@ -278,8 +278,10 @@ sysdup(uchar *list)
 		f->fd[fd] = c;
 		f->flag[fd] = 0;
 		unlockfgrp(f);
-		if(oc != nil)
+		if(oc != nil){
+			plockclose(f, oc);
 			cclose(oc);
+		}
 	}else{
 		if(waserror()) {
 			cclose(c);
@@ -335,6 +337,7 @@ fdclose(int fd, int flag)
 			f->maxfd = --fd;
 	}
 	unlock(&f->Lock);
+	plockclose(f, c);
 	cclose(c);
 }
 

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  *
  * What Mesa uses that has no meaning on 9front (headers in ../include):
- * flock, syslog, mmap, priorities. POSIX's own functions are in APE
+ * syslog, mmap, priorities. POSIX's own functions are in APE
  * (libap: poll, over select, since the gcc branch).
  */
 #include <stdio.h>
@@ -11,16 +11,7 @@
 #include <syslog.h>
 #include <sys/types.h>
 #include <sys/mman.h>
-#include <sys/file.h>
 #include <sys/resource.h>
-
-int
-flock(int fd, int op)
-{
-	(void)fd;
-	(void)op;
-	return 0;
-}
 
 static const char *logident = "mesa";
 

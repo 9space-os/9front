@@ -141,6 +141,15 @@ In order to access the POSIX routines, source programs should
 define the preprocessor constant
 .BR _POSIX_SOURCE .
 .PP
+File locks
+.RI ( fcntl 's
+.BR F_SETLK ,
+.B lockf
+and
+.BR flock ;
+9space, not in 9front) hold between the processes of one machine and go with the process:
+.IR dup (3).
+.PP
 Threads (9space, not in 9front:
 .B <pthread.h>
 and C11's

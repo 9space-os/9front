@@ -247,6 +247,7 @@ closefgrp0(Fgrp *f, int going)
 
 	if(f == nil || decref(&f->Ref))
 		return;
+	plockfree(f);
 
 	/*
 	 * If we get into trouble, forceclosefgrp

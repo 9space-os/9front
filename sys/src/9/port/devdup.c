@@ -28,7 +28,7 @@ dupgen(Chan *c, char *, Dirtab*, int, int s, Dir *dp)
 	if((f=fgrp->fd[s/2]) == nil)
 		return 0;
 	if(s & 1){
-		p = 0400;
+		p = 0600;
 		sprint(up->genbuf, "%dctl", s/2);
 	}else{
 		p = perm[f->mode&3];
@@ -117,9 +117,15 @@ dupread(Chan *c, void *va, long n, vlong offset)
 }
 
 static long
-dupwrite(Chan*, void*, long, vlong)
+dupwrite(Chan *c, void *a, long n, vlong)
 {
-	error(Eperm);
+	int twicefd;
+
+	twicefd = c->qid.path - 1;
+	if(c->qid.type == QTDIR || (twicefd & 1) == 0)
+		error(Eperm);
+	flockctl(twicefd/2, a, n);	/* 9space: file locks (flock.c) */
+	return n;
 }
 
 Dev dupdevtab = {

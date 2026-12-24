@@ -1,8 +1,7 @@
 /*
- * 9front-ng: BSD's flock for APE (ap/gnu/flock.c).  Plan 9 has no advisory
- * locks: flock grants every one (libwayland's lock file beside its socket
- * says a compositor has the name; on 9front the /srv entry of the socket is
- * the real claim).
+ * 9space: BSD's flock for APE (ap/gnu/flock.c), by the kernel's file locks
+ * (dup(3)): between the processes of this machine, held by the open file
+ * (dups and forked processes share it), free at its last close.
  */
 #ifndef _SYS_FILE_H
 #define _SYS_FILE_H

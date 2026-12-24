@@ -200,6 +200,7 @@
 			"../port/dev.c",
 			"../port/edf.c",
 			"../port/fault.c",
+			"../port/flock.c",
 			"../port/mul64fract.c",
 			"../port/page.c",
 			"../port/parse.c",

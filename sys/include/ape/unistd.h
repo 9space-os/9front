@@ -138,6 +138,9 @@ extern pid_t setsid(void);
 #endif
 
 /* files and directories */
+#ifdef __TYPES_H
+extern int lockf(int, int, off_t);	/* 9space: ap/gnu/flock.c */
+#endif
 extern int chdir(const char *);
 
 /* 9space: chdir to the descriptor's name, fd2path(2) (ap/gnu/at.c) */

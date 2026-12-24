@@ -57,6 +57,7 @@
 			"execve.c",
 			"execvp.c",
 			"fcntl.c",
+			"filelock.c",
 			"fork.c",
 			"frexp.c",
 			"fstat.c",

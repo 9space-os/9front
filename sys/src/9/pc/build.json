@@ -449,6 +449,7 @@
 			"../port/dev.c",
 			"../port/edf.c",
 			"../port/fault.c",
+			"../port/flock.c",
 			"../port/iomap.c",
 			"../port/memmap.c",
 			"../port/page.c",

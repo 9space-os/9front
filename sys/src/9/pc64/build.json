@@ -390,6 +390,7 @@
             "etherx550.c",
             "etheryuk.c",
             "../port/fault.c",
+            "../port/flock.c",
             "fpu.c",
             "../ip/gre.c",
             "hpet.c",

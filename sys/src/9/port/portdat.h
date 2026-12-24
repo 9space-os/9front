@@ -11,6 +11,7 @@ typedef struct Edf	Edf;
 typedef struct Egrp	Egrp;
 typedef struct Evalue	Evalue;
 typedef struct Fgrp	Fgrp;
+typedef struct Flfile	Flfile;
 typedef struct DevConf	DevConf;
 typedef struct Image	Image;
 typedef struct Lock	Lock;
@@ -22,6 +23,7 @@ typedef struct Mount	Mount;
 typedef struct Mntrah	Mntrah;
 typedef struct Mntrpc	Mntrpc;
 typedef struct Mnt	Mnt;
+typedef struct Mntspec	Mntspec;
 typedef struct Mhead	Mhead;
 typedef struct Mindex	Mindex;
 typedef struct Note	Note;
@@ -60,6 +62,7 @@ typedef int    Devgen(Chan*, char*, Dirtab*, int, int, Dir*);
 
 #pragma incomplete DevConf
 #pragma incomplete Edf
+#pragma incomplete Flfile
 #pragma incomplete Mntcache
 #pragma incomplete Mntrpc
 #pragma incomplete Pager	/* 9front-ng: devsegment.c's */
@@ -245,6 +248,8 @@ struct Chan
 	Qid	mqid;			/* qid of root of mount point */
 	Path*	path;
 	char*	srvname;		/* /srv/name when posted */
+	ulong	fsid;			/* 9space: devmnt's: the attached tree (mntfsid) */
+	Flfile*	flock;			/* 9space: the file this chan holds a flock of (flock.c) */
 };
 
 struct Path
@@ -649,6 +654,7 @@ struct Fgrp
 	int	nfd;			/* number allocated */
 	int	maxfd;			/* highest fd in use */
 	int	exceed;			/* debugging */
+	int	nplock;			/* 9space: byte ranges locked (flock.c) */
 };
 
 enum

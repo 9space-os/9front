@@ -52,6 +52,7 @@
 			"ethersink.c",
 			"ethervirtio10.c",
 			"fault.c",
+			"flock.c",
 			"initcode.c",
 			"iomap.c",
 			"led.c",

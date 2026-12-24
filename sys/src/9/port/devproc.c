@@ -1479,6 +1479,7 @@ procctlclosefiles(Proc *p, int all, int fd)
 			f->fd[fd] = nil;
 			unlock(&f->Lock);
 			qunlock(&p->debug);
+			plockclose(f, c);
 			cclose(c);
 			qlock(&p->debug);
 			lock(&f->Lock);
