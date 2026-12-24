@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -245,6 +245,7 @@ change is then front's.
 | 0125 | kernel: the mount cache is coherent within the machine: a write drops what other opens of the file cached (with mount -C a reader kept a stale copy for good) | bug |
 | 0126 | sdmmc: one block by the single-block commands (CMD17/CMD24), with the same retries | spec conformance |
 | 0127 | kernel: a new clock frequency counts from now, not from the last fixed point (timesync's frequency made nsec and the time since boot stand still or jump) | bug |
+| 0128 | arm64: spllo returns the old level (system calls could end with interrupts on, and a process run on with another's floating point registers) | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1479,3 +1480,21 @@ gcc (pc64) and run there (tests/guest, boot, gpu 211/211); compiled with 6c
 in 9space's kencc build of the whole tree (pc64, the same code with the
 port's `tod.Lock`); not with 8c. Written on `upstream` (`5d5065740`);
 exported 2026-12-19.
+
+### 0128 arm64: spllo returns the old level
+
+spllo left R0 as it was. dosyscall does `s = spllo()` and `splx(s)` at
+its end: the interrupt level after a system call came from what R0
+happened to hold, and system calls could end with interrupts on. An
+interrupt in fpukexit, between its look at up->fpstate and fpon, then
+left the process running with another process's floating point
+registers. The same in bcm64, imx8 and lx2k. Found on 9space's gcc-built
+arm64 kernel (qemu, 6 processors): dune's bootstrap, a long parallel
+build, failed every time, gcc, ocamlopt and gas with wrong values (gcc
+copies a `va_list` through the vector registers). A check at each return
+to user mode found 29 mismatches of the state and the registers in 50
+minutes before, none after; the build is through, 9space's guest tests
+565/565. That kernel has the same instruction in its GAS form (l.S);
+this patch's four l.s are only assembled (7a, `main`'s files with the
+same change), no kencc kernel built or run. Written on `upstream`
+(`148bd8e31`); exported 2026-12-24.

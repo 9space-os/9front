@@ -1,0 +1,76 @@
+From 148bd8e314b990849c6743d577d7ad02b097fca6 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 24 Dec 2026 14:28:06 +0100
+Subject: [PATCH] arm64: spllo returns the old level
+
+spllo left R0 as it was. dosyscall does s = spllo() and splx(s) at its end,
+so the interrupt level after a system call was set from what R0 happened to
+hold, and system calls could end with interrupts on. An interrupt in
+fpukexit, between its look at up->fpstate and fpon, then left the process
+running with another process's floating point registers.
+
+Found with programs that copy ordinary data through the vector registers:
+on 6 processors under QEMU a long parallel build failed every time, with
+wrong values in several programs; with this change it is through.
+
+The same in bcm64, imx8 and lx2k (only assembled, not run).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/arm64/l.s | 1 +
+ sys/src/9/bcm64/l.s | 1 +
+ sys/src/9/imx8/l.s  | 1 +
+ sys/src/9/lx2k/l.s  | 1 +
+ 4 files changed, 4 insertions(+)
+
+diff --git a/sys/src/9/arm64/l.s b/sys/src/9/arm64/l.s
+index acd044142..27a1a3534 100644
+--- a/sys/src/9/arm64/l.s
++++ b/sys/src/9/arm64/l.s
+@@ -288,6 +288,7 @@ TEXT splfhi(SB), 1, $-4
+ 	RETURN
+ 
+ TEXT spllo(SB), 1, $-4
++	MRS	DAIF, R0		// the old level, for splx
+ 	MSR	$0x3, DAIFClr
+ 	RETURN
+ 
+diff --git a/sys/src/9/bcm64/l.s b/sys/src/9/bcm64/l.s
+index 7e221047d..220895d7b 100644
+--- a/sys/src/9/bcm64/l.s
++++ b/sys/src/9/bcm64/l.s
+@@ -300,6 +300,7 @@ TEXT splfhi(SB), 1, $-4
+ 	RETURN
+ 
+ TEXT spllo(SB), 1, $-4
++	MRS	DAIF, R0		// the old level, for splx
+ 	MSR	$0x3, DAIFClr
+ 	RETURN
+ 
+diff --git a/sys/src/9/imx8/l.s b/sys/src/9/imx8/l.s
+index 6c7b8ab93..734a75868 100644
+--- a/sys/src/9/imx8/l.s
++++ b/sys/src/9/imx8/l.s
+@@ -310,6 +310,7 @@ TEXT splfhi(SB), 1, $-4
+ 	RETURN
+ 
+ TEXT spllo(SB), 1, $-4
++	MRS	DAIF, R0		// the old level, for splx
+ 	MSR	$0x3, DAIFClr
+ 	RETURN
+ 
+diff --git a/sys/src/9/lx2k/l.s b/sys/src/9/lx2k/l.s
+index 1ef9a18dd..d4e786c5d 100644
+--- a/sys/src/9/lx2k/l.s
++++ b/sys/src/9/lx2k/l.s
+@@ -285,6 +285,7 @@ TEXT splfhi(SB), 1, $-4
+ 	RETURN
+ 
+ TEXT spllo(SB), 1, $-4
++	MRS	DAIF, R0		// the old level, for splx
+ 	MSR	$0x3, DAIFClr
+ 	RETURN
+ 
+-- 
+2.56.1
+
