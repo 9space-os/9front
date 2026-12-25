@@ -1,0 +1,47 @@
+From 5d16a8e1fe77804db4db187b2eb909cc4076d0ae Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Fri, 25 Dec 2026 01:12:28 +0100
+Subject: [PATCH] etherigbe: set up the transmitter before lproc starts
+
+igbeattach started lproc and then called igbetxinit. Both read, change and
+write Tctl: lproc for the collision distance, igbetxinit for Ten. When lproc
+read the register before Ten was set and wrote it after, the transmitter
+stayed off: the interface received, answered ARP into its ring, and nothing
+left it, until the next reset.
+
+Seen once in a guest (QEMU's e1000, 4 processors) whose second interface
+answered nobody: Tctl was 400f8 there, 400fa on the first one; Tdh 0, Tdt 3d.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/pc/etherigbe.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/9/pc/etherigbe.c b/sys/src/9/pc/etherigbe.c
+index ecf045203..c339c9306 100644
+--- a/sys/src/9/pc/etherigbe.c
++++ b/sys/src/9/pc/etherigbe.c
+@@ -1213,14 +1213,18 @@ igbeattach(Ether* edev)
+ 		nexterror();
+ 	}
+ 
++	/*
++	 * before lproc: it changes Tctl too (the collision distance),
++	 * and with the old value written back Ten was lost, for good
++	 */
++	igbetxinit(ctlr);
++
+ 	snprint(name, KNAMELEN, "#l%dlproc", edev->ctlrno);
+ 	kproc(name, igbelproc, edev);
+ 
+ 	snprint(name, KNAMELEN, "#l%drproc", edev->ctlrno);
+ 	kproc(name, igberproc, edev);
+ 
+-	igbetxinit(ctlr);
+-
+ 	qunlock(&ctlr->alock);
+ 	poperror();
+ }
+-- 
+2.56.1
+

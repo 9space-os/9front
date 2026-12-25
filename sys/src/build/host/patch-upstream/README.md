@@ -247,6 +247,7 @@ change is then front's.
 | 0126 | sdmmc: one block by the single-block commands (CMD17/CMD24), with the same retries | spec conformance |
 | 0127 | kernel: a new clock frequency counts from now, not from the last fixed point (timesync's frequency made nsec and the time since boot stand still or jump) | bug |
 | 0128 | arm64: spllo returns the old level (system calls could end with interrupts on, and a process run on with another's floating point registers) | bug |
+| 0129 | etherigbe: the transmitter set up before lproc starts (else it could stay off: an interface that receives and never sends) | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1501,3 +1502,14 @@ minutes before, none after; the build is through, 9space's guest tests
 this patch's four l.s are only assembled (7a, `main`'s files with the
 same change), no kencc kernel built or run. Written on `upstream`
 (`148bd8e31`, `bf6add080` after the rebase of 2026-12-24); exported 2026-12-24.
+
+### 0129 etherigbe: the transmitter set up before lproc starts
+
+igbeattach started lproc and then called igbetxinit; both read, change and
+write Tctl (lproc the collision distance, igbetxinit Ten). lproc's old value
+written last left Ten off, for good: the interface received and never sent.
+Seen once on 9space, a guest with two e1000 of QEMU and 4 processors: Tctl
+400f8 on the dead one, 400fa on the other, Tdh 0, Tdt 3d. The order only is
+changed; 9space's gpu tests (some 30 boots with two such cards) pass with it.
+Not built with 9front's compilers, not tried on hardware. Written on
+`upstream` (`5d16a8e1f`); exported 2026-12-25.

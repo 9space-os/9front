@@ -2537,3 +2537,9 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 - **kencc:** ein Typ, den nur eine .c-Datei vollständig kennt und den Chan nennt, braucht `#pragma incomplete` in portdat.h, sonst „incompatible type signatures“ beim Linken. build-kencc.sh kopiert `git ls-files`: neue Dateien vorher `git add -N`.
 - **Ergebnisse:** alle vier Architekturen gebaut; statisch 22, Bau 7; Gast amd64 580, 386 566, arm64 588, riscv64 588 (23 neue in apegnutest), Boot auf allen vier; kencc ganz, die Prüfungen auch auf dem kencc-Kernel; gpu 211; zwei opam zugleich auf amd64, arm64, riscv64 (toolchain/ocaml tests/opam.sh). `libap.a` ist neu: gcc und clang vor dem nächsten `mkcd`/`mkupdate` neu linken.
 - Rusts std: `File::lock` ist weiter `Unsupported`, cargo und rustc nehmen DMEXCL (`os::plan9::fs::lock_file`).
+
+## 2026-12-25: igbe sendete manchmal nie; ui übersetzt nur eine Kantenglättung
+- **Ein Gast ohne Netz** (gpu-Test uidamage: `mcp.py wait` lief ab): `igbeattach` startete lproc vor `igbetxinit`; beide lesen, ändern und schreiben `Tctl`. Schreibt lproc zuletzt, fehlt `Ten`, die Karte empfängt und sendet nie. Am hängenden Gast über QMP gelesen (`xp` auf BAR0+0x400): 400f8 statt 400fa, Tdh 0, Tdt 3d. Jetzt erst `igbetxinit`, dann die kprocs. Steht so in 9front: patch-upstream 0129.
+- **ui:** imaging_vello (toolchain/rust, Spiegel in sys/src/rust/crates) gibt vello `AaSupport::area_only()`; vorher übersetzte vello bei jedem Start ohne Pipeline-Cache drei Varianten, benutzt wird nur Area. Auf dem Host mit zwei Prozessoren 194 → 120 ms bis zum ersten Bild; X1 nicht gemessen.
+- **Neu gelinkt** für die libap mit den Dateisperren: gcc und clang auf allen vier Architekturen, der Browser.
+- **Ergebnisse:** amd64 und 386 gebaut; statisch 22, uiserver, gpu 211 (vor dem igbe-Fix 209, die zwei roten waren der Gast ohne Netz). kencc nach diesen Änderungen nicht wiederholt.

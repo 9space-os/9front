@@ -1213,13 +1213,17 @@ igbeattach(Ether* edev)
 		nexterror();
 	}
 
+	/*
+	 * before lproc: it changes Tctl too (the collision distance),
+	 * and with the old value written back Ten was lost, for good
+	 */
+	igbetxinit(ctlr);
+
 	snprint(name, KNAMELEN, "#l%dlproc", edev->ctlrno);
 	kproc(name, igbelproc, edev);
 
 	snprint(name, KNAMELEN, "#l%drproc", edev->ctlrno);
 	kproc(name, igberproc, edev);
-
-	igbetxinit(ctlr);
 
 	qunlock(&ctlr->alock);
 	poperror();
