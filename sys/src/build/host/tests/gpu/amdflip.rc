@@ -34,7 +34,9 @@ if not
 # a client's picture on the whole display, then the screen again
 /tests/vkcube --c 300 >/tmp/cube.log >[2=1] &
 sleep 6
-for(p in `{ps | grep vkcube | awk '{print $2}'}) echo kill >/proc/$p/note >[2]/dev/null
+# each kill in a subshell of its own: the proc may be gone by its turn, and a
+# failed redirection would end this script (as in amdrestart.rc)
+for(p in `{ps | grep vkcube | awk '{print $2}'}) @{echo kill >/proc/$p/note} >[2]/dev/null
 sleep 2
 c=`{flips}
 draw
