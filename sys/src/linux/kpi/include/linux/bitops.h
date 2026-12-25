@@ -144,7 +144,14 @@ static inline s32 sign_extend32(u32 v, int i) { u8 s = 31 - i; return (s32)(v <<
 #define __kpi_bm(nr)		(1UL << ((nr) % BITS_PER_LONG))
 static inline void change_bit(long nr, volatile unsigned long *a) { __atomic_fetch_xor(__kpi_bw(nr, a), __kpi_bm(nr), __ATOMIC_SEQ_CST); }
 static inline bool test_and_change_bit(long nr, volatile unsigned long *a) { return (__atomic_fetch_xor(__kpi_bw(nr, a), __kpi_bm(nr), __ATOMIC_SEQ_CST) & __kpi_bm(nr)) != 0; }
-#define test_bit_acquire(nr, a)	test_bit(nr, a)
+/* reads after it stay after it: what was written before the bit was set is seen */
+static inline bool
+test_bit_acquire(long nr, const volatile void *a)
+{
+	const volatile u32 *w = (const volatile u32 *)a + (nr >> 5);
+
+	return (__atomic_load_n(w, __ATOMIC_ACQUIRE) >> (nr & 31)) & 1;
+}
 #define test_and_set_bit_lock(nr, a)	test_and_set_bit(nr, a)
 #define set_bit_lock(nr, a)	set_bit(nr, a)
 unsigned long	_find_first_bit(const unsigned long *addr, unsigned long size);

@@ -2543,3 +2543,12 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 - **ui:** imaging_vello (toolchain/rust, Spiegel in sys/src/rust/crates) gibt vello `AaSupport::area_only()`; vorher übersetzte vello bei jedem Start ohne Pipeline-Cache drei Varianten, benutzt wird nur Area. Auf dem Host mit zwei Prozessoren 194 → 120 ms bis zum ersten Bild; X1 nicht gemessen.
 - **Neu gelinkt** für die libap mit den Dateisperren: gcc und clang auf allen vier Architekturen, der Browser.
 - **Ergebnisse:** amd64 und 386 gebaut; statisch 22, uiserver, gpu 211 (vor dem igbe-Fix 209, die zwei roten waren der Gast ohne Netz). kencc nach diesen Änderungen nicht wiederholt.
+
+## 2026-12-25: Linux DRM 7.3.11
+- **Linux 7.3.11** (war 7.3.9; kernel.org, sha256 und die Signaturen des autosigners und von Greg Kroah-Hartman geprüft; `../linux-7.3.11`, `LINUX` in paths.env): import.py, 4108 Dateien, 100 abgelehnt wie vorher. Für uns darin: gfx11 nur noch mit einer Gfx-Pipe, TLB-Fences des VM als dma_fence_chain, die erzwungene Leistungsstufe überlebt einen Reset (RX 7600); i915 zählt die shmem-Seiten je Folio und gibt sie im Fehlerfall frei; DMT 1920x1080@60 mit richtiger Polarität.
+- **LinuxKPI:** neu `strends()` (string.h) und `pci_dev.fw_sec_busnr` (unbenutzt: `pci_upstream_bridge` ist NULL, der Kernel behält die Busnummern der Firmware); `replay_event_waiting_stream_regen` in unserem `mod_power.h` (replace/: Dateien ohne freie Lizenz bekommen neue Namen nicht durch den Import).
+- **Ordnung der Fences** (7.3.10 behebt sie in dma-fence.c/.h, die sind bei uns eigene): `test_bit_acquire` ist jetzt eins (vorher `test_bit`); wer die Fence signalisiert sieht, sieht auch ihren Fehler; Zeit vor TIMESTAMP_BIT (`smp_wmb`/`smp_rmb`). Auf amd64 ohne Wirkung, gemeint ist arm64.
+- **BSDs geprüft**, Vorlagen bleiben (OpenBSD a561ccae7f9, FreeBSD a0acda9d27e2). drm-kmods c4d9cc18bf (GGTT beim Entladen leeren) brauchen wir nicht: der Kernel setzt die Render-Engines beim Ende des Treibers zurück, ehe die Seiten frei werden (gpu(3) onexit), sonst Bus-Mastering aus; nur gelesen, nicht getestet.
+- **Linux 7.4** (2026-12-20) noch nicht: 1024 unserer Dateien geändert, 122 neue, 37 weg (drm_fb_helper.c, dml2_0 umgebaut), keine BSD-Vorlage dafür; frühestens 7.4.3.
+- `../freebsd-src` fehlte und ist neu geklont.
+- **Ergebnisse:** alle vier Architekturen gebaut; check: static 22, build 7, gpu 211, guest 580, boot 19, kencc, ccmk, gccmk ok. Auf Hardware (RX 7600, X1) noch nicht gelaufen.

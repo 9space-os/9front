@@ -101,7 +101,9 @@ dma_fence_signal_timestamp_locked(struct dma_fence *fence,
 
 	list_replace(&fence->cb_list, &cb_list);
 
+	/* 9space: the time before its flag (dma_fence_timestamp; it shares cb_list's memory) */
 	fence->timestamp = timestamp;
+	smp_wmb();
 	set_bit(DMA_FENCE_FLAG_TIMESTAMP_BIT, &fence->flags);
 
 	list_for_each_entry_safe(cur, tmp, &cb_list, node) {
@@ -183,6 +185,7 @@ dma_fence_timestamp(struct dma_fence *fence)
 
 	while (!test_bit(DMA_FENCE_FLAG_TIMESTAMP_BIT, &fence->flags))
 		cpu_relax();
+	smp_rmb();	/* 9space: the flag before the time (the other side's smp_wmb) */
 
 	return (fence->timestamp);
 }
@@ -448,52 +451,48 @@ dma_fence_get_rcu_safe(struct dma_fence __rcu **fencep)
 	} while (1);
 }
 
+/* 9front: the driver's word: is the work behind the fence done (its ops under RCU) */
+static bool
+fence_driver_done(struct dma_fence *fence)
+{
+	const struct dma_fence_ops *ops;
+	bool done;
+
+	rcu_read_lock();
+	ops = fence_ops(fence);
+	done = ops && ops->signaled && ops->signaled(fence);
+	rcu_read_unlock();
+	return (done);
+}
+
 /*
- * Return an indication if the fence is signaled yet.
+ * return an indication if the fence is signaled yet (the lock held)
  */
 bool
 dma_fence_is_signaled_locked(struct dma_fence *fence)
 {
-	const struct dma_fence_ops *ops;
-	bool done;
+	bool done = dma_fence_test_signaled_flag(fence);
 
-	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags))
-		return (true);
-
-	rcu_read_lock();
-	ops = fence_ops(fence);
-	done = ops && ops->signaled && ops->signaled(fence);
-	rcu_read_unlock();
-	if (done) {
+	if (!done && fence_driver_done(fence)) {
 		dma_fence_signal_locked(fence);
-		return (true);
+		done = true;
 	}
-
-	return (false);
+	return (done);
 }
 
 /*
- * Return an indication if the fence is signaled yet.
+ * return an indication if the fence is signaled yet
  */
 bool
 dma_fence_is_signaled(struct dma_fence *fence)
 {
-	const struct dma_fence_ops *ops;
-	bool done;
+	bool done = dma_fence_test_signaled_flag(fence);
 
-	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags))
-		return (true);
-
-	rcu_read_lock();
-	ops = fence_ops(fence);
-	done = ops && ops->signaled && ops->signaled(fence);
-	rcu_read_unlock();
-	if (done) {
+	if (!done && fence_driver_done(fence)) {
 		dma_fence_signal(fence);
-		return (true);
+		done = true;
 	}
-
-	return (false);
+	return (done);
 }
 
 /*

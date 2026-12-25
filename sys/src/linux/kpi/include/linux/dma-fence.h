@@ -82,11 +82,14 @@ dma_fence_spinlock(struct dma_fence *f)
 #define dma_fence_unlock_irqrestore(f, fl)	spin_unlock_irqrestore(dma_fence_spinlock(f), (fl))
 #define dma_fence_assert_held(f)	lockdep_assert_held(dma_fence_spinlock(f))
 
-/* 9front: the flags alone, no question to the driver */
+/*
+ * 9front: the flags alone, no question to the driver.  Acquire: who sees
+ * the fence signalled sees the error set before
+ */
 static inline bool
 dma_fence_test_signaled_flag(struct dma_fence *f)
 {
-	return test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &f->flags) != 0;
+	return test_bit_acquire(DMA_FENCE_FLAG_SIGNALED_BIT, &f->flags);
 }
 
 static inline bool

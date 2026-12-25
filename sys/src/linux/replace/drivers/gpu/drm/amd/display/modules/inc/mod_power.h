@@ -115,6 +115,7 @@ enum replay_event {
 	replay_event_os_request_force_ffu		= 1 << 25,
 	replay_event_os_override_hold			= 1 << 26,
 	replay_event_crc_window_active			= 1 << 27,
+	replay_event_waiting_stream_regen		= 1 << 28,	/* 7.3.10: the stream is about to be set up anew */
 };
 
 /* when panel replay may run (the replay options of a stream) */

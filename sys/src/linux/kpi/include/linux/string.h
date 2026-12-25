@@ -165,6 +165,14 @@ void	argv_free(char **argv);
 #define memset_startat(obj, v, member)	memset((u8 *)&(obj)->member, v, sizeof(*(obj)) - offsetof(typeof(*(obj)), member))
 #define memcpy_and_pad(d, dl, s, c, p)	do { size_t __c = min_t(size_t, c, dl); memcpy(d, s, __c); memset((u8 *)(d) + __c, p, (dl) - __c); } while (0)
 #define unsafe_memcpy(d, s, n, j)	memcpy(d, s, n)
+/* 9space: s ends in the string e */
+static inline bool
+strends(const char *s, const char *e)
+{
+	size_t n = strlen(s), m = strlen(e);
+
+	return n >= m && memcmp(s + n - m, e, m) == 0;
+}
 #define str_has_prefix(s, p)		({ size_t __l = strlen(p); strncmp(s, p, __l) == 0 ? __l : 0; })
 static inline void memzero_explicit(void *s, size_t n) { memset(s, 0, n); barrier_data(s); }
 /* 9front: Linux 6.7's array forms, on ours (the client's arena: kpi_user_window) */

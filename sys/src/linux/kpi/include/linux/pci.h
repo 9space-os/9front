@@ -123,6 +123,7 @@ struct pci_dev {
 	u8	msix_cap;	/* offset of the MSI-X capability, 0 without */
 	phys_addr_t	rom;	/* a ROM image the platform has (none) */
 	size_t	romlen;
+	u8	fw_sec_busnr;	/* 9space: of a bridge, unused: pci_upstream_bridge is NULL, and the kernel keeps the firmware's bus numbers (port/pci.c) */
 	unsigned int	msi_enabled:1;
 	unsigned int	msix_enabled:1;
 	unsigned int	is_virtfn:1;

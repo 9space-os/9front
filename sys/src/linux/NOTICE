@@ -1,4 +1,4 @@
-sys/src/linux/vendor holds files of Linux 7.3.9, unchanged but for the
+sys/src/linux/vendor holds files of Linux 7.3.11, unchanged but for the
 backports in patches/, each under its own notice; they follow, each
 once, with the files it covers.  Our own files
 (kpi/, replace/, the programs using them) are MIT; the LinuxKPI is derived
