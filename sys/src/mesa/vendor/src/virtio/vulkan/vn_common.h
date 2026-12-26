@@ -677,7 +677,8 @@ vn_gettid(void)
 #elif DETECT_OS_WINDOWS
    return GetCurrentThreadId();
 #elif DETECT_OS_PLAN9
-   return getpid(); /* a thread is a process */
+   extern int _procpid(void); /* libap: the thread's process; getpid is one for all */
+   return _procpid();
 #else
    return syscall(SYS_gettid);
 #endif
