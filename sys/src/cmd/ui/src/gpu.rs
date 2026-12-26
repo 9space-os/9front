@@ -191,6 +191,11 @@ impl Parts {
             label: Some("ui"),
             required_features: features,
             required_limits: wgpu::Limits::default(),
+            // small blocks that grow: the default (Performance) takes 128 MB
+            // and 64 MB at once and 256 MB for vello's buffers, all of it
+            // memory the driver clears first (~1 ms a MB on a Broadwell:
+            // half of ui's start, 2026-12-26), for one window's few textures
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| format!("device: {e}"))?;
