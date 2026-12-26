@@ -682,6 +682,7 @@ testramfs(void)
 	char name[64], buf[64], want[64];
 	int i, k, fd, bad, status;
 	Waitmsg *w;
+	Dir d;
 
 	switch(rfork(RFPROC|RFFDG|RFNAMEG|RFENVG)){
 	case 0:
@@ -718,11 +719,33 @@ testramfs(void)
 		}
 		if(bad)
 			exits("bad");
+		/*
+		 * a file closed, made exclusive-use, closed and opened again: the
+		 * mount driver closes a cached file's fids later, in closeproc
+		 */
+		for(k = 0; k < 300; k++){
+			snprint(name, sizeof name, "/tmp/x%d", k);
+			if((fd = create(name, ORDWR, 0600)) < 0)
+				exits("create x");
+			close(fd);
+			fd = open(name, ORDWR);
+			nulldir(&d);
+			d.mode = DMEXCL|0600;
+			if(dirfwstat(fd, &d) < 0)
+				exits("fwstat x");
+			close(fd);
+			if((fd = open(name, ORDWR)) < 0)
+				exits("exclusive-use: locked by its own close");
+			if((i = open(name, ORDWR)) >= 0)
+				exits("exclusive-use: opened twice");
+			close(fd);
+			remove(name);
+		}
 		exits(nil);
 	default:
 		w = wait();
 		status = w != nil && w->msg[0] == 0;
-		check("ramfs: remove on close", status, "%s", w != nil ? w->msg : "no child");
+		check("ramfs: remove on close, exclusive use", status, "%s", w != nil ? w->msg : "no child");
 		free(w);
 	}
 }

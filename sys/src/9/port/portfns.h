@@ -38,6 +38,7 @@ void		cclose(Chan*);
 void		cclosegoing(Chan*);
 void		ccloseq(Chan*);
 void		ccloseqgoing(Chan*);
+void		closequeued(Chan*);
 void		closeegrp(Egrp*);
 void		closefgrp(Fgrp*);
 void		closefgrpgoing(Fgrp*);
