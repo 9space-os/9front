@@ -1802,8 +1802,11 @@ fswstat(Fmsg *m, Amsg **ao)
 
 	/* now we're committed, so it's safe to modify de */
 	de->Xdir = n;
-	if(rename)
+	if(rename){
+		/* n.name is in strs, on our stack: the name is the key's, as in getdent */
 		cpkey(de, &k, de->buf, sizeof(de->buf));
+		de->name = de->buf + 11;
+	}
 	if(*ao != nil)
 		de->trunc++;
 	r.type = Rwstat;

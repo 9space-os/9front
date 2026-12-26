@@ -27,7 +27,7 @@ fn step {
 # the clients' file system: gefs on the scratch disk, as the installer
 # makes it (rc/bin/inst/mountgefs: its users, sys with glenda)
 gefs -r glenda -f /dev/sdC0/data
-gefs -n gtest -SA -f /dev/sdC0/data
+gefs -n gtest -SA -a 'tcp!*!5640' -f /dev/sdC0/data
 mount -c /srv/gtest /n/g %main
 mount -c /srv/gtest /n/gadm adm
 echo '-1:adm:adm:glenda
@@ -95,4 +95,7 @@ mount -c /srv/gtest /n/gdump dump
 tag=`{ls /n/gdump | sed 's,.*/,,' | grep '^pull\.'}
 echo SNAP $tag
 sums F0 /n/gdump/$tag/f/root
+# gefs itself, on a connection of its own: a file renamed while it is open
+! grep -s '127\.0\.0\.1' /net/ipselftab && ip/ipconfig loopback /dev/null 127.1
+/tests/replica/renametest tcp!127.0.0.1!5640
 echo REPLICA-DONE

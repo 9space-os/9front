@@ -40,7 +40,8 @@
 			"segmgrp.c",
 			"segprottest.c",
 			"todtest.c",
-			"ext4test.c"
+			"ext4test.c",
+			"renametest.c"
 		]
 	},
 	{

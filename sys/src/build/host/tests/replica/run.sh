@@ -13,6 +13,7 @@
 #   C  the same with a file its user changed: kept, reported
 #   F  pull(1) on gefs: a snapshot of main, then version 2; the snapshot
 #      holds version 1
+#   and on that gefs renametest: a file renamed while it is open
 . "$(dirname "$0")/../lib.sh"
 HERE=$(cd "$(dirname "$0")" && pwd)
 for f in $objtype/bin/replica/httpfs $objtype/bin/webfs $KBIN; do
@@ -78,6 +79,7 @@ check "an unchanged file keeps the db's time in the stage (the CD's times are th
 
 sed "1a u=http://10.0.2.2:$port" "$HERE/guest.rc" > "$X/guest.rc"
 cp "$HERE/cfg" "$X/cfg"
+cp "$HERE/../guest/root/tests/renametest" "$X/renametest"
 python3 -m http.server --bind 127.0.0.1 --directory "$W" "$port" > "$TMPD/http.log" 2>&1 &
 httpd=$!
 atexit 'kill $httpd 2>/dev/null'
@@ -150,4 +152,5 @@ check "B: a system installed from version 1 takes version 2, no conflict" bash -
 check "C: a file its user changed is kept and reported" bash -c "$(declare -f tr_ out); TMPD='$TMPD'; tr_ C && out C 'locally modified; will not'"
 check "F: pull(1) on gefs snapshots main, then takes version 2" bash -c "$(declare -f st tr_ out); TMPD='$TMPD'; st F '' && tr_ F && out F 'pull: snapshot pull\.'"
 check "F: the snapshot holds version 1, the way back" bash -c "$(declare -f tr_); TMPD='$TMPD'; tr_ F0"
+check "gefs: a file renamed while open has its new name" bash -c "grep 'renametest' '$TMPD/console' | grep -v '^ok renametest' && exit 1; grep -q '^ok renametest' '$TMPD/console'"
 done_tests
