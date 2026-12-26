@@ -258,6 +258,9 @@ message followed by a
 .SM UTF
 encoded rune will simulate the press or
 release of that particular rune.
+Characters written as
+.B c
+messages come behind the keys written before them.
 .PP
 Raw scancodes can be written to the
 .BR kbin

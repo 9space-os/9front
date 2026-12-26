@@ -34,6 +34,8 @@ enum {
 	Rawoff,
 
 	STACK = 8*1024,
+
+	Typed = 1<<24,	/* Key.r, rawchan: a character written to kbdin (above Runemax) */
 };
 
 typedef struct Key Key;
@@ -578,8 +580,14 @@ Nextmsg:
 		break;
 
 	case 'c':
+		/* behind the keys written before it, see nextrune */
 		chartorune(&k.r, p+1);
-		nbsend(runechan, &k.r);
+		if(k.r == 0)
+			break;
+		k.r |= Typed;
+		k.b = 0;
+		k.down = 1;
+		send(keychan, &k);
 		break;
 
 	default:
@@ -760,6 +768,12 @@ static int
 nextrune(Channel *ch, Rune *r)
 {
 	while(recv(ch, r) > 0){
+		if(*r & Typed){
+			/* a character as it is: no part of a sequence */
+			*r &= ~Typed;
+			send(runechan, r);
+			continue;
+		}
 		switch(*r){
 		case 0:
 		case Kcaps:

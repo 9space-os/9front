@@ -14,6 +14,7 @@
 #include <bio.h>
 #include <regexp.h>
 #include <pool.h>
+#include <keyboard.h>
 
 static int nok, nfail;
 
@@ -750,6 +751,56 @@ testramfs(void)
 	}
 }
 
+static int
+alarmed(void*, char *s)
+{
+	return strcmp(s, "alarm") == 0;
+}
+
+/*
+ * kbdfs: keys and a character written to kbdin at once come out of kbd in
+ * that order (the character overtook the keys still queued)
+ */
+static void
+testkbdin(void)
+{
+	static char in[] = "r\xef\x80\x91\0R\xef\x80\x91\0r\xef\x80\x92\0R\xef\x80\x92\0cX";
+	char buf[512], order[64], *p;
+	int i, n, no, bad, kbd, kbdin;
+	Rune r;
+
+	kbd = open("/dev/kbd", OREAD);
+	kbdin = open("/dev/kbdin", OWRITE);
+	if(kbd < 0 || kbdin < 0){
+		check("kbdfs: /dev/kbd, /dev/kbdin", 0, "%r");
+		return;
+	}
+	atnotify(alarmed, 1);
+	bad = 0;
+	for(i = 0; i < 20; i++){
+		if(write(kbdin, in, sizeof in) != sizeof in)
+			bad++;
+		no = 0;
+		alarm(5000);
+		while((no == 0 || order[no-1] != 'X') && (n = read(kbd, buf, sizeof buf)) > 0)
+			for(p = buf; p < buf+n; p += strlen(p)+1)
+				if(*p == 'c' && no < sizeof order-1){
+					chartorune(&r, p+1);
+					order[no++] = r == Kleft ? '<' : r == Kright ? '>' : r;
+				}
+		alarm(0);
+		order[no] = 0;
+		if(strcmp(order, "<>X") != 0){
+			if(bad++ == 0)
+				print("kbdfs: left right X came as %s\n", order);
+		}
+	}
+	atnotify(alarmed, 0);
+	close(kbdin);
+	close(kbd);
+	check("kbdfs: keys and a character in the order written", bad == 0, "%d of 20 not", bad);
+}
+
 void
 main(void)
 {
@@ -776,6 +827,7 @@ main(void)
 	testsem();
 	testfile();
 	testramfs();
+	testkbdin();
 	testregexp();
 	print("libctest: %d ok, %d failed\n", nok, nfail);
 	exits(nfail ? "failures" : nil);
