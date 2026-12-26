@@ -183,6 +183,7 @@ int ext4_fclose(ext4_file *file);
  *
  * @return  Standard error code.*/
 int ext4_ftruncate(ext4_file *file, u64int size);
+int ext4_fgrow(ext4_file *f, u64int size);	/* GCC port branch: with a hole */
 
 /**@brief   Read data from file.
  *

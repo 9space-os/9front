@@ -1509,6 +1509,80 @@ Finish:
 	return r;
 }
 
+/*
+ * GCC port branch: the file's length to size, more than it is, with a hole (its blocks come
+ * when they are written, ext4_fwrite); 1: this inode has no extents, the caller
+ * writes zeros. The last block's rest is the caller's to clear.
+ */
+int ext4_fgrow(ext4_file *file, u64int size)
+{
+	struct ext4_inode_ref ref;
+	int r;
+
+	if (file->mp->fs.read_only) {
+		werrstr(Erdonlyfs);
+		return -1;
+	}
+	if ((file->flags & O_WRMASK) == 0) {
+		werrstr(Eperm);
+		return -1;
+	}
+
+	EXT4_MP_LOCK(file->mp);
+	ext4_trans_start(file->mp);
+	r = ext4_fs_get_inode_ref(&file->mp->fs, file->inode, &ref);
+	if (r == 0) {
+		if (!ext4_sb_feature_incom(&file->mp->fs.sb, EXT4_FINCOM_EXTENTS) ||
+		    !ext4_inode_has_flag(ref.inode, EXT4_INODE_FLAG_EXTENTS))
+			r = 1;
+		else if (ext4_inode_get_size(&file->mp->fs.sb, ref.inode) < size) {
+			ext4_inode_set_size(ref.inode, size);
+			ext4_inode_set_modif_time(ref.inode, time(nil));
+			ref.dirty = true;
+			file->fsize = size;
+		}
+		ext4_fs_put_inode_ref(&ref);
+	}
+	if (r < 0)
+		ext4_trans_abort(file->mp);
+	else
+		ext4_trans_stop(file->mp);
+	EXT4_MP_UNLOCK(file->mp);
+	return r;
+}
+
+/* GCC port branch: a part of block iblk within the file's length; in a hole the rest of the new block is zeros */
+static int ext4_write_part(struct ext4_inode_ref *ref, ext4_lblk_t iblk, u32int off, const u8int *buf, usize len)
+{
+	struct ext4_blockdev *bdev = ref->fs->bdev;
+	u32int bs = ext4_sb_get_block_size(&ref->fs->sb);
+	ext4_fsblk_t fblk;
+	u8int *b;
+	int r;
+
+	r = ext4_fs_get_inode_dblk_idx(ref, iblk, &fblk, true);
+	if (r != 0)
+		return r;
+	if (fblk != 0)
+		return ext4_block_writebytes(bdev, fblk * bs + off, buf, len);
+	r = ext4_fs_init_inode_dblk_idx(ref, iblk, &fblk);
+	if (r != 0)
+		return r;
+	if (fblk == 0) {
+		werrstr(Eio);
+		return -1;
+	}
+	b = calloc(1, bs);
+	if (b == nil) {
+		werrstr(Enomem);
+		return -1;
+	}
+	memcpy(b + off, buf, len);
+	r = ext4_block_writebytes(bdev, fblk * bs, b, bs);
+	free(b);
+	return r;
+}
+
 int ext4_fwrite(ext4_file *file, const void *buf, usize size, usize *wcnt)
 {
 	u32int unalg;
@@ -1567,16 +1641,10 @@ int ext4_fwrite(ext4_file *file, const void *buf, usize size, usize *wcnt)
 
 	if (unalg) {
 		usize len =  size;
-		u64int off;
 		if (size > (block_size - unalg))
 			len = block_size - unalg;
 
-		r = ext4_fs_init_inode_dblk_idx(&ref, iblk_idx, &fblk);
-		if (r != 0)
-			goto Finish;
-
-		off = fblk * block_size + unalg;
-		r = ext4_block_writebytes(file->mp->fs.bdev, off, u8_buf, len);
+		r = ext4_write_part(&ref, iblk_idx, unalg, u8_buf, len);
 		if (r != 0)
 			goto Finish;
 
@@ -1662,18 +1730,15 @@ int ext4_fwrite(ext4_file *file, const void *buf, usize size, usize *wcnt)
 	if (size) {
 		u64int off;
 		if (iblk_idx < ifile_blocks) {
-			r = ext4_fs_init_inode_dblk_idx(&ref, iblk_idx, &fblk);
-			if (r != 0)
-				goto Finish;
+			r = ext4_write_part(&ref, iblk_idx, 0, u8_buf, size);
 		} else {
 			r = ext4_fs_append_inode_dblk(&ref, &fblk, &iblk_idx);
 			if (r != 0)
 				/*Node size sholud be updated.*/
 				goto out_fsize;
+			off = fblk * block_size;
+			r = ext4_block_writebytes(file->mp->fs.bdev, off, u8_buf, size);
 		}
-
-		off = fblk * block_size;
-		r = ext4_block_writebytes(file->mp->fs.bdev, off, u8_buf, size);
 		if (r != 0)
 			goto Finish;
 

@@ -19,6 +19,25 @@
 enum { Nvtab = 4096 };
 static struct { u32int ino, n; } vtab[Nvtab];
 
+/*
+ * GCC port branch: a file's path. Not by smprint: %s ends or changes a name that is
+ * not UTF-8 (a disk of another system's has such; "abc\xff" was "abc")
+ */
+static char *
+pathcat(char *dir, char *name)
+{
+	char *s;
+	int n;
+
+	n = strlen(dir);
+	s = emalloc9p(n + 1 + strlen(name) + 1);
+	memmove(s, dir, n);
+	if(n > 0)
+		s[n++] = '/';
+	strcpy(s+n, name);
+	return s;
+}
+
 static u32int *
 vslot(u32int ino)
 {
@@ -431,7 +450,7 @@ rcreate(Req *r)
 	ext4_mode_get(mp, a->path, &dirperm);
 
 	/* check if the entry already exists */
-	s = isroot ? estrdup9p(r->ifcall.name) : smprint("%s/%s", a->path, r->ifcall.name);
+	s = isroot ? estrdup9p(r->ifcall.name) : pathcat(a->path, r->ifcall.name);
 	if(ext4_inode_exist(mp, s, EXT4_DE_UNKNOWN) == 0){
 		werrstr("file already exists");
 		goto error;
@@ -524,7 +543,7 @@ dirfill(Dir *dir, Aux *a, char *path)
 	if(path == nil){
 		r = ext4_raw_inode_fill(mp, a->path, &ino, &inode);
 	}else{
-		s = smprint("%s%s%s", a->path, *a->path ? "/" : "", path);
+		s = pathcat(a->path, path);
 		r = ext4_raw_inode_fill(mp, s, &ino, &inode);
 		free(s);
 	}
@@ -671,21 +690,47 @@ filesize(ext4_file *f)
 	return f->fsize;
 }
 
+/*
+ * GCC port branch: f longer, with zeros: the rest of its last block written, a hole
+ * after it (gigabytes of zeros kept everyone else waiting for a minute)
+ */
+static int
+extend(Part *p, ext4_file *f, uvlong size)
+{
+	usize n;
+	uint bs;
+	int r;
+
+	r = -1;
+	bs = ext4_sb_get_block_size(p->sb);
+	while(ext4_fsize(f) < size){
+		if(r != 1 && ext4_fsize(f) % bs == 0){
+			if((r = ext4_fgrow(f, size)) == 0)
+				return 0;
+			if(r < 0)
+				return -1;
+		}
+		ext4_fseek(f, 0, 2);
+		n = MIN(size - ext4_fsize(f), sizeof(zero));
+		if(r != 1)
+			n = MIN(n, bs - ext4_fsize(f) % bs);
+		if(ext4_fwrite(f, zero, n, &n) != 0)
+			return -1;
+	}
+	return 0;
+}
+
 static void
 rwrite(Req *r)
 {
-	usize n, sz;
+	usize n;
 	Aux *a;
 
 	a = r->fid->aux;
 	if(a->type == Afile){
 		filesize(a->file);	/* GCC port branch */
-		while(ext4_fsize(a->file) < r->ifcall.offset){
-			ext4_fseek(a->file, 0, 2);
-			sz = MIN(r->ifcall.offset-ext4_fsize(a->file), sizeof(zero));
-			if(ext4_fwrite(a->file, zero, sz, &n) < 0)
-				goto error;
-		}
+		if(ext4_fsize(a->file) < r->ifcall.offset && extend(a->p, a->file, r->ifcall.offset) != 0)
+			goto error;
 		if((a->file->flags & O_APPEND) == 0){
 			if(ext4_fseek(a->file, r->ifcall.offset, 0) < 0)
 				goto error;
@@ -867,11 +912,8 @@ rwstat(Req *r)
 		/* GCC port branch: a longer length extends the file with zeros (stat(5)), as rwrite
 		 * past the end; lwext4's truncate only shortens ("space preallocation not supported") */
 		res = 0;
-		while(res == 0 && ext4_fsize(&f) < r->d.length){
-			ext4_fseek(&f, 0, 2);
-			wn = MIN(r->d.length - ext4_fsize(&f), sizeof(zero));
-			res = ext4_fwrite(&f, zero, wn, &wn);
-		}
+		if(ext4_fsize(&f) < r->d.length)
+			res = extend(a->p, &f, r->d.length);
 		/* GCC port branch: shorter, the rest of the last block zeroed first: lwext4 frees the
 		 * blocks after it but leaves its old bytes, which a later extension showed again */
 		bs = ext4_sb_get_block_size(&mp->fs.sb);
@@ -957,7 +999,7 @@ err:
 	if(!haveperm(&dir, OEXEC, nil))
 		return Eperm;
 
-	s = isroot ? estrdup9p(name) : smprint("%s/%s", a->path, name);
+	s = isroot ? estrdup9p(name) : pathcat(a->path, name);
 	cleanname(s);
 	if(s[0] == '.' && s[1] == 0) /* special case - root */
 		*s = 0;
