@@ -1,0 +1,38 @@
+From 8aefd5b41a3c7998c19e26d41a809332b93ce32c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 26 Dec 2026 11:20:32 +0100
+Subject: [PATCH] gefs: a renamed file's name does not stay on fswstat's stack
+
+fswstat takes the new Xdir as it is, its name in strs, a local array. When
+another fid still has the file open its Dent lives on, and a Tstat answers
+with whatever the stack holds by then. Mostly hidden, as the kernel puts the
+path's last element into what stat(2) and fstat(2) return; seen as "bad
+character in file name" from an fstat right after a program wrote a new file,
+removed the old one and renamed (llvm-objcopy). The name is the key's now, as
+getdent sets it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/gefs/fs.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/gefs/fs.c b/sys/src/cmd/gefs/fs.c
+index 4b6280404..8845bc342 100644
+--- a/sys/src/cmd/gefs/fs.c
++++ b/sys/src/cmd/gefs/fs.c
+@@ -1802,8 +1802,11 @@ fswstat(Fmsg *m, Amsg **ao)
+ 
+ 	/* now we're committed, so it's safe to modify de */
+ 	de->Xdir = n;
+-	if(rename)
++	if(rename){
++		/* n.name is in strs, on our stack: the name is the key's, as in getdent */
+ 		cpkey(de, &k, de->buf, sizeof(de->buf));
++		de->name = de->buf + 11;
++	}
+ 	if(*ao != nil)
+ 		de->trunc++;
+ 	r.type = Rwstat;
+-- 
+2.56.1
+

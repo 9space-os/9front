@@ -1,0 +1,197 @@
+From 47aeb246930ac47b7fab1d9ae5792f85792ba67d Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sat, 26 Dec 2026 11:20:52 +0100
+Subject: [PATCH] kernel: an open of an exclusive-use file waits for our own
+ closes of it
+
+cclose leaves the close of a cached mount's chan to closeproc, unless its qid
+was QTEXCL when it was opened. A file created, made DMEXCL by a wstat, closed
+and opened again was therefore often still open for its server: "file is
+locked", by nobody but the program itself (some 280 of 300 tries on gefs and
+ramfs mounted with -C; none without the cache). mntopencreate does the closes
+of the same file that are still queued first, and waits for one under way.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/port/chan.c    | 111 +++++++++++++++++++++++++++++++++++++--
+ sys/src/9/port/devmnt.c  |   3 ++
+ sys/src/9/port/portfns.h |   1 +
+ 3 files changed, 110 insertions(+), 5 deletions(-)
+
+diff --git a/sys/src/9/port/chan.c b/sys/src/9/port/chan.c
+index c03d20831..953c65745 100644
+--- a/sys/src/9/port/chan.c
++++ b/sys/src/9/port/chan.c
+@@ -426,6 +426,15 @@ chanfree(Chan *c)
+ 	unlock(&chanalloc);
+ }
+ 
++typedef struct Closewait Closewait;
++struct Closewait
++{
++	Rendez	r;
++	Chan	*c;
++	int	done;
++	Closewait *next;
++};
++
+ /*
+  * Queue a chan to be closed by one of the clunk procs.
+  */
+@@ -437,6 +446,8 @@ struct {
+ 	Lock l;
+ 	QLock q;
+ 	Rendez r;
++	Chan *closing;		/* taken off the queue, their close under way */
++	Closewait *wait;	/* closequeued's, for one of closing */
+ } clunkq;
+ 
+ static int
+@@ -470,11 +481,105 @@ closechandeq(void)
+ 	if(c != nil) {
+ 		clunkq.head = c->next;
+ 		clunkq.nclosed++;
++		c->next = clunkq.closing;
++		clunkq.closing = c;
+ 	}
+ 	unlock(&clunkq.l);
+ 	return c;
+ }
+ 
++/* the close of a chan closechandeq or closequeued took off the queue */
++static void
++closechandone(Chan *c)
++{
++	Chan **l;
++	Closewait *w;
++
++	if(!waserror()){
++		devtab[c->type]->close(c);
++		poperror();
++	}
++	lock(&clunkq.l);
++	for(l = &clunkq.closing; *l != c; l = &(*l)->next)
++		;
++	*l = c->next;
++	for(w = clunkq.wait; w != nil; w = w->next)
++		if(w->c == c){
++			w->done = 1;
++			wakeup(&w->r);
++		}
++	unlock(&clunkq.l);
++	chanfree(c);
++}
++
++static int
++closewaitdone(void *a)
++{
++	return ((Closewait*)a)->done;
++}
++
++/*
++ * the closes of c's file that are still queued, done now: a file
++ * that may be open once only (QTEXCL) is otherwise still open for its
++ * server when the process that closed it opens it again (devmnt.c's
++ * mntopencreate). The queue takes no chan that was QTEXCL when it was
++ * opened, but one whose file a wstat made so afterwards.
++ */
++void
++closequeued(Chan *c)
++{
++	Chan *q, *p;
++	Closewait w, **l;
++
++	for(;;){
++		lock(&clunkq.l);
++		p = nil;
++		for(q = clunkq.head; q != nil; p = q, q = q->next)
++			if(q != c && eqchan(q, c, 1))
++				break;
++		if(q != nil){
++			if(p == nil)
++				clunkq.head = q->next;
++			else
++				p->next = q->next;
++			if(clunkq.tail == q)
++				clunkq.tail = p;
++			clunkq.nclosed++;
++			q->next = clunkq.closing;
++			clunkq.closing = q;
++			unlock(&clunkq.l);
++			closechandone(q);
++			continue;
++		}
++		for(q = clunkq.closing; q != nil; q = q->next)
++			if(q != c && eqchan(q, c, 1))
++				break;
++		if(q == nil){
++			unlock(&clunkq.l);
++			return;
++		}
++		memset(&w, 0, sizeof(w));
++		w.c = q;
++		w.next = clunkq.wait;
++		clunkq.wait = &w;
++		unlock(&clunkq.l);
++
++		if(!waserror()){
++			sleep(&w.r, closewaitdone, &w);
++			poperror();
++			p = nil;
++		}else
++			p = q;	/* interrupted */
++		lock(&clunkq.l);
++		for(l = &clunkq.wait; *l != &w; l = &(*l)->next)
++			;
++		*l = w.next;
++		unlock(&clunkq.l);
++		if(p != nil)
++			nexterror();
++	}
++}
++
+ static void
+ closeproc(void *)
+ {
+@@ -505,11 +610,7 @@ closeproc(void *)
+ 			}
+ 			qunlock(&clunkq.q);
+ 		}
+-		if(!waserror()){
+-			devtab[c->type]->close(c);
+-			poperror();
+-		}
+-		chanfree(c);
++		closechandone(c);
+ 	}
+ }
+ 
+diff --git a/sys/src/9/port/devmnt.c b/sys/src/9/port/devmnt.c
+index 94d127dc6..59e8bd56c 100644
+--- a/sys/src/9/port/devmnt.c
++++ b/sys/src/9/port/devmnt.c
+@@ -529,6 +529,9 @@ mntopencreate(int type, Chan *c, char *name, int omode, ulong perm)
+ 	Mnt *m;
+ 	Mntrpc *r;
+ 
++	if(type == Topen && (c->qid.type & QTEXCL) != 0)
++		closequeued(c);	/* our own closes of it first */
++
+ 	m = mntchk(c);
+ 	r = mntralloc(c);
+ 	if(waserror()) {
+diff --git a/sys/src/9/port/portfns.h b/sys/src/9/port/portfns.h
+index 539e44371..26cfcc288 100644
+--- a/sys/src/9/port/portfns.h
++++ b/sys/src/9/port/portfns.h
+@@ -35,6 +35,7 @@ void		cinit(void);
+ Chan*		cclone(Chan*);
+ void		cclose(Chan*);
+ void		ccloseq(Chan*);
++void		closequeued(Chan*);
+ void		closeegrp(Egrp*);
+ void		closefgrp(Fgrp*);
+ void		closepgrp(Pgrp*);
+-- 
+2.56.1
+

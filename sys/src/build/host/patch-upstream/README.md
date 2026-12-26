@@ -248,6 +248,8 @@ change is then front's.
 | 0127 | kernel: a new clock frequency counts from now, not from the last fixed point (timesync's frequency made nsec and the time since boot stand still or jump) | bug |
 | 0128 | arm64: spllo returns the old level (system calls could end with interrupts on, and a process run on with another's floating point registers) | bug |
 | 0129 | etherigbe: the transmitter set up before lproc starts (else it could stay off: an interface that receives and never sends) | bug |
+| 0130 | gefs: the name of a file renamed while it is open (it pointed to fswstat's stack) | bug |
+| 0131 | kernel: an open of an exclusive-use file waits for the machine's own queued closes of it | bug |
 
 ### 0001 ip/tcp: don't hang up a reused conversation through a stale bypass pointer
 
@@ -1513,3 +1515,22 @@ Seen once on 9space, a guest with two e1000 of QEMU and 4 processors: Tctl
 changed; 9space's gpu tests (some 30 boots with two such cards) pass with it.
 Not built with 9front's compilers, not tried on hardware. Written on
 `upstream` (`5d16a8e1f`); exported 2026-12-25.
+
+### 0130 gefs: the name of a file renamed while it is open
+
+fswstat left the Dent's name pointing into its own stack; a Tstat of the file
+by another fid, or by a walk that found the same Dent, answered with what the
+stack held next. The kernel hides it (stat(2) and fstat(2) return the path's
+last element) unless the garbage is no valid name. 9space's test asks over 9P
+itself (`tests/guest/renametest.c`, run by `tests/replica`): it failed before,
+passes now. Not built with 9front's compilers on `front`. Written on
+`upstream` (`8aefd5b41`); exported 2026-12-26.
+
+### 0131 kernel: an exclusive-use file and the machine's own closes
+
+cclose hands the close of a cached mount's chan to closeproc; a file made
+DMEXCL after its open and opened again was still open for its server (some 280
+of 300 tries, none on a mount without the cache). mntopencreate does the closes
+of that file still queued first and waits for one under way. 9space's libctest
+has the case. Not built with 9front's compilers on `front` (9space's kernel,
+with the same change, is). Written on `upstream` (`47aeb2469`); exported 2026-12-26.
