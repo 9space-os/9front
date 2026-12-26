@@ -13,6 +13,7 @@
 #include <libc.h>
 #include <bio.h>
 #include <regexp.h>
+#include <pool.h>
 
 static int nok, nfail;
 
@@ -554,6 +555,178 @@ testregexp(void)
 	free(re);
 }
 
+/*
+ * a pool that moves its blocks (Pool.move, as ramfs's), always nearly full: a
+ * block moved while poolrealloc makes room for it stays whole
+ */
+typedef struct Mov Mov;
+struct Mov {
+	Mov	**link;
+	ulong	n;
+	uchar	d[];
+};
+
+static int nmoved;
+
+static void*
+movalloc(ulong n)
+{
+	void *v;
+
+	v = sbrk(n);
+	return v == (void*)-1 ? nil : v;
+}
+
+static void
+moved(void*, void *to)
+{
+	Mov *m;
+
+	m = to;
+	*m->link = m;
+	nmoved++;
+}
+
+static void
+movlock(Pool*)
+{
+}
+
+static void
+movpanic(Pool*, char*, ...)
+{
+	print("FAIL poolrealloc in a compacted pool: panic\n");
+	exits("pool");
+}
+
+static Pool movpool = {
+	.name=	"mov",
+	.maxsize=	512*1024,
+	.minarena=	4*1024,
+	.quantum=	32,
+	.alloc=	movalloc,
+	.move=	moved,
+	.lock=	movlock,
+	.unlock=	movlock,
+	.print=	movpanic,
+	.panic=	movpanic,
+};
+
+static void
+testpoolalign(void)
+{
+	uchar *p, *guard;
+	int i, k, bad;
+
+	bad = 0;
+	for(k = 0; k < 64; k++){
+		p = mallocalign(1000+k*8, 16<<(k%6), 0, 0);
+		guard = malloc(64);		/* it cannot grow in place */
+		for(i = 0; i < 1000; i++)
+			p[i] = i+k;
+		p = realloc(p, 20000);
+		for(i = 0; i < 1000; i++)
+			if(p[i] != (uchar)(i+k))
+				bad++;
+		free(p);
+		free(guard);
+	}
+	check("realloc of aligned memory", bad == 0, "%d bytes wrong", bad);
+}
+
+static void
+testpool(void)
+{
+	static Mov *tab[200];
+	Mov *m;
+	int i, k, bad, full;
+	ulong n, j;
+
+	bad = full = 0;
+	srand(1);
+	for(k = 0; k < 40000; k++){
+		i = nrand(nelem(tab));
+		if(tab[i] != nil && nrand(3) == 0){
+			poolfree(&movpool, tab[i]);
+			tab[i] = nil;
+			continue;
+		}
+		n = 1 + nrand(6000);
+		m = poolrealloc(&movpool, tab[i], sizeof(Mov) + n);
+		if(m == nil){
+			full++;
+			continue;
+		}
+		if(tab[i] == nil)
+			m->n = 0;
+		m->link = &tab[i];
+		tab[i] = m;
+		for(j = 0; j < m->n && j < n; j++)
+			if(m->d[j] != (uchar)i)
+				bad++;
+		m->n = n;
+		memset(m->d, i, n);
+	}
+	for(i = 0; i < nelem(tab); i++)
+		if(tab[i] != nil)
+			for(j = 0; j < tab[i]->n; j++)
+				if(tab[i]->d[j] != (uchar)i)
+					bad++;
+	check("poolrealloc in a compacted pool", bad == 0 && nmoved > 0, "%d bytes wrong, %d blocks moved, %d times full", bad, nmoved, full);
+}
+
+/* ramfs: files removed as they are closed, among others that stay */
+static void
+testramfs(void)
+{
+	char name[64], buf[64], want[64];
+	int i, k, fd, bad, status;
+	Waitmsg *w;
+
+	switch(rfork(RFPROC|RFFDG|RFNAMEG|RFENVG)){
+	case 0:
+		if(rfork(RFPROC|RFMEM|RFFDG) == 0){
+			execl("/bin/ramfs", "ramfs", "-m", "/tmp", nil);
+			exits("exec");
+		}
+		if((w = wait()) == nil || w->msg[0] != 0)
+			exits("ramfs");
+		bad = 0;
+		for(k = 0; k < 300; k++){
+			snprint(name, sizeof name, "/tmp/k%d", k);
+			if((fd = create(name, OWRITE, 0600)) < 0)
+				bad++;
+			fprint(fd, "file %d", k);
+			close(fd);
+			for(i = 0; i < 4; i++){
+				snprint(name, sizeof name, "/tmp/r%d", i);
+				if((fd = create(name, ORDWR|ORCLOSE, 0600)) < 0)
+					bad++;
+				fprint(fd, "gone");
+				close(fd);
+				if(access(name, AEXIST) == 0)
+					bad++;
+			}
+		}
+		for(k = 0; k < 300; k++){
+			snprint(name, sizeof name, "/tmp/k%d", k);
+			snprint(want, sizeof want, "file %d", k);
+			memset(buf, 0, sizeof buf);
+			if((fd = open(name, OREAD)) < 0 || read(fd, buf, sizeof buf-1) < 0 || strcmp(buf, want) != 0)
+				bad++;
+			close(fd);
+		}
+		if(bad)
+			exits("bad");
+		exits(nil);
+	default:
+		w = wait();
+		status = w != nil && w->msg[0] == 0;
+		check("ramfs: remove on close", status, "%s", w != nil ? w->msg : "no child");
+		free(w);
+	}
+}
+
 void
 main(void)
 {
@@ -565,6 +738,8 @@ main(void)
 	testdate();
 	testtime();
 	testmem();
+	testpool();
+	testpoolalign();
 	testjmp();
 	testnote();
 	testnotifynil();
@@ -577,6 +752,7 @@ main(void)
 	testrendez();
 	testsem();
 	testfile();
+	testramfs();
 	testregexp();
 	print("libctest: %d ok, %d failed\n", nok, nfail);
 	exits(nfail ? "failures" : nil);

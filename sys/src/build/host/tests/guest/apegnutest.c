@@ -13,7 +13,8 @@
  * fds past 96 and streams past FOPEN_MAX (9front-ng: OPEN_MAX is the kernel's);
  * the *at functions relative to a directory's descriptor (gnu/at.c);
  * pthread_cleanup_push/pop and sigaltstack (9space: notestack(2));
- * file locks (9space: fcntl, flock, lockf; dup(3)).
+ * file locks (9space: fcntl, flock, lockf; dup(3)); what CPython needs (9space: IPv4
+ * addresses of 32 bits, getrusage, getpwent, nl_langinfo, timegm).
  *
  * Output: one "ok name" or "FAIL name: detail" line per check, then
  * "apegnutest: N ok, M failed".
@@ -30,6 +31,8 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
+#include <semaphore.h>
+#include <setjmp.h>
 #include <poll.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -45,6 +48,14 @@
 #include <sys/un.h>
 #include <sys/un.h>	/* 9space: twice, it had no guard */
 #include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <langinfo.h>
+#include <pwd.h>
+#include <grp.h>
+#include <dirent.h>
+#include <sys/ioctl.h>
 #include <sys/time.h>
 #include <time.h>
 #include <threads.h>
@@ -57,6 +68,11 @@
 #include <pwd.h>
 #include <grp.h>
 #include <signal.h>
+#include <sys/uio.h>
+#include <sys/timerfd.h>
+#include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <pty.h>
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <sys/epoll.h>
@@ -856,6 +872,12 @@ testunixnames(void)
 	fd = accept(s[0], NULL, NULL);
 	alarm(0);
 	check("accept, the socket's entry gone", fd == -1 && errno == EINVAL, "%d %s", fd, strerror(errno));
+	{
+		struct stat d;
+
+		i = stat("/tmp/apeun1/s", &d) == 0 && chmod("/tmp/apeun1/s", 0600) == 0 && unlink("/tmp/apeun1/s") == 0;	/* not the second: it was given through ./x, which does not exist */
+		check("a Unix socket's name is a file", i, "%s", strerror(errno));
+	}
 	for(i = 0; i < 2; i++){
 		close(s[i]);
 		rmdir(dir[i]);
@@ -1106,6 +1128,25 @@ forkkeeps(int v)
 	return pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
+/* a child that a thread forked: the same pthread_self, and its return from the thread's function ends the child */
+static void *
+forkself(void *v)
+{
+	pthread_t me;
+	int pid, st;
+
+	me = pthread_self();
+	pid = fork();
+	if(pid == 0){
+		if(!pthread_equal(me, pthread_self()))
+			_exit(9);
+		return NULL;
+	}
+	st = -1;
+	waitpid(pid, &st, 0);
+	return (void*)(uintptr_t)st;
+}
+
 static void *
 forkthread(void *v)
 {
@@ -1120,6 +1161,9 @@ testforktls(void)
 
 	pthread_key_create(&forkkey, NULL);
 	check("fork from main: the child keeps its key values", forkkeeps(17), NULL);
+	r = (void*)1;
+	check("fork from a thread: the child has its pthread_self, returns from it",
+		pthread_create(&t, NULL, forkself, NULL) == 0 && pthread_join(t, &r) == 0 && r == NULL, "%p", r);
 	check("fork from a thread: the child keeps its values",
 		pthread_create(&t, NULL, forkthread, NULL) == 0 && pthread_join(t, &r) == 0 && r == (void*)1, NULL);
 }
@@ -2781,6 +2825,1496 @@ testgetgr(void)
 		close(fd);
 }
 
+static void *
+forker(void *a)
+{
+	pid_t pid;
+
+	if((pid = fork()) == 0){
+		usleep(200000);
+		_exit(7);
+	}
+	*(pid_t*)a = pid;
+	return NULL;
+}
+
+static void *
+waiter(void *a)
+{
+	int e = 0;
+
+	if(waitpid(*(pid_t*)a, &e, 0) != *(pid_t*)a)
+		return (void*)-1L;
+	return (void*)(long)WEXITSTATUS(e);
+}
+
+/* 9space: blocked signals are kept: sigpending, sigsuspend, sigwait, a mask per thread */
+static volatile int sigcount;
+static volatile int sigwho;
+
+static void
+countsig(int sig)
+{
+	(void)sig;
+	sigcount++;
+	sigwho = getpid();
+}
+
+static void*
+maskthread(void *v)
+{
+	sigset_t s;
+	int *r = v;
+
+	/* its maker's mask, USR1 blocked; now not */
+	pthread_sigmask(SIG_BLOCK, NULL, &s);
+	r[0] = sigismember(&s, SIGUSR1);
+	sigemptyset(&s);
+	sigaddset(&s, SIGUSR1);
+	pthread_sigmask(SIG_UNBLOCK, &s, NULL);
+	r[1] = getpid();
+	r[2] = 1;
+	while(r[2] == 1)
+		usleep(1000);
+	return NULL;
+}
+
+static void*
+waitthread(void *v)
+{
+	sigset_t s;
+	int sig = 0;
+
+	(void)v;
+	sigemptyset(&s);
+	sigaddset(&s, SIGUSR2);
+	sigwait(&s, &sig);
+	return (void*)(intptr_t)sig;
+}
+
+static void
+testmasks(void)
+{
+	sigset_t s, old, p;
+	struct timespec ts;
+	siginfo_t si;
+	sigjmp_buf jb;
+	pthread_t t;
+	void *ret;
+	static int r[3];
+	int i, n, st;
+
+	signal(SIGUSR1, countsig);
+	signal(SIGUSR2, countsig);
+	sigemptyset(&s);
+	sigaddset(&s, SIGUSR1);
+	sigprocmask(SIG_BLOCK, &s, &old);
+	raise(SIGUSR1);
+	sigpending(&p);
+	n = sigcount;
+	i = sigismember(&p, SIGUSR1);
+	sigprocmask(SIG_SETMASK, &old, NULL);
+	check("a blocked signal waits for the unblocking", n == 0 && i == 1 && sigcount == 1, "%d handled, pending %d, then %d", n, i, sigcount);
+	sigpending(&p);
+	check("and is pending no longer", !sigismember(&p, SIGUSR1), NULL);
+
+	sigprocmask(SIG_BLOCK, &s, NULL);
+	raise(SIGUSR1);
+	i = sigsuspend(&old);
+	st = errno;
+	raise(SIGUSR1);
+	check("sigsuspend", i == -1 && st == EINTR && sigcount == 2, "%d, errno %d, %d handled", i, st, sigcount);
+	i = 0;
+	check("sigwait takes a pending one", sigwait(&s, &i) == 0 && i == SIGUSR1 && sigcount == 2, "signal %d, %d handled", i, sigcount);
+	ts.tv_sec = 0;
+	ts.tv_nsec = 50*1000*1000;
+	i = sigtimedwait(&s, &si, &ts);
+	check("sigtimedwait: the time", i == -1 && errno == EAGAIN, "%d, errno %d", i, errno);
+	fflush(stdout);
+	if((i = fork()) == 0){
+		usleep(100*1000);
+		kill(getppid(), SIGUSR1);
+		_exit(0);
+	}
+	n = sigwaitinfo(&s, &si);
+	waitpid(i, &st, 0);
+	check("sigwaitinfo waits", n == SIGUSR1 && si.si_signo == SIGUSR1 && sigcount == 2, "%d", n);
+
+	if(sigsetjmp(jb, 1) == 0){
+		sigprocmask(SIG_UNBLOCK, &s, NULL);
+		siglongjmp(jb, 1);
+	}
+	sigprocmask(SIG_BLOCK, NULL, &p);
+	check("siglongjmp restores the mask", p == s, "%lx, not %lx", (long)p, (long)s);
+
+	r[2] = 0;
+	pthread_create(&t, NULL, maskthread, r);
+	while(r[2] == 0)
+		usleep(1000);
+	kill(getpid(), SIGUSR1);
+	for(i = 0; i < 1000 && sigcount == 2; i++)
+		usleep(1000);
+	check("a thread that does not block it takes the program's signal", r[0] == 1 && sigcount == 3 && sigwho == r[1], "inherited %d, %d handled, by %d, not %d", r[0], sigcount, sigwho, r[1]);
+	pthread_kill(t, SIGUSR2);
+	for(i = 0; i < 1000 && sigcount == 3; i++)
+		usleep(1000);
+	check("pthread_kill", sigcount == 4 && sigwho == r[1], "%d handled, by %d", sigcount, sigwho);
+	r[2] = 2;
+	pthread_join(t, NULL);
+
+	sigaddset(&s, SIGUSR2);
+	sigprocmask(SIG_BLOCK, &s, NULL);
+	pthread_create(&t, NULL, waitthread, NULL);
+	usleep(50*1000);
+	kill(getpid(), SIGUSR2);
+	pthread_join(t, &ret);
+	check("sigwait in a thread", (int)(intptr_t)ret == SIGUSR2 && sigcount == 4, "signal %d, %d handled", (int)(intptr_t)ret, sigcount);
+	sigprocmask(SIG_SETMASK, &old, NULL);
+	signal(SIGUSR1, SIG_DFL);
+	signal(SIGUSR2, SIG_DFL);
+	check("strsignal", strcmp(strsignal(SIGINT), "Interrupt") == 0, "%s", strsignal(SIGINT));
+}
+
+static int
+fmtis(const char *f, struct tm *tm, const char *want)
+{
+	char buf[200];
+
+	buf[0] = 0;
+	strftime(buf, sizeof buf, f, tm);
+	check("strftime", strcmp(buf, want) == 0, "%s gives '%s', not '%s'", f, buf, want);
+	return 0;
+}
+
+static void
+testtime(void)
+{
+	struct tm tm, tb;
+	time_t t, u;
+	char *e, buf[100];
+
+	setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+	tzset();
+	check("TZ: timezone, tzname", timezone == -3600 && daylight == 1 && strcmp(tzname[0], "CET") == 0 && strcmp(tzname[1], "CEST") == 0, "%ld %d %s %s", timezone, daylight, tzname[0], tzname[1]);
+	t = 1782000000;		/* 2026-06-21 00:00:00 UTC */
+	localtime_r(&t, &tm);
+	fmtis("%F %T %z %Z|%G-W%V-%u|%C|%D|%e", &tm, "2026-06-21 02:00:00 +0200 CEST|2026-W25-7|20|06/21/26|21");
+	u = mktime(&tm);
+	check("mktime, summer", u == t && tm.tm_isdst == 1, "%ld, not %ld", (long)u, (long)t);
+	t = 1798761599;		/* 2026-12-31 23:59:59 UTC */
+	localtime_r(&t, &tm);
+	fmtis("%Y-%m-%d %H:%M:%S %Z %j", &tm, "2027-01-01 00:59:59 CET 001");
+	memset(&tm, 0, sizeof tm);
+	tm.tm_year = 126;
+	tm.tm_mon = 2;
+	tm.tm_mday = 29;
+	tm.tm_hour = 3;
+	tm.tm_isdst = -1;
+	u = mktime(&tm);
+	check("mktime at the change", u == 1774746000, "%ld", (long)u);
+	setenv("TZ", "US/Eastern", 1);
+	tzset();
+	t = 1782000000;
+	localtime_r(&t, &tm);
+	fmtis("%F %T %z %Z", &tm, "2026-06-20 20:00:00 -0400 EDT");
+	setenv("TZ", "UTC", 1);
+	tzset();
+	t = -1;
+	localtime_r(&t, &tm);
+	u = mktime(&tm);
+	fmtis("%F %T", &tm, "1969-12-31 23:59:59");
+	check("mktime of -1", u == -1 && tm.tm_wday == 3, "%ld, day %d", (long)u, tm.tm_wday);
+	check("asctime", strcmp(asctime_r(&tm, buf), "Wed Dec 31 23:59:59 1969\n") == 0, "%s", buf);
+	memset(&tb, 0, sizeof tb);
+	e = strptime("Thu, 25 Dec 2026 18:30:05", "%a, %d %b %Y %H:%M:%S", &tb);
+	check("strptime", e != NULL && *e == 0 && tb.tm_year == 126 && tb.tm_mon == 11 && tb.tm_mday == 25 && tb.tm_hour == 18 && tb.tm_sec == 5, "%s", e == NULL ? "nil" : e);
+	unsetenv("TZ");
+	tzset();
+	{
+		volatile double mz = -0.0, m1 = -1.0;
+
+		check("atan2 of zeros", atan2(0.0, mz) == M_PI && atan2(mz, m1) == -M_PI && signbit(atan2(mz, 0.0)), "%g %g", atan2(0.0, mz), atan2(mz, m1));
+	}
+}
+
+/* 9space: writes with O_NONBLOCK, poll of a full pipe or connection, a stack's guard page */
+static void
+nonblockwrite(char *what, int w, int r)
+{
+	static char big[256*1024];
+	struct pollfd pf;
+	char name[100];
+	long total, got;
+	int i, n, e, full, room;
+
+	fcntl(w, F_SETFL, fcntl(w, F_GETFL) | O_NONBLOCK);
+	total = 0;
+	e = 0;
+	for(i = 0; i < 2000; i++){
+		n = write(w, big, sizeof big);
+		if(n <= 0){
+			e = n < 0 ? errno : -1;
+			break;
+		}
+		total += n;
+	}
+	snprintf(name, sizeof name, "%s: a full one gives EAGAIN", what);
+	check(name, e == EAGAIN && total > 0, "errno %d after %ld bytes", e, total);
+	pf.fd = w;
+	pf.events = POLLOUT;
+	pf.revents = 0;
+	full = poll(&pf, 1, 50);
+	for(got = 0; got < total; got += n)
+		if((n = read(r, big, sizeof big)) <= 0)
+			break;
+	pf.revents = 0;
+	room = poll(&pf, 1, 5000);
+	snprintf(name, sizeof name, "%s: poll says when there is room", what);
+	check(name, full == 0 && room == 1 && (pf.revents & POLLOUT) && got == total, "full %d, room %d, %ld of %ld read", full, room, got, total);
+}
+
+static void*
+overrun(void *v)
+{
+	pthread_attr_t a;
+	void *lo;
+	size_t size;
+
+	if(pthread_getattr_np(pthread_self(), &a) != 0 || pthread_attr_getstack(&a, &lo, &size) != 0)
+		_exit(3);
+	if((char*)&a < (char*)lo || (char*)&a >= (char*)lo + size)
+		_exit(4);
+	((volatile char*)lo)[4096] = 1;	/* the lowest byte above the guard page */
+	if(v != NULL)
+		((volatile char*)lo)[100] = 1;
+	_exit(0);
+	return NULL;
+}
+
+static void*
+_exitthread(void *v)
+{
+	(void)v;
+	_exit(42);
+	return NULL;
+}
+
+static void*
+exitthread(void *v)
+{
+	(void)v;
+	exit(43);
+	return NULL;
+}
+
+static void
+testnonblock(void)
+{
+	pthread_t t;
+	int p[2], i, st[4];
+
+	if(pipe(p) == 0){
+		nonblockwrite("pipe", p[1], p[0]);
+		close(p[0]);
+		close(p[1]);
+	}
+	if(socketpair(AF_UNIX, SOCK_STREAM, 0, p) == 0){
+		nonblockwrite("socketpair", p[1], p[0]);
+		close(p[0]);
+		close(p[1]);
+	}
+	for(i = 0; i < 2; i++){
+		st[i] = -1;
+		fflush(stdout);
+		if(fork() == 0){
+			pthread_create(&t, NULL, i ? exitthread : _exitthread, NULL);
+			pause();
+			_exit(5);
+		}
+		wait(&st[i]);
+	}
+	check("the status is the thread's that ends the program", WIFEXITED(st[0]) && WEXITSTATUS(st[0]) == 42 && WIFEXITED(st[1]) && WEXITSTATUS(st[1]) == 43,
+		"_exit %#x, exit %#x", st[0], st[1]);
+	for(i = 0; i < 4; i++){		/* thread, main; in bounds, over the end */
+		st[i] = -1;
+		fflush(stdout);
+		if(fork() == 0){
+			if(i & 2)
+				overrun(i & 1 ? &i : NULL);
+			pthread_create(&t, NULL, overrun, i & 1 ? &i : NULL);
+			pause();
+			_exit(5);
+		}
+		wait(&st[i]);
+	}
+	/* 3: main is on the kernel's stack: a program not linked by toolchain/gcc's gcc */
+	check("pthread_getattr_np: the stack", st[0] == 0 && (st[2] == 0 || WEXITSTATUS(st[2]) == 3), "thread %#x, main %#x", st[0], st[2]);
+	{
+		sem_t *s, *s2;
+		struct timespec ts;
+		int v, x, y;
+
+		sem_unlink("/apetest");
+		s = sem_open("/apetest", O_CREAT|O_EXCL, 0600, 1);
+		check("sem_open", s != SEM_FAILED, "errno %d", errno);
+		if(s != SEM_FAILED){
+			x = sem_open("/apetest", O_CREAT|O_EXCL, 0600, 1) == SEM_FAILED ? errno : 0;
+			v = -1;
+			sem_getvalue(s, &v);
+			sem_wait(s);
+			fflush(stdout);
+			if(fork() == 0){
+				s2 = sem_open("/apetest", 0);
+				if(s2 == SEM_FAILED)
+					_exit(1);
+				sem_post(s);	/* the inherited one and the opened one */
+				sem_post(s2);
+				_exit(0);
+			}
+			clock_gettime(CLOCK_REALTIME, &ts);
+			ts.tv_sec += 10;
+			y = sem_timedwait(s, &ts) == 0 && sem_timedwait(s, &ts) == 0;
+			wait(&i);
+			check("sem_open: a child's posts", v == 1 && x == EEXIST && y && i == 0, "value %d, errno %d, waits %d, child %#x", v, x, y, i);
+			i = sem_unlink("/apetest");
+			s2 = sem_open("/apetest", O_CREAT, 0600, 7);
+			sem_getvalue(s2, &v);
+			check("sem_unlink: the name anew", i == 0 && s2 != SEM_FAILED && s2 != s && v == 7, "%d, value %d", i, v);
+			sem_unlink("/apetest");
+			check("sem_close", sem_close(s) == 0 && sem_close(s2) == 0, "errno %d", errno);
+		}
+	}
+	check("running over a stack is a fault", WIFSIGNALED(st[1]) && (WIFSIGNALED(st[3]) || WEXITSTATUS(st[3]) == 3), "thread %#x, main %#x", st[1], st[3]);
+}
+
+/* 9space, for CPython and OpenSSL: addresses of 32 bits, getrusage, the user list, nl_langinfo, timegm */
+static void
+testpython(void)
+{
+	struct { unsigned char a[4]; unsigned char after[12]; } b;
+	struct sockaddr_in sin;
+	struct rusage ru;
+	struct passwd *pw;
+	struct dirent *de;
+	struct tm tm;
+	struct stat st;
+	time_t t;
+	DIR *d;
+	char path[300];
+	volatile double x;
+	int i, n, self, fd, ok, one;
+
+	check("struct in_addr: 4 bytes", sizeof(struct in_addr) == 4 && sizeof(struct sockaddr_in) == 16 && offsetof(struct sockaddr_in, sin_addr) == 4,
+		"in_addr %d, sockaddr_in %d", (int)sizeof(struct in_addr), (int)sizeof(struct sockaddr_in));
+	memset(&b, 0xa5, sizeof b);
+	i = inet_pton(AF_INET, "192.168.1.14", b.a);
+	for(ok = 1, n = 0; n < (int)sizeof b.after; n++)
+		ok &= b.after[n] == 0xa5;
+	check("inet_pton writes 4 bytes", i == 1 && memcmp(b.a, "\xc0\xa8\x01\x0e", 4) == 0 && ok, "returned %d, the bytes after %s", i, ok ? "kept" : "overwritten");
+	check("htonl, ntohl", htonl(INADDR_LOOPBACK) == inet_addr("127.0.0.1") && ntohl(htonl(0x89abcdefu)) == 0x89abcdefu && sizeof(htonl(1)) == 4,
+		"%lx", (unsigned long)htonl(INADDR_LOOPBACK));
+	memset(&sin, 0, sizeof sin);
+	sin.sin_family = AF_INET;
+	sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	i = getnameinfo((struct sockaddr*)&sin, sizeof sin, path, sizeof path, NULL, 0, NI_NUMERICHOST);
+	check("getnameinfo of 127.0.0.1", i == 0 && strcmp(path, "127.0.0.1") == 0, "%d %s", i, path);
+	one = 1;
+	fd = socket(PF_INET, SOCK_STREAM, 0);
+	check("setsockopt TCP_NODELAY", fd >= 0 && setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) == 0, "errno %d", errno);
+	if(fd >= 0)
+		close(fd);
+
+	/* some 100 ms of user time at least */
+	getrusage(RUSAGE_SELF, &ru);
+	t = ru.ru_utime.tv_sec*1000 + ru.ru_utime.tv_usec/1000;
+	for(x = 1, i = 0; i < 200*1000*1000; i++)
+		x = x*1.0000001;
+	i = getrusage(RUSAGE_SELF, &ru);
+	t = ru.ru_utime.tv_sec*1000 + ru.ru_utime.tv_usec/1000 - t;
+	check("getrusage: user time counts", i == 0 && t >= 20 && t < 60*1000, "%d, %ld ms", i, (long)t);
+	check("getrusage: who", getrusage(17, &ru) == -1 && errno == EINVAL && getrusage(RUSAGE_CHILDREN, &ru) == 0, "errno %d", errno);
+
+	n = self = 0;
+	setpwent();
+	while((pw = getpwent()) != NULL && n < 10000){
+		n++;
+		self |= strcmp(pw->pw_name, getlogin()) == 0;
+	}
+	endpwent();
+	check("getpwent: the users, and me", n > 0 && self, "%d users", n);
+	n = self = 0;
+	setgrent();
+	{
+		struct group *g;
+		while((g = getgrent()) != NULL && n < 10000){
+			n++;
+			self |= strcmp(g->gr_name, getlogin()) == 0;
+		}
+	}
+	endgrent();
+	check("getgrent: the groups, and mine", n > 0 && self, "%d groups", n);
+
+	check("sysconf(_SC_IOV_MAX)", sysconf(_SC_IOV_MAX) >= 16, "%ld", sysconf(_SC_IOV_MAX));
+	{
+		volatile double two = 2, lo = 0x1.a934f0979a371p+1, hi = 0x1.a934f0979a372p+1, z = -0.0, sub = 0x1.ffffffffffffap-1023;
+
+		check("pow to the last bit", pow(two, lo) < 10 && pow(two, hi) > 10, "%a %a", pow(two, lo), pow(two, hi));
+		check("ldexp to a subnormal number", ldexp(two, -1075) == 0x1p-1074 && ldexp(sub, -1) > 0, "%a %a", ldexp(two, -1075), ldexp(sub, -1));
+		check("the sign of a zero", signbit(floor(z)) && signbit(ldexp(z, 3)) && signbit(sinh(z)), NULL);
+	}
+	{
+		fd_set r;
+		struct timeval tv = {0, 0};
+		char *av[] = {"/no/such/program", NULL};
+		int p[2], k, e, e2;
+		pid_t kid;
+
+		fd = open("/dev/null", O_RDONLY);
+		close(fd);
+		FD_ZERO(&r);
+		FD_SET(fd, &r);
+		errno = 0;
+		k = select(fd+1, &r, NULL, NULL, &tv);
+		check("select of a closed descriptor: EBADF", k < 0 && errno == EBADF, "%d errno %d", k, errno);
+
+		pipe(p);
+		fcntl(p[1], F_SETFD, FD_CLOEXEC);
+		if((kid = fork()) == 0){
+			execv(av[0], av);
+			e2 = errno;
+			write(p[1], &e2, sizeof e2);
+			_exit(0);
+		}
+		close(p[1]);
+		e2 = 0;
+		k = read(p[0], &e2, sizeof e2);
+		close(p[0]);
+		waitpid(kid, &e, 0);
+		check("an exec that fails keeps the close-on-exec descriptors", k == sizeof e2 && e2 == ENOENT, "%d errno %d", k, e2);
+
+		pipe(p);
+		fcntl(p[1], F_SETFD, FD_CLOEXEC);
+		if((kid = fork()) == 0){
+			char *av[] = {"/bin/sleep", "20", NULL};
+
+			execv(av[0], av);
+			_exit(1);
+		}
+		close(p[1]);
+		k = read(p[0], &e2, sizeof e2);
+		close(p[0]);
+		kill(kid, SIGTERM);
+		waitpid(kid, &e, 0);
+		check("close at exec; SIGTERM right after it; the status", k == 0 && WIFSIGNALED(e) && WTERMSIG(e) == SIGTERM, "%d status %#x", k, e);
+		if((kid = fork()) == 0){
+			char *av[] = {"/bin/sleep", "20", NULL};
+
+			execv(av[0], av);
+			_exit(1);
+		}
+		usleep(300000);
+		kill(kid, SIGKILL);
+		waitpid(kid, &e, 0);
+		check("SIGKILL's status", WIFSIGNALED(e) && WTERMSIG(e) == SIGKILL, "status %#x", e);
+		/* at any moment of the exec: none is lost */
+		for(k = n = 0; k < 40; k++){
+			if((kid = fork()) == 0){
+				char *av[] = {"/bin/sleep", "1", NULL};
+
+				execv(av[0], av);
+				_exit(1);
+			}
+			usleep(k*100);
+			kill(kid, SIGKILL);
+			waitpid(kid, &e, 0);
+			if(WIFSIGNALED(e) && WTERMSIG(e) == SIGKILL)
+				n++;
+		}
+		check("SIGKILL during an exec", n == 40, "%d of 40", n);
+	}
+	/* the program's children, whichever thread forks or waits */
+	{
+		static pid_t kid;
+		pthread_t th;
+		int e, e2 = 0;
+		void *r;
+
+		pthread_create(&th, NULL, forker, &kid);
+		pthread_join(th, NULL);
+		e = waitpid(kid, &e2, 0);
+		check("main waits for the child of a thread that ended", kid > 0 && e == kid && WEXITSTATUS(e2) == 7, "%d of %d, %#x", e, kid, e2);
+		if((kid = fork()) == 0){
+			usleep(100000);
+			_exit(9);
+		}
+		pthread_create(&th, NULL, waiter, &kid);
+		pthread_join(th, &r);
+		check("a thread waits for main's child", (long)r == 9, "%ld", (long)r);
+		check("waitpid for no child: ECHILD", waitpid(kid, &e2, 0) == -1 && errno == ECHILD && wait(&e2) == -1 && errno == ECHILD, "errno %d", errno);
+		if((kid = fork()) == 0)
+			_exit(system("exit 0") == 0 ? 5 : 6);
+		e2 = 0;
+		check("a child forks and waits too", waitpid(kid, &e2, 0) == kid && WEXITSTATUS(e2) == 5, "%#x", e2);
+		e = inet_pton(AF_INET6, "2001:db8:0:0:1::7", &b) == 1;
+		check("inet_ntop shortens zeros", e && inet_ntop(AF_INET6, &b, path, sizeof path) != NULL && strcmp(path, "2001:db8::1:0:0:7") == 0, "%s", path);
+		memset(&b, 0, sizeof b);
+		check("inet_ntop of ::", inet_ntop(AF_INET6, &b, path, sizeof path) != NULL && strcmp(path, "::") == 0, "%s", path);
+	}
+	setlocale(LC_ALL, "C");
+	check("setlocale: the names", strcmp(setlocale(LC_ALL, NULL), "C") == 0 && strcmp(setlocale(LC_MESSAGES, "POSIX"), "C") == 0
+		&& strcmp(setlocale(LC_CTYPE, ""), "C.UTF-8") == 0 && setlocale(LC_ALL, "de_DE") == NULL, "%s", setlocale(LC_ALL, NULL));
+	snprintf(path, sizeof path, "%s", setlocale(LC_ALL, NULL));
+	setlocale(LC_ALL, "");
+	check("setlocale: LC_ALL kept and restored", strcmp(setlocale(LC_ALL, NULL), "C.UTF-8") == 0 && setlocale(LC_ALL, path) != NULL
+		&& strcmp(setlocale(LC_CTYPE, NULL), "C.UTF-8") == 0 && strcmp(setlocale(LC_TIME, NULL), "C") == 0, "%s", path);
+	check("nl_langinfo", strcmp(nl_langinfo(CODESET), "UTF-8") == 0 && strcmp(nl_langinfo(MON_12), "December") == 0
+		&& strcmp(nl_langinfo(RADIXCHAR), ".") == 0 && strcmp(nl_langinfo(ABDAY_1), "Sun") == 0 && strcmp(nl_langinfo(T_FMT), "%H:%M:%S") == 0, "%s", nl_langinfo(CODESET));
+
+	ok = 1;
+	for(t = -5000000000LL; t < 9000000000LL && ok; t += 86399*37){
+		gmtime_r(&t, &tm);
+		ok = timegm(&tm) == t;
+	}
+	check("timegm is gmtime's inverse", ok, "at %lld", (long long)t);
+	memset(&tm, 0, sizeof tm);
+	tm.tm_year = 126; tm.tm_mon = 13; tm.tm_mday = 30;	/* 30 February 2027 */
+	t = timegm(&tm);
+	check("timegm carries", t == 1803945600 && tm.tm_mon == 2 && tm.tm_mday == 2 && tm.tm_year == 127, "%lld, %d-%d", (long long)t, tm.tm_mon, tm.tm_mday);
+
+	check("FLT_ROUNDS", FLT_ROUNDS == 1, "%d", FLT_ROUNDS);
+	d = opendir("/dev");
+	ok = 0;
+	while(d != NULL && (de = readdir(d)) != NULL)
+		if(strcmp(de->d_name, "null") == 0){
+			ok = stat("/dev/null", &st) == 0 && st.st_ino == de->d_ino;
+			break;
+		}
+	if(d != NULL)
+		closedir(d);
+	check("dirent's d_ino", ok, "not stat's");
+	fd = open("/dev/null", O_RDONLY);
+	n = 0x55;
+	check("ioctl: an unknown request", ioctl(fd, 0x9999, &n) == -1 && n == 0x55, "n %d", n);
+	close(fd);
+}
+
+/*
+ * sockets: datagrams with and without connect, recv's flags, the options kept,
+ * shutdown's half close, a listener's port free after close, the sockets that go over exec
+ */
+static struct sockaddr_in
+loop(int port)
+{
+	struct sockaddr_in a;
+
+	memset(&a, 0, sizeof a);
+	a.sin_family = AF_INET;
+	a.sin_port = htons(port);
+	a.sin_addr.s_addr = htonl(0x7f000001);
+	return a;
+}
+
+static pthread_barrier_t dotbar;
+
+static void *
+dotthread(void *a)
+{
+	char *cwd;
+	struct stat st;
+
+	(void)a;
+	pthread_barrier_wait(&dotbar);	/* it runs, in the old directory */
+	pthread_barrier_wait(&dotbar);	/* main has changed it */
+	check("thread: chdir of main, stat", stat("dotfile", &st) == 0, "%d", errno);
+	cwd = getcwd(NULL, 0);
+	check("thread: chdir of main, getcwd", cwd != NULL && strcmp(cwd, "/tmp/dotdir") == 0, "%s", cwd ? cwd : "nil");
+	free(cwd);
+	chdir("sub");
+	return NULL;
+}
+
+static int appendfd;
+
+static void *
+appender(void *a)
+{
+	int i;
+
+	for(i = 0; i < 200; i++)
+		write(appendfd, a, 16);
+	return NULL;
+}
+
+static char bigfile[65536];
+
+static void
+noexit1(int s)
+{
+	(void)s;
+}
+
+static void
+testfiles(void)
+{
+	pthread_t t, t2;
+	struct stat st;
+	char buf[64], *cwd;
+	uint64_t v;
+	int fd, m, s, n, st1;
+	struct winsize w;
+
+	mkdir("/tmp/dotdir", 0777);
+	mkdir("/tmp/dotdir/sub", 0777);
+	close(open("/tmp/dotdir/dotfile", O_WRONLY|O_CREAT, 0666));
+	{	/* a write that a signal interrupts: the count of what went */
+		int pv[2];
+		long got, k;
+
+		pipe(pv);
+		signal(SIGUSR1, noexit1);
+		if((n = fork()) == 0){
+			static char block[1000000];
+
+			close(pv[0]);
+			for(got = 0; got < sizeof block; got += k)
+				if((k = write(pv[1], block+got, sizeof block - got)) < 0){
+					if(errno != EINTR)
+						break;
+					k = 0;
+				}
+			_exit(0);
+		}
+		close(pv[1]);
+		usleep(200000);
+		kill(n, SIGUSR1);
+		usleep(100000);
+		kill(n, SIGUSR1);
+		usleep(100000);
+		for(got = 0; (k = read(pv[0], bigfile, sizeof bigfile)) > 0; got += k)
+			;
+		waitpid(n, NULL, 0);
+		close(pv[0]);
+		check("a write interrupted: nothing twice", got == 1000000, "%d", (int)got);
+	}
+	pthread_barrier_init(&dotbar, NULL, 2);
+	pthread_create(&t, NULL, dotthread, NULL);
+	pthread_barrier_wait(&dotbar);
+	chdir("/tmp/dotdir");
+	pthread_barrier_wait(&dotbar);
+	pthread_join(t, NULL);
+	cwd = getcwd(NULL, 0);
+	check("main: chdir of a thread", cwd != NULL && strcmp(cwd, "/tmp/dotdir/sub") == 0, "%s", cwd ? cwd : "nil");
+	free(cwd);
+	errno = 0;
+	check("getcwd: ERANGE", getcwd(buf, 5) == NULL && errno == ERANGE, "%d", errno);
+	if(fork() == 0){
+		execl("/bin/pwd", "pwd", NULL);
+		_exit(1);
+	}
+	wait(&st1);
+	chdir("/tmp");
+	unlink("/tmp/dotdir/dotfile");
+	rmdir("/tmp/dotdir/sub");
+	rmdir("/tmp/dotdir");
+
+	appendfd = open("/tmp/appended", O_WRONLY|O_CREAT|O_TRUNC|O_APPEND, 0666);
+	pthread_create(&t, NULL, appender, "aaaaaaaaaaaaaaaa");
+	pthread_create(&t2, NULL, appender, "bbbbbbbbbbbbbbbb");
+	pthread_join(t, NULL);
+	pthread_join(t2, NULL);
+	fstat(appendfd, &st);
+	check("two threads append", st.st_size == 2*200*16, "%d", (int)st.st_size);
+	check("fchown: no change", fchown(appendfd, -1, -1) == 0 && fchown(appendfd, st.st_uid, st.st_gid) == 0, "%d", errno);
+	close(appendfd);
+	unlink("/tmp/appended");
+	check("fchown: EBADF", fchown(appendfd, -1, -1) == -1 && errno == EBADF, "%d", errno);
+	check("dup2: EBADF, the other stays", dup2(-1, 1) == -1 && errno == EBADF && fcntl(1, F_GETFD) >= 0, "%d", errno);
+	errno = 0;
+	check("open \"\": ENOENT", open("", O_RDONLY) == -1 && errno == ENOENT, "%d", errno);
+	check("a directory for writing: EISDIR", open("/tmp", O_WRONLY) == -1 && errno == EISDIR, "%d", errno);
+
+	fd = eventfd(40, EFD_NONBLOCK);
+	v = 2;
+	write(fd, &v, sizeof v);
+	v = 0;
+	n = read(fd, &v, sizeof v);
+	check("eventfd adds up", n == 8 && v == 42, "%d %d", n, (int)v);
+	n = read(fd, &v, sizeof v);
+	check("eventfd empty", n == -1 && errno == EAGAIN, "%d", n);
+	close(fd);
+	fd = eventfd(2, EFD_NONBLOCK|EFD_SEMAPHORE);
+	n = read(fd, &v, sizeof v) == 8 && v == 1 && read(fd, &v, sizeof v) == 8 && v == 1;
+	check("eventfd semaphore", n && read(fd, &v, sizeof v) == -1, "%d", n);
+	close(fd);
+
+	memset(&w, 0, sizeof w);
+	w.ws_row = 33;
+	w.ws_col = 77;
+	n = openpty(&m, &s, buf, NULL, &w);
+	{
+		struct stat a, b;
+
+		check("fstat of a pty", n == 0 && fstat(m, &a) == 0 && fstat(s, &b) == 0 && S_ISCHR(a.st_mode) && S_ISCHR(b.st_mode), "%o %o", (int)a.st_mode, (int)b.st_mode);
+	}
+	{
+		struct addrinfo h, *r = NULL;
+		int e;
+
+		memset(&h, 0, sizeof h);
+		h.ai_socktype = SOCK_STREAM;
+		h.ai_flags = AI_PASSIVE;
+		e = getaddrinfo("::", "8000", &h, &r);
+		check("getaddrinfo ::", e == 0 && r != NULL && r->ai_family == AF_INET6, "%d family %d", e, r != NULL ? r->ai_family : -1);
+		if(r != NULL)
+			freeaddrinfo(r);
+	}
+	check("openpty", n == 0 && isatty(s) && ttyname(s) != NULL && strcmp(ttyname(s), buf) == 0, "%d %s", n, n == 0 ? ttyname(s) : "");
+	if(n == 0){
+		memset(&w, 0, sizeof w);
+		ioctl(m, TIOCGWINSZ, &w);
+		check("openpty: size", w.ws_row == 33 && w.ws_col == 77, "%d %d", w.ws_row, w.ws_col);
+		close(m);
+		close(s);
+	}
+	n = forkpty(&m, NULL, NULL, NULL);
+	if(n == 0){
+		_exit(write(1, "child\n", 6) == 6 && isatty(0) ? 7 : 8);
+	}
+	n = read(m, buf, sizeof buf - 1);
+	buf[n > 0 ? n : 0] = 0;
+	wait(&st1);
+	check("forkpty", strncmp(buf, "child", 5) == 0 && WEXITSTATUS(st1) == 7, "%s %x", buf, st1);
+	close(m);
+}
+
+static void
+noexit(void)
+{
+}
+
+/* a shared object's size is the one ftruncate gave, for another process too */
+static void
+testshmsize(void)
+{
+	struct stat st;
+	int fd, n;
+
+	shm_unlink("/apegnutest.size");
+	fd = shm_open("/apegnutest.size", O_CREAT|O_RDWR, 0600);
+	ftruncate(fd, 4097);
+	if((n = fork()) == 0){
+		fd = shm_open("/apegnutest.size", O_RDWR, 0);
+		_exit(fd >= 0 && fstat(fd, &st) == 0 && st.st_size == 4097 && S_ISREG(st.st_mode) ? 7 : 1);
+	}
+	waitpid(n, &n, 0);
+	check("a shared object's size in another process", WIFEXITED(n) && WEXITSTATUS(n) == 7, "%#x", n);
+	ftruncate(fd, 5);
+	check("and after ftruncate", fstat(fd, &st) == 0 && st.st_size == 5, "%d", (int)st.st_size);
+	close(fd);
+	shm_unlink("/apegnutest.size");
+}
+
+/* getpid is the program's in every thread, and in a thread's child its own */
+static void *
+pidthread(void *v)
+{
+	int *r = v, st, p;
+
+	r[0] = getpid();
+	p = fork();
+	if(p == 0)
+		_exit(getpid() != r[0] && getppid() == r[0] ? 7 : 1);
+	st = 0;
+	waitpid(p, &st, 0);
+	r[1] = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+	return NULL;
+}
+
+static void
+testpid(void)
+{
+	pthread_t t;
+	int r[2] = { 0, 0 };
+
+	pthread_create(&t, NULL, pidthread, r);
+	pthread_join(t, NULL);
+	check("getpid in a thread", r[0] == getpid(), "%d %d", r[0], getpid());
+	check("getpid, getppid in a thread's child", r[1] == 7, "%d", r[1]);
+}
+
+static void
+testsockets(void)
+{
+	struct sockaddr_in a, b;
+	struct pollfd p;
+	struct msghdr m;
+	struct iovec v[2];
+	char buf[64], big[3000];
+	int s, c, n, len, v1, sv[2], i;
+
+	s = socket(AF_INET, SOCK_DGRAM, 0);
+	a = loop(0);
+	len = sizeof a;
+	n = bind(s, &a, sizeof a);
+	if(n == 0)
+		n = getsockname(s, &a, &len);
+	check("udp bind", n == 0 && ntohs(a.sin_port) != 0, "%s", strerror(errno));
+	if(n != 0)
+		return;	/* no loopback here */
+	c = socket(AF_INET, SOCK_DGRAM, 0);
+	n = sendto(c, "one", 3, 0, &a, sizeof a);
+	check("udp sendto", n == 3, "%d %s", n, strerror(errno));
+	len = sizeof b;
+	n = recvfrom(s, buf, sizeof buf, 0, &b, &len);
+	check("udp recvfrom", n == 3 && memcmp(buf, "one", 3) == 0 && len == sizeof b && b.sin_addr.s_addr == htonl(0x7f000001), "%d %d %s", n, len, strerror(errno));
+	n = sendto(s, "back", 4, 0, &b, sizeof b);
+	check("udp answer", n == 4 && recv(c, buf, sizeof buf, 0) == 4 && memcmp(buf, "back", 4) == 0, "%d %s", n, strerror(errno));
+	sendto(c, "first", 5, 0, &a, sizeof a);
+	sendto(c, "", 0, 0, &a, sizeof a);
+	sendto(c, "third", 5, 0, &a, sizeof a);
+	p.fd = s;
+	p.events = POLLIN;
+	n = poll(&p, 1, 5000);
+	check("udp poll", n == 1 && (p.revents & POLLIN), "%d %x", n, p.revents);
+	n = recv(s, buf, 2, MSG_PEEK);
+	check("udp peek", n == 2 && memcmp(buf, "fi", 2) == 0, "%d", n);
+	n = recv(s, buf, 2, 0);
+	check("udp cut", n == 2, "%d", n);
+	n = recv(s, buf, sizeof buf, 0);
+	check("udp empty datagram", n == 0, "%d", n);
+	n = recv(s, buf, sizeof buf, 0);
+	check("udp next datagram", n == 5 && memcmp(buf, "third", 5) == 0, "%d", n);
+	n = recv(s, buf, sizeof buf, MSG_DONTWAIT);
+	check("udp don't wait", n == -1 && errno == EAGAIN, "%d %s", n, strerror(errno));
+	n = connect(s, &b, sizeof b);
+	n = n == 0 ? write(s, "conn", 4) : -1;
+	check("udp connect after bind", n == 4 && read(c, buf, sizeof buf) == 4, "%d %s", n, strerror(errno));
+	close(c);
+	c = socket(AF_INET, SOCK_DGRAM, 0);
+	n = send(c, "x", 1, 0);
+	check("udp no peer", n == -1 && errno == EDESTADDRREQ, "%d %s", n, strerror(errno));
+	close(c);
+	close(s);
+
+	s = socket(AF_INET, SOCK_STREAM, 0);
+	v1 = 7;
+	len = sizeof v1;
+	n = getsockopt(s, SOL_SOCKET, SO_REUSEADDR, &v1, &len);
+	check("SO_REUSEADDR unset", n == 0 && v1 == 0, "%d %d", n, v1);
+	v1 = 1;
+	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &v1, sizeof v1);
+	v1 = 0;
+	n = getsockopt(s, SOL_SOCKET, SO_REUSEADDR, &v1, &len);
+	check("SO_REUSEADDR set", n == 0 && v1 != 0, "%d %d", n, v1);
+	len = sizeof b;
+	n = getpeername(s, &b, &len);
+	check("getpeername: not connected", n == -1 && errno == ENOTCONN, "%d %s", n, strerror(errno));
+	a = loop(0);
+	bind(s, &a, sizeof a);
+	n = listen(s, 5);
+	len = sizeof a;
+	getsockname(s, &a, &len);
+	check("tcp listen", n == 0 && a.sin_port != 0, "%s", strerror(errno));
+	c = socket(AF_INET, SOCK_STREAM, 0);
+	n = connect(c, &a, sizeof a);
+	len = sizeof b;
+	i = n == 0 ? accept(s, &b, &len) : -1;
+	check("tcp accept", i >= 0 && len == sizeof b, "%s", strerror(errno));
+	n = write(c, "abcdef", 6);
+	n = recv(i, buf, 3, MSG_PEEK);
+	check("tcp peek", n == 3 && recv(i, buf, sizeof buf, 0) == 6, "%d", n);
+	write(c, "last", 4);
+	n = shutdown(c, SHUT_WR);
+	check("shutdown SHUT_WR", n == 0, "%s", strerror(errno));
+	n = recv(i, buf, sizeof buf, 0);
+	check("the data before it", n == 4, "%d", n);
+	n = recv(i, buf, sizeof buf, 0);
+	check("the end after it", n == 0, "%d", n);
+	n = write(i, "still", 5);
+	check("the other way still open", n == 5 && recv(c, buf, 5, MSG_WAITALL) == 5, "%d", n);
+	close(i);
+	close(c);
+	close(s);
+	/* listen must not use up atexit's places */
+	for(i = 0; i < 40; i++){
+		s = socket(AF_INET, SOCK_STREAM, 0);
+		b = loop(0);
+		if(bind(s, &b, sizeof b) < 0 || listen(s, 5) < 0)
+			break;
+		close(s);
+	}
+	check("40 listens, then atexit", i == 40 && atexit(noexit) == 0, "%d", i);
+	/* a full connection on this machine: no wait (it went past the queue, tcp's bypass) */
+	s = socket(AF_INET, SOCK_STREAM, 0);
+	b = loop(0);
+	bind(s, &b, sizeof b);
+	listen(s, 5);
+	len = sizeof b;
+	getsockname(s, &b, &len);
+	c = socket(AF_INET, SOCK_STREAM, 0);
+	connect(c, &b, sizeof b);
+	len = sizeof b;
+	i = accept(s, &b, &len);
+	fcntl(c, F_SETFL, fcntl(c, F_GETFL)|O_NONBLOCK);
+	for(len = 0; len < 100000 && (n = write(c, big, sizeof big)) > 0; len++)
+		;
+	check("tcp full: EAGAIN", n == -1 && errno == EAGAIN, "%d after %d", n, len);
+	p.fd = c;
+	p.events = POLLOUT;
+	check("tcp full: poll", poll(&p, 1, 50) == 0, "%x", p.revents);
+	close(c);
+	close(i);
+	close(s);
+	s = socket(AF_INET, SOCK_STREAM, 0);
+	n = listen(s, 5);
+	len = sizeof b;
+	getsockname(s, &b, &len);
+	check("listen without bind", n == 0 && b.sin_port != 0, "%d", n);
+	close(s);
+	{	/* a Unix socket's server and client in one thread, without O_NONBLOCK and with it */
+		struct sockaddr_un un;
+		int k;
+
+		memset(&un, 0, sizeof un);
+		un.sun_family = AF_UNIX;
+		strcpy(un.sun_path, "/tmp/apegnu.sock");
+		unlink(un.sun_path);
+		s = socket(AF_UNIX, SOCK_STREAM, 0);
+		bind(s, &un, sizeof un);
+		listen(s, 5);
+		for(k = 0; k < 2; k++){
+			c = socket(AF_UNIX, k ? SOCK_STREAM|SOCK_NONBLOCK : SOCK_STREAM, 0);
+			n = connect(c, &un, sizeof un);
+			i = write(c, "early", 5);
+			len = accept(s, NULL, NULL);
+			memset(big, 0, 16);
+			check("unix: connect before accept", n == 0 && i == 5 && read(len, big, 16) == 5 && memcmp(big, "early", 5) == 0, "%d %d", n, i);
+			write(len, "answer", 6);
+			p.fd = c;
+			p.events = POLLIN;
+			poll(&p, 1, 1000);
+			n = read(c, big, 16);
+			check("unix: the server's data alone", n == 6 && memcmp(big, "answer", 6) == 0, "%d", n);
+			close(c);
+			close(len);
+		}
+		/* two clients that write and are gone before the accept */
+		for(k = 0; k < 2; k++){
+			c = socket(AF_UNIX, SOCK_STREAM, 0);
+			connect(c, &un, sizeof un);
+			write(c, k ? "two" : "one", 3);
+			close(c);
+		}
+		for(k = 0; k < 2; k++){
+			len = accept(s, NULL, NULL);
+			n = read(len, big, 16);
+			i = read(len, big+16, 16);
+			check("unix: a client gone before accept", len >= 0 && n == 3 && memcmp(big, k ? "two" : "one", 3) == 0 && i == 0, "%d %d", n, i);
+			close(len);
+		}
+		close(s);
+		c = socket(AF_UNIX, SOCK_STREAM, 0);
+		n = connect(c, &un, sizeof un);
+		check("unix: listener closed: ECONNREFUSED", n == -1 && errno == ECONNREFUSED, "%d %d", n, errno);
+		close(c);
+		s = socket(AF_UNIX, SOCK_STREAM, 0);
+		check("unix: its name is free again", bind(s, &un, sizeof un) == 0, "%d", errno);
+		close(s);
+		unlink(un.sun_path);
+	}
+	{	/* a listener passed over exec: it lives on when the parent closes its own */
+		struct sockaddr_un u2;
+		char num[16], got[8];
+		int k;
+		char *av[] = { "/tests/apegnutest", "-accept", num, NULL };
+
+		memset(&u2, 0, sizeof u2);
+		u2.sun_family = AF_UNIX;
+		strcpy(u2.sun_path, "/tmp/apegnutest.exec");
+		unlink(u2.sun_path);
+		s = socket(AF_UNIX, SOCK_STREAM, 0);
+		bind(s, (struct sockaddr *)&u2, sizeof u2);
+		listen(s, 5);
+		sprintf(num, "%d", s);
+		if((k = fork()) == 0){
+			execv(av[0], av);
+			_exit(1);
+		}
+		usleep(300000);
+		close(s);
+		c = socket(AF_UNIX, SOCK_STREAM, 0);
+		n = connect(c, (struct sockaddr *)&u2, sizeof u2);
+		memset(got, 0, sizeof got);
+		if(n == 0)
+			read(c, got, 5);
+		check("unix: a listener passed over exec", n == 0 && strcmp(got, "hello") == 0, "%d %s", n, got);
+		close(c);
+		waitpid(k, NULL, 0);
+		c = socket(AF_UNIX, SOCK_STREAM, 0);
+		n = connect(c, (struct sockaddr *)&u2, sizeof u2);
+		check("unix: and gone with its last process", n == -1, "%d", n);
+		close(c);
+		unlink(u2.sun_path);
+	}
+	{	/* a tcp listener over SCM_RIGHTS: a socket for the one who gets it */
+		int sv2[2], k, got = -1;
+		char cbuf[CMSG_SPACE(sizeof(int))], t[4];
+		struct msghdr mh;
+		struct iovec io = { "m", 1 };
+		struct cmsghdr *h;
+
+		memset(&b, 0, sizeof b);
+		b.sin_family = AF_INET;
+		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		s = socket(AF_INET, SOCK_STREAM, 0);
+		bind(s, (struct sockaddr *)&b, sizeof b);
+		listen(s, 5);
+		len = sizeof b;
+		getsockname(s, (struct sockaddr *)&b, &len);
+		socketpair(AF_UNIX, SOCK_STREAM, 0, sv2);
+		memset(&mh, 0, sizeof mh);
+		memset(cbuf, 0, sizeof cbuf);
+		mh.msg_iov = &io;
+		mh.msg_iovlen = 1;
+		mh.msg_control = cbuf;
+		mh.msg_controllen = sizeof cbuf;
+		if((k = fork()) == 0){
+			close(s);
+			close(sv2[0]);
+			io.iov_base = t;
+			if(recvmsg(sv2[1], &mh, 0) == 1 && (h = CMSG_FIRSTHDR(&mh)) != NULL){
+				memcpy(&got, CMSG_DATA(h), sizeof got);
+				if((c = accept(got, NULL, NULL)) >= 0)
+					write(c, "yes", 3);
+			}
+			_exit(0);
+		}
+		close(sv2[1]);
+		h = CMSG_FIRSTHDR(&mh);
+		h->cmsg_level = SOL_SOCKET;
+		h->cmsg_type = SCM_RIGHTS;
+		h->cmsg_len = CMSG_LEN(sizeof(int));
+		memcpy(CMSG_DATA(h), &s, sizeof(int));
+		n = sendmsg(sv2[0], &mh, 0);
+		c = socket(AF_INET, SOCK_STREAM, 0);
+		connect(c, (struct sockaddr *)&b, sizeof b);
+		p.fd = c;
+		p.events = POLLIN;
+		memset(t, 0, sizeof t);
+		if(poll(&p, 1, 3000) == 1)
+			read(c, t, 3);
+		check("a tcp listener over SCM_RIGHTS", n == 1 && strcmp(t, "yes") == 0, "%d %s", n, t);
+		if(t[0] == 0)
+			kill(k, SIGKILL);
+		waitpid(k, NULL, 0);
+		close(c);
+		close(s);
+		close(sv2[0]);
+	}
+	{
+		int r1, e1, r2, e2;
+
+		n = open("/tmp/rmdir.file", O_CREAT|O_WRONLY, 0600);
+		close(n);
+		errno = 0;
+		r1 = rmdir("/tmp/rmdir.file");
+		e1 = errno;
+		r2 = access("/tmp/rmdir.file", F_OK);
+		check("rmdir leaves a file", r1 < 0 && e1 == ENOTDIR && r2 == 0, "%d errno %d there %d", r1, e1, r2);
+		unlink("/tmp/rmdir.file");
+		mkdir("/tmp/rmdir.dir", 0700);
+		r1 = rmdir("/tmp/rmdir.dir");
+		r2 = open("/tmp/rmdir.none/", O_CREAT|O_WRONLY, 0600);
+		e2 = errno;
+		check("rmdir; open of name/", r1 == 0 && r2 < 0 && e2 == EISDIR, "%d; %d errno %d", r1, r2, e2);
+	}
+	{	/* once a listener is closed nobody connects to it, and its port is free */
+		struct sockaddr_in in;
+		socklen_t len;
+		int k, l, c, conn = 0, bound = 0;
+
+		for(k = 0; k < 50; k++){
+			memset(&in, 0, sizeof in);
+			in.sin_family = AF_INET;
+			in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			l = socket(AF_INET, SOCK_STREAM, 0);
+			bind(l, (struct sockaddr*)&in, sizeof in);
+			listen(l, 5);
+			len = sizeof in;
+			getsockname(l, (struct sockaddr*)&in, &len);
+			close(l);
+			c = socket(AF_INET, SOCK_STREAM, 0);
+			if(connect(c, (struct sockaddr*)&in, sizeof in) < 0 && errno == ECONNREFUSED)
+				conn++;
+			close(c);
+			l = socket(AF_INET, SOCK_STREAM, 0);
+			if(bind(l, (struct sockaddr*)&in, sizeof in) == 0 && listen(l, 5) == 0)
+				bound++;
+			close(l);
+		}
+		check("closed listener: refused, port free", conn == 50 && bound == 50, "of 50: %d refused, %d bound again", conn, bound);
+	}
+	{	/* a process group has its leader's number */
+		pid_t k, g;
+		int e = 0, p2[2], got = 0, r1, r2;
+		char t[8];
+
+		pipe(p2);
+		if((k = fork()) == 0){
+			if(setsid() != getpid() || getpgrp() != getpid())
+				_exit(1);
+			fork();
+			write(p2[1], "x", 1);
+			for(;;)
+				sleep(10);
+		}
+		close(p2[1]);
+		while(got < 2 && read(p2[0], t, 1) == 1)
+			got++;
+		g = getpgid(k);
+		r1 = killpg(k, SIGKILL);
+		waitpid(k, &e, 0);
+		r2 = read(p2[0], t, 1);		/* the end: its child is gone too */
+		close(p2[0]);
+		check("killpg", g == k && getpgid(0) == getpgrp() && r1 == 0 && WIFSIGNALED(e) && WTERMSIG(e) == SIGKILL && r2 == 0, "pid %d group %d, %d, status %#x, %d", k, g, r1, e, r2);
+		errno = 0;
+		r1 = killpg(k, SIGTERM);
+		check("killpg: nobody", r1 < 0 && errno == ESRCH, "%d errno %d", r1, errno);
+		if((k = fork()) == 0){
+			setpgid(0, 0);
+			kill(0, SIGTERM);
+			sleep(2);
+			_exit(0);
+		}
+		waitpid(k, &e, 0);
+		check("kill(0) reaches its caller", WIFSIGNALED(e) && WTERMSIG(e) == SIGTERM, "status %#x", e);
+	}
+	{	/* descriptors come through whatever signals the receiver gets */
+		int sv2[2], k, m, got, lost = 0;
+		char cbuf[CMSG_SPACE(sizeof(int))], t[4];
+		struct msghdr mh;
+		struct iovec io = { t, 1 };
+		struct cmsghdr *h;
+		pid_t me = getpid(), killer;
+
+		signal(SIGUSR1, noexit1);
+		socketpair(AF_UNIX, SOCK_STREAM, 0, sv2);
+		if((k = fork()) == 0){
+			for(i = 0; i < 300; i++){
+				memset(&mh, 0, sizeof mh);
+				memset(cbuf, 0, sizeof cbuf);
+				mh.msg_iov = &io;
+				mh.msg_iovlen = 1;
+				mh.msg_control = cbuf;
+				mh.msg_controllen = sizeof cbuf;
+				h = CMSG_FIRSTHDR(&mh);
+				h->cmsg_level = SOL_SOCKET;
+				h->cmsg_type = SCM_RIGHTS;
+				h->cmsg_len = CMSG_LEN(sizeof(int));
+				memcpy(CMSG_DATA(h), &sv2[1], sizeof(int));
+				sendmsg(sv2[1], &mh, 0);
+			}
+			_exit(0);
+		}
+		if((killer = fork()) == 0)
+			for(;;){
+				kill(me, SIGUSR1);
+				usleep(100);
+			}
+		for(m = 0; m < 300; ){
+			memset(&mh, 0, sizeof mh);
+			mh.msg_iov = &io;
+			mh.msg_iovlen = 1;
+			mh.msg_control = cbuf;
+			mh.msg_controllen = sizeof cbuf;
+			p.fd = sv2[0];
+			p.events = POLLIN;
+			n = poll(&p, 1, 3000);
+			if(n < 0 && errno == EINTR)
+				continue;
+			if(n != 1)
+				break;
+			n = recvmsg(sv2[0], &mh, 0);
+			if(n < 0 && errno == EINTR)
+				continue;
+			if(n != 1)
+				break;
+			m++;
+			if((h = CMSG_FIRSTHDR(&mh)) == NULL || mh.msg_controllen == 0)
+				lost++;
+			else{
+				memcpy(&got, CMSG_DATA(h), sizeof got);
+				close(got);
+			}
+		}
+		kill(killer, SIGKILL);
+		while(waitpid(killer, NULL, 0) < 0 && errno == EINTR)
+			;
+		while(waitpid(k, NULL, 0) < 0 && errno == EINTR)
+			;
+		signal(SIGUSR1, SIG_DFL);
+		check("descriptors under signals", m == 300 && lost == 0, "%d came, %d without", m, lost);
+		close(sv2[0]);
+		close(sv2[1]);
+	}
+	{	/* a server that ends without an accept: its clients see the end */
+		struct sockaddr_un u3;
+		int k, st;
+		char t;
+
+		memset(&u3, 0, sizeof u3);
+		u3.sun_family = AF_UNIX;
+		strcpy(u3.sun_path, "/tmp/apegnutest.exit");
+		unlink(u3.sun_path);
+		if((k = fork()) == 0){
+			s = socket(AF_UNIX, SOCK_STREAM, 0);
+			bind(s, (struct sockaddr *)&u3, sizeof u3);
+			listen(s, 5);
+			usleep(500000);
+			_exit(0);
+		}
+		usleep(200000);
+		c = socket(AF_UNIX, SOCK_STREAM, 0);
+		st = connect(c, (struct sockaddr *)&u3, sizeof u3);
+		p.fd = c;
+		p.events = POLLIN;
+		n = poll(&p, 1, 3000);
+		check("unix: the server ends without accept", st == 0 && n == 1 && read(c, &t, 1) <= 0, "%d %d", st, n);
+		close(c);
+		waitpid(k, NULL, 0);
+		unlink(u3.sun_path);
+	}
+	{	/* 60 calls before the first accept, none lost though it comes late */
+		int cv[60], k, up, got;
+		char t;
+
+		memset(&b, 0, sizeof b);
+		b.sin_family = AF_INET;
+		b.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		s = socket(AF_INET, SOCK_STREAM, 0);
+		bind(s, (struct sockaddr *)&b, sizeof b);
+		listen(s, 100);
+		len = sizeof b;
+		getsockname(s, (struct sockaddr *)&b, &len);
+		for(k = up = 0; k < 60; k++){
+			cv[k] = socket(AF_INET, SOCK_STREAM, 0);
+			if(connect(cv[k], (struct sockaddr *)&b, sizeof b) == 0)
+				up++;
+		}
+		sleep(4);	/* as long as the kernel keeps a call it has no room for */
+		for(k = 0; k < 60; k++){
+			p.fd = s;
+			p.events = POLLIN;
+			if(poll(&p, 1, 2000) != 1 || (c = accept(s, NULL, NULL)) < 0)
+				break;
+			write(c, "x", 1);
+			close(c);
+		}
+		for(i = got = 0; i < 60; i++){
+			p.fd = cv[i];
+			p.events = POLLIN;
+			if(k == 60 && poll(&p, 1, 2000) == 1 && read(cv[i], &t, 1) == 1 && t == 'x')
+				got++;
+			close(cv[i]);
+		}
+		close(s);
+		check("60 tcp calls before accept", up == 60 && k == 60 && got == 60, "%d %d %d", up, k, got);
+	}
+	/* O_NONBLOCK set before listen: accept does not wait; a write after the other's close */
+	s = socket(AF_INET, SOCK_STREAM, 0);
+	fcntl(s, F_SETFL, O_NONBLOCK);
+	b = loop(0);
+	bind(s, &b, sizeof b);
+	listen(s, 5);
+	len = sizeof b;
+	n = accept(s, &b, &len);
+	check("accept: EAGAIN", n == -1 && errno == EAGAIN, "%d %d", n, errno);
+	len = sizeof b;
+	getsockname(s, &b, &len);
+	fcntl(s, F_SETFL, 0);
+	c = socket(AF_INET, SOCK_STREAM, 0);
+	connect(c, &b, sizeof b);
+	len = sizeof b;
+	i = accept(s, &b, &len);
+	close(i);
+	usleep(20000);
+	n = send(c, "x", 1, MSG_NOSIGNAL);
+	i = send(c, "x", 1, MSG_NOSIGNAL);
+	check("send after the other's close: one goes, then EPIPE", n == 1 && i == -1 && errno == EPIPE, "%d %d", n, i);
+	close(c);
+	close(s);
+	/* the port is free again */
+	for(i = 0; i < 50; i++){
+		s = socket(AF_INET, SOCK_STREAM, 0);
+		if((n = bind(s, &a, sizeof a)) == 0 && (n = listen(s, 5)) == 0)
+			break;
+		close(s);
+		usleep(20000);
+	}
+	check("the port again after close", n == 0, "%s", strerror(errno));
+	close(s);
+
+	socketpair(AF_UNIX, SOCK_STREAM, 0, sv);
+	memset(&m, 0, sizeof m);
+	memset(big, 'b', sizeof big);
+	v[0].iov_base = "head";
+	v[0].iov_len = 4;
+	v[1].iov_base = big;
+	v[1].iov_len = 2000;
+	m.msg_iov = v;
+	m.msg_iovlen = 2;
+	n = sendmsg(sv[0], &m, 0);
+	check("sendmsg without descriptors", n == 2004, "%d", n);
+	n = recv(sv[1], big, sizeof big, 0);
+	check("its data by recv", n == 2004 && memcmp(big, "headb", 5) == 0, "%d", n);
+	write(sv[0], big, 2004);
+	v[0].iov_base = big;
+	v[0].iov_len = sizeof big;
+	m.msg_iovlen = 1;
+	n = recvmsg(sv[1], &m, 0);
+	check("recvmsg of written data", n == 2004, "%d", n);
+	{	/* data, a message with a descriptor, data: kept apart (Wayland's clients) */
+		char ctl[CMSG_SPACE(sizeof(int))];
+		struct cmsghdr *h;
+		int got;
+
+		write(sv[0], "plain", 5);
+		v[0].iov_base = "withfd";
+		v[0].iov_len = 6;
+		m.msg_control = ctl;
+		m.msg_controllen = sizeof ctl;
+		h = CMSG_FIRSTHDR(&m);
+		h->cmsg_level = SOL_SOCKET;
+		h->cmsg_type = SCM_RIGHTS;
+		h->cmsg_len = CMSG_LEN(sizeof(int));
+		memcpy(CMSG_DATA(h), &sv[0], sizeof(int));
+		sendmsg(sv[0], &m, 0);
+		write(sv[0], "tail", 4);
+		p.fd = sv[1];
+		p.events = POLLIN;
+		poll(&p, 1, 1000);
+		usleep(50000);
+		v[0].iov_base = big;
+		v[0].iov_len = sizeof big;
+		m.msg_controllen = sizeof ctl;
+		n = recvmsg(sv[1], &m, 0);
+		check("data before a message with a descriptor", n == 5 && m.msg_controllen == 0, "%d %d", n, (int)m.msg_controllen);
+		m.msg_controllen = sizeof ctl;
+		n = recvmsg(sv[1], &m, 0);
+		got = m.msg_controllen > 0;
+		if(got){
+			memcpy(&i, CMSG_DATA(CMSG_FIRSTHDR(&m)), sizeof(int));
+			close(i);
+		}
+		check("the message", n == 6 && got && memcmp(big, "withfd", 6) == 0, "%d %d", n, got);
+		m.msg_controllen = sizeof ctl;
+		n = recvmsg(sv[1], &m, 0);
+		check("data after it", n == 4 && memcmp(big, "tail", 4) == 0, "%d", n);
+	}
+	{	/* a child polls and leaves the data to the parent */
+		int pv[2], pw[2];
+		char t[8];
+
+		pipe(pv);
+		pipe(pw);
+		if((n = fork()) == 0){
+			p.fd = pv[0];
+			p.events = POLLIN;
+			poll(&p, 1, 1);
+			write(pv[1], "one", 3);
+			n = poll(&p, 1, 1000);
+			write(pw[1], n == 1 ? "y" : "n", 1);
+			poll(&p, 1, 0);
+			usleep(50000);
+			_exit(0);
+		}
+		read(pw[0], t, 1);
+		waitpid(n, NULL, 0);
+		p.fd = pv[0];
+		p.events = POLLIN;
+		n = poll(&p, 1, 1000);
+		memset(t+1, 0, 4);
+		if(n == 1)
+			read(pv[0], t+1, 4);
+		check("poll in a child leaves the parent's data", t[0] == 'y' && n == 1 && memcmp(t+1, "one", 3) == 0, "%c %d", t[0], n);
+		n = poll(&p, 1, 20);
+		check("poll: the pipe is empty again", n == 0, "%d", n);
+		close(pv[0]); close(pv[1]); close(pw[0]); close(pw[1]);
+	}
+	{	/* the reader's descriptor closed after poll: the writer's error comes at once */
+		int pv[2], k;
+
+		for(k = n = 0; k < 20; k++){
+			pipe(pv);
+			p.fd = pv[0];
+			p.events = POLLIN;
+			poll(&p, 1, 1);
+			close(pv[0]);
+			if(send(pv[1], "x", 1, MSG_NOSIGNAL) == -1)
+				n++;
+			close(pv[1]);
+		}
+		check("a polled pipe closed: no reader any more", n == 20, "%d", n);
+	}
+	n = shutdown(sv[0], SHUT_WR);
+	check("unix shutdown", n == 0 && read(sv[1], buf, 1) == 0, "%d %s", n, strerror(errno));
+	n = write(sv[1], "yet", 3);
+	check("unix: the other way still open", n == 3 && read(sv[0], buf, sizeof buf) == 3, "%d", n);
+	close(sv[0]);
+	close(sv[1]);
+}
+
+/* sleep, nanosleep and alarm: what is left */
+static void
+onalarm(int s)
+{
+}
+
+static void
+testsleep(void)
+{
+	struct timespec t, r;
+	int n;
+
+	signal(SIGALRM, onalarm);
+	alarm(100);
+	n = alarm(1);
+	check("alarm: seconds left", n == 100 || n == 99, "%d", n);
+	t.tv_sec = 30;
+	t.tv_nsec = 0;
+	r.tv_sec = 0;
+	n = nanosleep(&t, &r);
+	check("nanosleep interrupted", n == -1 && errno == EINTR && r.tv_sec >= 27 && r.tv_sec < 30, "%d %s %ld", n, strerror(errno), (long)r.tv_sec);
+	alarm(1);
+	n = sleep(30);
+	check("sleep: seconds left", n >= 27 && n <= 30, "%d", n);
+	alarm(0);
+	{	/* a timerfd by itself */
+		struct itimerspec it;
+		struct pollfd p;
+		uint64_t c1, c2;
+
+		p.fd = timerfd_create(CLOCK_REALTIME, 0);
+		p.events = POLLIN;
+		memset(&it, 0, sizeof it);
+		it.it_value.tv_nsec = it.it_interval.tv_nsec = 200000000;
+		timerfd_settime(p.fd, 0, &it, NULL);
+		c1 = c2 = 0;
+		n = read(p.fd, &c1, sizeof c1);
+		check("timerfd: read waits for it", n == 8 && c1 == 1, "%d", n);
+		n = poll(&p, 1, 3000);
+		check("timerfd: poll sees it", n == 1 && read(p.fd, &c2, sizeof c2) == 8 && c2 >= 1, "%d", n);
+		close(p.fd);
+	}
+	n = getgroups(0, NULL);
+	check("getgroups", n >= 1, "%d %s", n, strerror(errno));
+	n = open("/tmp/setfl", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+	fcntl(n, F_SETFL, O_NONBLOCK);
+	check("F_SETFL keeps the access mode", (fcntl(n, F_GETFL) & O_ACCMODE) == O_WRONLY, "%x", fcntl(n, F_GETFL));
+	close(n);
+	unlink("/tmp/setfl");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2789,6 +4323,15 @@ main(int argc, char **argv)
 	/* testmanyfds' child: is fd argv[2] open? */
 	if(argc == 3 && strcmp(argv[1], "-fd") == 0)
 		exit(fcntl(atoi(argv[2]), F_GETFL) < 0);
+	/* testsocketfds' child: a server on the listener it got */
+	if(argc == 3 && strcmp(argv[1], "-accept") == 0){
+		int c;
+
+		if((c = accept(atoi(argv[2]), NULL, NULL)) < 0)
+			exit(1);
+		write(c, "hello", 5);
+		exit(0);
+	}
 	/* testshminherit's child: the object, mapped again after exec */
 	if(argc == 2 && strcmp(argv[1], "-shm") == 0){
 		char *p;
@@ -2845,6 +4388,15 @@ main(int argc, char **argv)
 	testfilelocks();
 	testgetgr();
 	testgetpw();
+	testpython();
+	testpid();
+	testshmsize();
+	testsockets();
+	testfiles();
+	testsleep();
+	testnonblock();
+	testmasks();
+	testtime();
 	/* exit goes with a thread and a copy proc still there (run.rc: ps) */
 	pthread_create(&s, NULL, sleeper, NULL);
 	printf("apegnutest: %d ok, %d failed\n", nok, nfail);

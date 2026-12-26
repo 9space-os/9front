@@ -54,6 +54,7 @@ put "$ROOT"/lib/. "$OUT"/lib/	# namespace, vgadb, fonts, keyboard, ...
 mkdir -p "$OUT"/lib/ndb	# like the dist install: /lib/ndb from sys/lib/dist/ndb
 put "$ROOT"/sys/lib/dist/ndb/* "$OUT"/lib/ndb/ && rm -f "$OUT"/lib/ndb/mkfile
 put "$ROOT"/adm/timezone/GMT "$OUT"/adm/timezone/local
+put "$ROOT"/adm/timezone/US_Eastern "$OUT"/adm/timezone/	# apegnutest: TZ=US/Eastern
 # like the dist install: the user's home from sys/lib/dist/usr/glenda
 put "$ROOT"/sys/lib/dist/usr/glenda/. "$OUT"/usr/glenda/
 mkdir -p "$OUT"/usr/glenda/bin/$A

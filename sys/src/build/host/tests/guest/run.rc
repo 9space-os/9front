@@ -8,13 +8,17 @@ if(~ $#tests 0)
 failed=()
 for(t in $tests){
 	echo '==' $t
+	if(~ $t apegnutest && ! grep -s '127\.0\.0\.1' /net/ipselftab)
+		ip/ipconfig loopback /dev/null 127.1	# its sockets
 	/tests/$t
 	if(! ~ $status '')
 		failed=($failed $t)
 	if(~ $t apegnutest){
 		# its exit ends the thread and the copy proc it left
 		sleep 1
-		if(ps | grep -s apegnutest){
+		# Broken: the threads of its test that run over their stack, kept for a debugger
+		if(ps | grep apegnutest | grep -v -s Broken){
+			ps -a | grep apegnutest
 			echo 'FAIL apegnutest: procs left after exit'
 			failed=($failed $t)
 		}
