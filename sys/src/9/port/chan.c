@@ -426,6 +426,15 @@ chanfree(Chan *c)
 	unlock(&chanalloc);
 }
 
+typedef struct Closewait Closewait;
+struct Closewait
+{
+	Rendez	r;
+	Chan	*c;
+	int	done;
+	Closewait *next;
+};
+
 /*
  * Queue a chan to be closed by one of the clunk procs.
  */
@@ -437,6 +446,8 @@ struct {
 	Lock l;
 	QLock q;
 	Rendez r;
+	Chan *closing;		/* taken off the queue, their close under way */
+	Closewait *wait;	/* closequeued's, for one of closing */
 } clunkq;
 
 static int
@@ -470,9 +481,103 @@ closechandeq(void)
 	if(c != nil) {
 		clunkq.head = c->next;
 		clunkq.nclosed++;
+		c->next = clunkq.closing;
+		clunkq.closing = c;
 	}
 	unlock(&clunkq.l);
 	return c;
+}
+
+/* the close of a chan closechandeq or closequeued took off the queue */
+static void
+closechandone(Chan *c)
+{
+	Chan **l;
+	Closewait *w;
+
+	if(!waserror()){
+		devtab[c->type]->close(c);
+		poperror();
+	}
+	lock(&clunkq.l);
+	for(l = &clunkq.closing; *l != c; l = &(*l)->next)
+		;
+	*l = c->next;
+	for(w = clunkq.wait; w != nil; w = w->next)
+		if(w->c == c){
+			w->done = 1;
+			wakeup(&w->r);
+		}
+	unlock(&clunkq.l);
+	chanfree(c);
+}
+
+static int
+closewaitdone(void *a)
+{
+	return ((Closewait*)a)->done;
+}
+
+/*
+ * the closes of c's file that are still queued, done now: a file
+ * that may be open once only (QTEXCL) is otherwise still open for its
+ * server when the process that closed it opens it again (devmnt.c's
+ * mntopencreate). The queue takes no chan that was QTEXCL when it was
+ * opened, but one whose file a wstat made so afterwards.
+ */
+void
+closequeued(Chan *c)
+{
+	Chan *q, *p;
+	Closewait w, **l;
+
+	for(;;){
+		lock(&clunkq.l);
+		p = nil;
+		for(q = clunkq.head; q != nil; p = q, q = q->next)
+			if(q != c && eqchan(q, c, 1))
+				break;
+		if(q != nil){
+			if(p == nil)
+				clunkq.head = q->next;
+			else
+				p->next = q->next;
+			if(clunkq.tail == q)
+				clunkq.tail = p;
+			clunkq.nclosed++;
+			q->next = clunkq.closing;
+			clunkq.closing = q;
+			unlock(&clunkq.l);
+			closechandone(q);
+			continue;
+		}
+		for(q = clunkq.closing; q != nil; q = q->next)
+			if(q != c && eqchan(q, c, 1))
+				break;
+		if(q == nil){
+			unlock(&clunkq.l);
+			return;
+		}
+		memset(&w, 0, sizeof(w));
+		w.c = q;
+		w.next = clunkq.wait;
+		clunkq.wait = &w;
+		unlock(&clunkq.l);
+
+		if(!waserror()){
+			sleep(&w.r, closewaitdone, &w);
+			poperror();
+			p = nil;
+		}else
+			p = q;	/* interrupted */
+		lock(&clunkq.l);
+		for(l = &clunkq.wait; *l != &w; l = &(*l)->next)
+			;
+		*l = w.next;
+		unlock(&clunkq.l);
+		if(p != nil)
+			nexterror();
+	}
 }
 
 static void
@@ -505,11 +610,7 @@ closeproc(void *)
 			}
 			qunlock(&clunkq.q);
 		}
-		if(!waserror()){
-			devtab[c->type]->close(c);
-			poperror();
-		}
-		chanfree(c);
+		closechandone(c);
 	}
 }
 

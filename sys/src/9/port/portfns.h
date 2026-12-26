@@ -35,6 +35,7 @@ void		cinit(void);
 Chan*		cclone(Chan*);
 void		cclose(Chan*);
 void		ccloseq(Chan*);
+void		closequeued(Chan*);
 void		closeegrp(Egrp*);
 void		closefgrp(Fgrp*);
 void		closepgrp(Pgrp*);

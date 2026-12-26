@@ -529,6 +529,9 @@ mntopencreate(int type, Chan *c, char *name, int omode, ulong perm)
 	Mnt *m;
 	Mntrpc *r;
 
+	if(type == Topen && (c->qid.type & QTEXCL) != 0)
+		closequeued(c);	/* our own closes of it first */
+
 	m = mntchk(c);
 	r = mntralloc(c);
 	if(waserror()) {
