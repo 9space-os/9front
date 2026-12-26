@@ -44,6 +44,7 @@ struct chunk {
 	u8	*va;
 	struct page	*pages;
 	unsigned long	used[BITS_TO_LONGS(CHUNKPAGES)];
+	unsigned long	had[BITS_TO_LONGS(CHUNKPAGES)];	/* 9space: pages given out before (not zero any more) */
 	unsigned long	nfree;
 	u64	maxpa;		/* 9space: its highest byte's physical address */
 	u64	pa0;		/* 9space: its first page's physical address */
@@ -317,7 +318,7 @@ alloc_pages(gfp_t gfp, unsigned int order)
 	struct chunk *c;
 	struct page *p;
 	long i = -1;
-	int shrunk = 0;
+	int shrunk = 0, fresh;
 	u64 limit;
 
 	if (n > CHUNKPAGES)
@@ -367,6 +368,8 @@ again:
 		}
 	}
 	bitmap_set(c->used, i, n);
+	fresh = _find_next_bit(c->had, i + n, i) >= i + n;
+	bitmap_set(c->had, i, n);
 	c->nfree -= n;
 	p9_qunlock(plock);
 	p = &c->pages[i];
@@ -381,7 +384,12 @@ again:
 		atomic_set(&p[k]._mapcount, -1);
 	}
 	p->order = order;
-	if (gfp & __GFP_ZERO)
+	/*
+	 * 9space: pages nobody had since the chunk was made are the kernel's
+	 * zeroed ones (segment(3)): not cleared again, which took a fault a
+	 * page too
+	 */
+	if ((gfp & __GFP_ZERO) && !fresh)
 		memset(p->virtual, 0, n * PAGE_SIZE);
 	return p;
 }
