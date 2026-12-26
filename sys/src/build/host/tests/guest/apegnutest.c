@@ -3198,6 +3198,7 @@ testpython(void)
 	struct dirent *de;
 	struct tm tm;
 	struct stat st;
+	long long sec;
 	time_t t;
 	DIR *d;
 	char path[300];
@@ -3371,7 +3372,10 @@ testpython(void)
 		&& strcmp(nl_langinfo(RADIXCHAR), ".") == 0 && strcmp(nl_langinfo(ABDAY_1), "Sun") == 0 && strcmp(nl_langinfo(T_FMT), "%H:%M:%S") == 0, "%s", nl_langinfo(CODESET));
 
 	ok = 1;
-	for(t = -5000000000LL; t < 9000000000LL && ok; t += 86399*37){
+	for(sec = -5000000000LL; sec < 9000000000LL && ok; sec += 86399*37){
+		t = sec;
+		if(t != sec)
+			continue;	/* 386: 32 bits */
 		gmtime_r(&t, &tm);
 		ok = timegm(&tm) == t;
 	}
@@ -3977,8 +3981,13 @@ testsockets(void)
 		r2 = read(p2[0], t, 1);		/* the end: its child is gone too */
 		close(p2[0]);
 		check("killpg", g == k && getpgid(0) == getpgrp() && r1 == 0 && WIFSIGNALED(e) && WTERMSIG(e) == SIGKILL && r2 == 0, "pid %d group %d, %d, status %#x, %d", k, g, r1, e, r2);
-		errno = 0;
-		r1 = killpg(k, SIGTERM);
+		/* the child closes its files before it leaves the group */
+		for(e = 0; e < 200; e++){
+			errno = 0;
+			if((r1 = killpg(k, SIGTERM)) < 0)
+				break;
+			usleep(10000);
+		}
 		check("killpg: nobody", r1 < 0 && errno == ESRCH, "%d errno %d", r1, errno);
 		if((k = fork()) == 0){
 			setpgid(0, 0);
