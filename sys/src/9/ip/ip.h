@@ -39,7 +39,7 @@ enum
 {
 	Addrlen=	64,
 	Maxproto=	20,
-	Maxincall=	10,
+	Maxincall=	128,	/* 9space: calls that wait for a listen (POSIX's SOMAXCONN); was 10: a program that connects 100 times and then accepts lost some */
 	Nchans=		1024,
 	MAClen=		8,		/* longest mac address */
 
@@ -435,6 +435,7 @@ struct Proto
 	int		(*state)(Conv*, char*, int);
 	void		(*create)(Conv*);
 	void		(*close)(Conv*);
+	Queue*		(*outq)(Conv*);	/* 9space: where a write waits, if not wq (tcp's bypass) */
 	void		(*rcv)(Proto*, Ipifc*, Block*);
 	char*		(*ctl)(Conv*, char**, int);
 	void		(*advise)(Proto*, Block*, Ipifc*, char*);

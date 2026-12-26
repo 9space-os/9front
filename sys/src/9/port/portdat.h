@@ -174,6 +174,7 @@ enum
 	CFREE	= 0x0010,		/* not in use */
 	CRCLOSE	= 0x0020,		/* remove on close */
 	CCACHE	= 0x0080,		/* client cache */
+	CNONBLOCK = 0x0200,		/* 9space: a write fails rather than wait for the reader (dup(3)) */
 	CGOING	= 0x0100,		/* 9space: its last reference dropped by its exiting process (pexit) */
 };
 
@@ -718,6 +719,7 @@ enum
 	RFCFDG		= (1<<12),
 	RFREND		= (1<<13),
 	RFNOMNT		= (1<<14),
+	RFLEADER	= (1<<20),	/* 9space */
 };
 
 /*

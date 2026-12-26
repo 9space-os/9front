@@ -267,9 +267,12 @@ ipgen(Chan *c, char*, Dirtab*, int, int s, Dir *dp)
 	return -1;
 }
 
+static int	iproom(Chan*);
+
 static void
 ipreset(void)
 {
+	netroom = iproom;	/* 9space: dup(3) */
 	nullmediumlink();
 	pktmediumlink();
 
@@ -1184,6 +1187,20 @@ ttlctlmsg(Conv *c, Cmdbuf *cb)
 		c->ttl = atoi(cb->f[1]);
 }
 
+/*
+ * 9space: a write to ch would not wait (dup(3)'s room)
+ */
+static int
+iproom(Chan *ch)
+{
+	Conv *c;
+
+	if(TYPE(ch->qid) != Qdata)
+		return 1;
+	c = ipfs[ch->dev]->p[PROTO(ch->qid)]->conv[CONV(ch->qid)];
+	return c->wq == nil || qroom(c->p->outq != nil ? c->p->outq(c) : c->wq);
+}
+
 static long
 ipwrite(Chan* ch, void *v, long n, vlong off)
 {
@@ -1209,7 +1226,13 @@ ipwrite(Chan* ch, void *v, long n, vlong off)
 		if(c->wq == nil)
 			error(Eperm);
 
-		qwrite(c->wq, a, n);
+		if(ch->flag & CNONBLOCK){	/* 9space */
+			off = qwritenb(c->p->outq != nil ? c->p->outq(c) : c->wq, a, n);
+			if(off == 0 && n > 0)
+				error(Ewouldblock);
+			return off;
+		}
+		n = qwrite(c->wq, a, n);	/* 9space: less when a note interrupts it */
 		break;
 	case Qarp:
 		return arpwrite(f, a, n);

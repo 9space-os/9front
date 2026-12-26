@@ -297,10 +297,64 @@ pipebread(Chan *c, long n, ulong offset)
  *  a write to a closed pipe causes a note to be sent to
  *  the process.
  */
+/* 9space: dup(3)'s shutdown: no more is written at c's side, its reader comes to the end */
+int
+pipeshutdown(Chan *c)
+{
+	Pipe *p;
+
+	p = c->aux;
+	switch(NETTYPE(c->qid.path)){
+	case Qdata0:
+		qhangup(p->q[1], nil);
+		return 1;
+	case Qdata1:
+		qhangup(p->q[0], nil);
+		return 1;
+	}
+	return 0;
+}
+
+/* 9space: the queue c reads (dup(3)'s data) */
+Queue*
+pipequeue(Chan *c)
+{
+	Pipe *p;
+
+	p = c->aux;
+	switch(NETTYPE(c->qid.path)){
+	case Qdata0:
+		return p->q[0];
+	case Qdata1:
+		return p->q[1];
+	}
+	return nil;
+}
+
+/*
+ * 9space: a write to c would not wait (dup(3)'s room)
+ */
+int
+piperoom(Chan *c)
+{
+	Pipe *p;
+
+	p = c->aux;
+	switch(NETTYPE(c->qid.path)){
+	case Qdata0:
+		return qroom(p->q[1]);
+	case Qdata1:
+		return qroom(p->q[0]);
+	}
+	return 1;
+}
+
 static long
 pipewrite(Chan *c, void *va, long n, vlong)
 {
 	Pipe *p;
+	Queue *q;
+	long m;
 
 	if(!islo())
 		print("pipewrite hi %#p\n", getcallerpc(&c));
@@ -315,18 +369,26 @@ pipewrite(Chan *c, void *va, long n, vlong)
 
 	switch(NETTYPE(c->qid.path)){
 	case Qdata0:
-		n = qwrite(p->q[1], va, n);
+		q = p->q[1];
 		break;
 
 	case Qdata1:
-		n = qwrite(p->q[0], va, n);
+		q = p->q[0];
 		break;
 
 	default:
 		panic("pipewrite");
+		return 0;
 	}
+	if(c->flag & CNONBLOCK)
+		m = qwritenb(q, va, n);
+	else
+		m = qwrite(q, va, n);
 
 	poperror();
+	if(m == 0 && n > 0)
+		error(Ewouldblock);
+	n = m;
 	return n;
 }
 

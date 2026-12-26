@@ -894,18 +894,132 @@ qbread(Queue *q, int len)
 }
 
 /*
+ *  9space: with q->rlock: blocks without data at the front go (a
+ *  write of no bytes; one who asks for data does not want them)
+ */
+static void
+qskipempty(Queue *q)
+{
+	ilock(&q->Lock);
+	while(q->bfirst != nil && BLEN(q->bfirst) == 0)
+		freeb(qremove(q));
+	iunlock_reader(q);
+}
+
+/*
+ *  9space: 1: there is data for a read; 0: none now; -1: none any more
+ */
+int
+qdata(Queue *q)
+{
+	int r;
+
+	ilock(&q->Lock);
+	if(q->dlen > 0)
+		r = 1;
+	else if(q->state & Qclosed)
+		r = -1;
+	else
+		r = 0;
+	iunlock(&q->Lock);
+	return r;
+}
+
+/*
+ *  9space: wait until there is data, or the end, and leave it there
+ */
+void
+qwaitdata(Queue *q)
+{
+	while(qdata(q) == 0){
+		eqlock(&q->rlock);
+		if(waserror()){
+			qunlock(&q->rlock);
+			nexterror();
+		}
+		qskipempty(q);
+		ilock(&q->Lock);
+		if(q->bfirst == nil && (q->state & Qclosed) == 0){
+			q->state |= Qstarve;
+			iunlock(&q->Lock);
+			sleep(&q->rr, notempty, q);
+		}else
+			iunlock(&q->Lock);
+		qunlock(&q->rlock);
+		poperror();
+	}
+}
+
+/*
+ *  9space: what a read would get now, left in the queue; as qdata if nothing
+ */
+int
+qpeek(Queue *q, void *vp, int len)
+{
+	Block *b;
+	int n;
+
+	if((n = qdata(q)) <= 0)
+		return n;
+	n = qlen(q);
+	if(len > n)
+		len = n;
+	b = qcopy(q, len, 0);
+	if(waserror()){
+		freeb(b);
+		nexterror();
+	}
+	n = BLEN(b);
+	memmove(vp, b->rp, n);
+	freeb(b);
+	poperror();
+	return n;
+}
+
+static int qread1(Queue*, void*, int);
+
+/*
  *  read a queue.  if no data is queued, post a Block
  *  and wait on its Rendez.
  */
 long
 qread(Queue *q, void *vp, int len)
 {
-	Block *b, *first, **last;
-	int m, n;
-
 	assert(len >= 0);
 
 	eqlock(&q->rlock);
+	return qread1(q, vp, len);
+}
+
+/*
+ *  9space: a read that does not wait; as qdata if there is nothing.
+ *  Who holds rlock while there is data is about to take it, or to let go.
+ */
+int
+qreadnb(Queue *q, void *vp, int len)
+{
+	int r;
+
+	while((r = qdata(q)) > 0){
+		if(!canqlock(&q->rlock)){
+			sched();
+			continue;
+		}
+		qskipempty(q);
+		if(qdata(q) > 0)
+			return qread1(q, vp, len);
+		qunlock(&q->rlock);
+	}
+	return r;
+}
+
+/* with q->rlock, which it unlocks */
+static int
+qread1(Queue *q, void *vp, int len)
+{
+	Block *b, *first, **last;
+	int m, n;
+
 	if(waserror()){
 		qunlock(&q->rlock);
 		nexterror();
@@ -1133,10 +1247,75 @@ qwrite(Queue *q, void *vp, int len)
 		poperror();
 		b->wp += n;
 
+		/*
+		 * 9space: a note that comes while this waits for room (qflow): the
+		 * block is queued already, the count says how much went, for the
+		 * writer to go on from there. The error alone left it nothing but to
+		 * write everything again. The note is delivered as before.
+		 */
+		if(waserror()){
+			if(strcmp(up->errstr, Eintr) != 0)
+				nexterror();
+			return sofar + n;
+		}
 		sofar += qbwrite(q, b);
+		poperror();
 	} while(sofar < len && (q->state & Qmsg) == 0);
 
 	return len;
+}
+
+/*
+ *  9space: room for a write now: qwrite would not wait, or fail
+ */
+int
+qroom(Queue *q)
+{
+	return (q->state & (Qflow|Qclosed)) != Qflow;
+}
+
+/*
+ *  9space: write what goes without waiting for the reader; returns the
+ *  number of bytes, 0 if there is no room.  As in qbwrite, a block may take the
+ *  queue over its limit: Maxatomic bytes go whole or not at all.
+ */
+int
+qwritenb(Queue *q, void *vp, int len)
+{
+	int n, sofar, state;
+	Block *b;
+	uchar *p = vp;
+
+	if(q->bypass != nil)
+		return qwrite(q, vp, len);	/* never waits */
+	sofar = 0;
+	do {
+		n = len-sofar;
+		if(n > Maxatomic)
+			n = Maxatomic;
+		b = allocb(n);
+		if(waserror()){
+			freeb(b);
+			nexterror();
+		}
+		memmove(b->wp, p+sofar, n);
+		b->wp += n;
+		ilock(&q->Lock);
+		if(q->state & Qclosed){
+			iunlock(&q->Lock);
+			error(q->err);
+		}
+		poperror();
+		if(q->state & Qflow){
+			iunlock(&q->Lock);
+			freeb(b);
+			break;
+		}
+		sofar += qaddlist(q, b);
+		state = iunlock_writer(q);
+	} while(sofar < len && (state & (Qmsg|Qflow)) == 0);
+
+	return sofar;
 }
 
 /*

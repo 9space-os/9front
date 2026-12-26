@@ -53,7 +53,65 @@ may be read to discover the properties of the associated file descriptor, in for
 file in
 .IR proc (3).
 .PP
-Writes to it lock the file that
+.B cloexec
+written to it has the descriptor closed at the next
+.IR exec (2),
+as
+.BR OCEXEC " of"
+.IR open (2)
+does;
+.B nocloexec
+undoes that.
+.PP
+.B nonblock
+makes writes to the open file, by all its descriptors, fail with
+.B "would block"
+rather than wait for the reader when a pipe
+.RI ( pipe (3))
+or a connection
+.RI ( ip (3))
+is full, and write less than asked when there is room for a part;
+.B block
+undoes that.
+.B room
+fails with
+.B "would block"
+if a write would have to wait now.
+.PP
+Some messages concern the data to be read at a pipe's end:
+.B data
+fails with
+.B "would block"
+if there is none now, and with
+.B "i/o on hungup channel"
+if there will be none any more;
+.B waitdata
+waits until there is some, or the end, and leaves it there for whoever reads.
+After
+.BR take ,
+a read of the control file, by the descriptor
+.B take
+was written to, reads
+.I n
+without waiting: it fails with
+.B "would block"
+if there is no data, and returns 0 at the end.
+After
+.B peek
+it returns the data and leaves it in the pipe.
+.PP
+.B shutdown
+ends the data for the reader at the other side of a pipe;
+the pipe is still read here.
+APE's
+.BR O_NONBLOCK ,
+.IR poll ,
+and
+.I shutdown
+of a Unix socket
+are made of them.
+.PP
+Other writes lock the file that
 .I n
 is open on, against the other processes of this machine that ask for such a lock;
 reads and writes are not held up (advisory locks).
@@ -132,4 +190,10 @@ are made of them.
 .br
 .B /sys/src/9/port/flock.c
 .SH BUGS
-The locks are 9space's; 9front's ctl files are read-only.
+The locks and
+.BR cloexec ,
+.BR nonblock ,
+.B room
+and
+.B shutdown
+are 9space's; 9front's ctl files are read-only.

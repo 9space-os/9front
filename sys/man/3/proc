@@ -251,7 +251,8 @@ file may be read to recover an integer identifying the note group of the process
 in
 .IR fork (2)).
 The file may be written to cause the process to change to another note group,
-provided the group exists and is owned by the same user.
+provided the group exists and is owned by the same user,
+or its number is the process's own id: a new group.
 .PP
 The file
 .B /proc/trace

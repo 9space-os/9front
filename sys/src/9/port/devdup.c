@@ -39,6 +39,137 @@ dupgen(Chan *c, char *, Dirtab*, int, int s, Dir *dp)
 	return 1;
 }
 
+static void
+fdcloexec(int fd, int on)
+{
+	Fgrp *f;
+
+	f = up->fgrp;
+	lock(&f->Lock);
+	if(fd > f->maxfd || f->fd[fd] == nil){
+		unlock(&f->Lock);
+		error(Ebadfd);
+	}
+	if(on)
+		f->flag[fd] |= CCEXEC;
+	else
+		f->flag[fd] &= ~CCEXEC;
+	unlock(&f->Lock);
+}
+
+/*
+ * 9space: writes to the file fd is open on do not wait (all its
+ * descriptors: the flag is the open file's)
+ */
+static void
+fdnonblock(int fd, int on)
+{
+	Chan *c;
+
+	c = fdtochan(fd, -1, 0, 1);
+	if(on)
+		c->flag |= CNONBLOCK;
+	else
+		c->flag &= ~CNONBLOCK;
+	cclose(c);
+}
+
+/* 9space: devip's iproom, if the kernel has it */
+int (*netroom)(Chan*);
+
+/* 9space: the end for the reader at a pipe's other side; what it wrote is still read there */
+static void
+fdshutdown(int fd)
+{
+	Chan *c;
+	int ok;
+
+	c = fdtochan(fd, OWRITE, 0, 1);
+	ok = devtab[c->type]->dc == '|' && pipeshutdown(c);
+	cclose(c);
+	if(!ok)
+		error(Ebadctl);
+}
+
+/*
+ * 9space: what there is to read at fd, a pipe's end: Fddata asks, Fdwait
+ * waits for it, both leave it there; Fdtake reads it and Fdpeek a copy, without waiting
+ */
+enum {
+	Fddata = 1,
+	Fdwait,
+	Fdtake,
+	Fdpeek,
+};
+
+static long
+fddata(int fd, int op, void *va, long n)
+{
+	Chan *c;
+	Queue *q;
+
+	c = fdtochan(fd, OREAD, 0, 1);
+	if(waserror()){
+		cclose(c);
+		nexterror();
+	}
+	if(devtab[c->type]->dc != '|' || (q = pipequeue(c)) == nil)
+		error(Ebadctl);
+	switch(op){
+	case Fdwait:
+		qwaitdata(q);
+		n = 0;
+		break;
+	case Fdtake:
+		n = qreadnb(q, va, n);
+		break;
+	case Fdpeek:
+		n = qpeek(q, va, n);
+		break;
+	default:
+		n = qdata(q);
+		if(n < 0)
+			error(Ehungup);
+		if(n > 0)
+			n = 0;
+		else
+			error(Ewouldblock);
+		break;
+	}
+	if(op == Fdtake || op == Fdpeek){
+		if(n == 0)
+			error(Ewouldblock);
+		if(n < 0)
+			n = 0;	/* the end */
+	}
+	cclose(c);
+	poperror();
+	return n;
+}
+
+/* 9space: fail if a write to fd would wait for its reader; pipes and connections know */
+static void
+fdroom(int fd)
+{
+	Chan *c;
+	int dc, ok, known;
+
+	c = fdtochan(fd, OWRITE, 0, 1);
+	dc = devtab[c->type]->dc;
+	ok = known = 1;
+	if(dc == '|')
+		ok = piperoom(c);
+	else if(dc == 'I' && netroom != nil)
+		ok = netroom(c);
+	else
+		known = 0;
+	cclose(c);
+	if(!known)
+		error(Ebadctl);
+	if(!ok)
+		error(Ewouldblock);
+}
+
 static Chan*
 dupattach(char *spec)
 {
@@ -80,6 +211,7 @@ dupopen(Chan *c, int omode)
 	if((twicefd & 1)){
 		/* ctl file */
 		f = c;
+		f->aux = nil;	/* 9space: Fdtake, Fdpeek: what its reads give */
 		f->mode = openmode(omode);
 		f->flag |= COPEN;
 		f->offset = 0;
@@ -108,6 +240,8 @@ dupread(Chan *c, void *va, long n, vlong offset)
 	twicefd = c->qid.path - 1;
 	fd = twicefd/2;
 	if(twicefd & 1){
+		if(c->aux != nil)
+			return n > 0 ? fddata(fd, (int)(uintptr)c->aux, va, n) : 0;
 		c = fdtochan(fd, -1, 0, 1);
 		procfdprint(c, fd, buf, sizeof buf);
 		cclose(c);
@@ -124,7 +258,28 @@ dupwrite(Chan *c, void *a, long n, vlong)
 	twicefd = c->qid.path - 1;
 	if(c->qid.type == QTDIR || (twicefd & 1) == 0)
 		error(Eperm);
-	flockctl(twicefd/2, a, n);	/* 9space: file locks (flock.c) */
+	if(n == 7 && memcmp(a, "cloexec", 7) == 0)	/* 9space: as open's OCEXEC, later */
+		fdcloexec(twicefd/2, 1);
+	else if(n == 9 && memcmp(a, "nocloexec", 9) == 0)
+		fdcloexec(twicefd/2, 0);
+	else if(n == 8 && memcmp(a, "nonblock", 8) == 0)
+		fdnonblock(twicefd/2, 1);
+	else if(n == 5 && memcmp(a, "block", 5) == 0)
+		fdnonblock(twicefd/2, 0);
+	else if(n == 4 && memcmp(a, "data", 4) == 0)
+		fddata(twicefd/2, Fddata, nil, 0);
+	else if(n == 8 && memcmp(a, "waitdata", 8) == 0)
+		fddata(twicefd/2, Fdwait, nil, 0);
+	else if(n == 4 && memcmp(a, "take", 4) == 0)
+		c->aux = (void*)Fdtake;
+	else if(n == 4 && memcmp(a, "peek", 4) == 0)
+		c->aux = (void*)Fdpeek;
+	else if(n == 4 && memcmp(a, "room", 4) == 0)
+		fdroom(twicefd/2);
+	else if(n == 8 && memcmp(a, "shutdown", 8) == 0)
+		fdshutdown(twicefd/2);
+	else
+		flockctl(twicefd/2, a, n);	/* 9space: file locks (flock.c) */
 	return n;
 }
 

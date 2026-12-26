@@ -67,8 +67,9 @@ growfd(Fgrp *f, int fd)	/* fd is always >= 0 */
 	f->flag = newflag;
 	f->nfd = nfd;
 	if(fd > f->maxfd){
-		if(fd/100 > f->maxfd/100)
-			f->exceed = (fd/100)*100;
+		/* 9space: was 100: servers and Python's pools have more, and the warning is in their standard error */
+		if(fd/1000 > f->maxfd/1000)
+			f->exceed = (fd/1000)*1000;
 		f->maxfd = fd;
 	}
 	free(oldfd);

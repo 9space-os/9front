@@ -201,6 +201,7 @@ typedef struct Tcpctl Tcpctl;
 struct Tcpctl
 {
 	Conv	*bypass;		/* The other when bypassing */
+	uchar	reset;			/* 9space: a write after the other closed was dropped */
 	uchar	state;			/* Connection state */
 	uchar	flags;			/* State flags */
 	uchar	flgcnt;			/* Number of flags in the send sequence (FIN,SYN) */
@@ -1602,9 +1603,28 @@ tcpbypass(void *arg, Block *b)
 
 	if(o == nil || ((Tcpctl*)o->ptcl)->bypass != c){
 		freeblist(b);
+		/*
+		 * 9space: as over a network: the other side has closed, which
+		 * the writer learns from the reset its first write brings
+		 */
+		if(o != nil && !tcb->reset){
+			tcb->reset = 1;
+			return;
+		}
 		error(Ehungup);
 	}
 	qbwrite(o->rq, b);
+}
+
+/* 9space: for non-blocking writes: the other side's read queue while bypassing */
+static Queue*
+tcpoutq(Conv *c)
+{
+	Conv *o = ((Tcpctl*)c->ptcl)->bypass;
+
+	if(o != nil && ((Tcpctl*)o->ptcl)->bypass == c)
+		return o->rq;
+	return c->wq;
 }
 
 /*
@@ -3277,6 +3297,7 @@ tcpinit(Fs *fs)
 	tcp->state = tcpstate;
 	tcp->create = tcpcreate;
 	tcp->close = tcpclose;
+	tcp->outq = tcpoutq;
 	tcp->rcv = tcpiput;
 	tcp->advise = tcpadvise;
 	tcp->forward = tcpforward;

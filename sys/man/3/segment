@@ -127,6 +127,16 @@ they are defined only by the
 control message.
 Once the address and length are set, they cannot be reset.
 .PP
+.BI size \ n
+notes how many bytes of the segment are in use,
+at most its length:
+the length
+.IR stat (2)
+gives for its directory (0 before).
+APE's
+.I ftruncate
+of a shared memory object sets it.
+.PP
 Reading the control file
 returns a message of the same format with the segment's actual
 start address and length. For

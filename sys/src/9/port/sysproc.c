@@ -286,10 +286,24 @@ sysrfork(uchar *list)
 		devmask(p->pgrp, 1, nomntdevs);
 
 	if((flag&RFNOWAIT) == 0){
+		/*
+		 * 9space: RFLEADER: the child of the oldest proc of up's memory
+		 * image (a program's first thread; members are put in front),
+		 * which can't leave while g is held
+		 */
+		g = nil;
+		if(flag & RFLEADER)
+			g = mgrplock();
 		p->parent = up;
-		lock(&up->exl);
-		up->nchild++;
-		unlock(&up->exl);
+		if(g != nil)
+			for(p->parent = g->procs; p->parent->mnext != nil; p->parent = p->parent->mnext)
+				;
+		if(p->parent != up)
+			setparentpid(p, p->parent->pid);
+		lock(&p->parent->exl);
+		p->parent->nchild++;
+		unlock(&p->parent->exl);
+		mgrpunlock(g);
 	}
 
 	/*
@@ -822,7 +836,25 @@ sysexec(uchar *list)
 	up->nargs = nargs;
 	up->setargs = 0;
 
-	freenotes(up);
+	/*
+	 * 9space: the notes are for the program before; but not kill, which nobody
+	 * keeps for himself: posted while the exec read the file it was lost, and the
+	 * new program lived on (POSIX: a pending signal stays)
+	 */
+	for(i = 0; i < up->nnote; i++)
+		if(up->note[i]->flag == NUser && strcmp(up->note[i]->msg, "kill") == 0)
+			break;
+	if(i < up->nnote){
+		Note *kn;
+
+		kn = up->note[i];
+		up->note[i] = up->note[--up->nnote];
+		up->note[up->nnote] = nil;
+		freenotes(up);
+		up->note[up->nnote++] = kn;
+		up->notepending = 1;
+	}else
+		freenotes(up);
 	freenote(up->lastnote);
 	up->lastnote = nil;
 	up->notify = nil;

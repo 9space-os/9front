@@ -17,6 +17,7 @@ extern char Eperm[];		/* permission denied */
 extern char Ebadusefd[];	/* inappropriate use of fd */
 extern char Ebadarg[];		/* bad arg in system call */
 extern char Einuse[];		/* device or object already in use */
+extern char Ewouldblock[];	/* would block */
 extern char Eio[];		/* i/o error */
 extern char Etoobig[];		/* read or write too large */
 extern char Etoosmall[];	/* read or write too small */

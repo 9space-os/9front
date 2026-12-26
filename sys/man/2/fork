@@ -81,6 +81,23 @@ and
 .IR proc (3) 
 can not be walked.
 .TP
+.B RFLEADER
+If set, the new process is the child of the oldest process that shares
+the memory of the calling one
+.RB ( RFMEM ),
+not of the calling process itself: the children that the threads
+of a program make are the first thread's, whose
+.IR wait (2)
+or
+.B wait
+file (see
+.IR proc (3))
+tells their end.
+Without shared memory it changes nothing.
+APE's
+.I fork
+uses it; 9space's only, 9front's kernel ignores it.
+.TP
 .B RFENVG
 If set, the environment variables are copied;
 otherwise the two processes share environment variables.

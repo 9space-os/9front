@@ -28,7 +28,7 @@ struct Globalseg
 
 	char	*name;
 	char	*uid;
-	vlong	length;
+	vlong	length;	/* 9space: by "size": an object's, of the addresses it has; its directory's length */
 	long	perm;
 	int	alias;	/* 9front-ng: made by "va ... alias" (takes page) or "va ... phys": revoke */
 	int	lost;	/* 9space: "lost": removed as its owner exits, its pages go nowhere (SG_LOST) */
@@ -600,6 +600,23 @@ segmentwalk(Chan *c, Chan *nc, char **name, int nname)
 static int
 segmentstat(Chan *c, uchar *db, int n)
 {
+	Globalseg *g;
+	Dir dir;
+
+	if(TYPE(c) == Qsegdir){	/* 9space: its length: devstat's is 0 for a directory */
+		g = getgseg(c);
+		if(waserror()){
+			putgseg(g);
+			nexterror();
+		}
+		devdir(c, c->qid, g->name, g->length, g->uid, DMDIR|0777, &dir);
+		n = convD2M(&dir, db, n);
+		poperror();
+		putgseg(g);
+		if(n < BIT16SZ)
+			error(Eshortstat);
+		return n;
+	}
 	return devstat(c, db, n, 0, 0, segmentgen);
 }
 
@@ -1086,6 +1103,17 @@ segmentwrite(Chan *c, void *a, long n, vlong voff)
 		if(waserror()){
 			free(cb);
 			nexterror();
+		}
+		if(cb->nf == 2 && strcmp(cb->f[0], "size") == 0){	/* 9space */
+			uvlong size;
+
+			size = strtoull(cb->f[1], 0, 0);
+			if(g->Segio.s == nil || size > g->Segio.s->top - g->Segio.s->base)
+				error(Ebadarg);
+			g->length = size;
+			free(cb);
+			poperror();
+			return n;
 		}
 		if(cb->nf > 0 && strcmp(cb->f[0], "va") == 0){
 			if(g->Segio.s != nil)

@@ -2140,6 +2140,20 @@ pidalloc(Proc *p)
 }
 
 /*
+ *  9space: another parent for a process not yet running (rfork's RFLEADER);
+ *  pid is a living process's
+ */
+void
+setparentpid(Proc *p, ulong pid)
+{
+	Pid *o;
+
+	o = pidlookup(p->parentpid);
+	p->parentpid = pidadd(pid)->pid;
+	piddel(o);
+}
+
+/*
  *  release pid, noteid and parentpid from a process
  */
 static void
