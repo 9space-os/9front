@@ -588,7 +588,8 @@ in scrolls within scrolls only the innermost is sure to), and
 .B keys
 (names of keys, blank-separated, the node takes: their presses come as
 .BI key " id name
-events, not to the widget; the node with the keyboard's focus and those
+events, not to the widget, again and again while the key is held; the
+node with the keyboard's focus and those
 above it in its window are asked, the nearest first; without a focus the
 window node's or the root's. A name is
 .BI ^ x

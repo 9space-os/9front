@@ -30,7 +30,7 @@ for(e in eframetest eframetestsw) if(test -x /tests/$e){
 	waitfor /tmp/$e.log '^'$e': exit'
 }
 
-run winittest /tmp/winite.log '-e 6'
+run winittest /tmp/winite.log '-e 12'
 waitfor /tmp/winite.log '^ready for events'
 fn m { echo A $1 $2 $3; sleep 0.1 }
 { m 300 250 0; m 300 250 1; m 300 250 0; m 320 260 4; m 320 260 0; m 320 260 8; m 320 260 0 } >/dev/mousein

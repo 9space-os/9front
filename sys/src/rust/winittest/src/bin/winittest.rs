@@ -188,11 +188,12 @@ impl ApplicationHandler for App {
             _ if self.step != Step::Events => {},
             WindowEvent::KeyboardInput { event, .. } => {
                 println!(
-                    "event key {} {:?} {:?} text {:?}",
+                    "event key {} {:?} {:?} text {:?}{}",
                     if event.state == ElementState::Pressed { "down" } else { "up" },
                     event.physical_key,
                     event.logical_key,
-                    event.text.as_deref().unwrap_or("")
+                    event.text.as_deref().unwrap_or(""),
+                    if event.repeat { " repeat" } else { "" }
                 );
             },
             WindowEvent::ModifiersChanged(m) => println!("event modifiers {:?}", m.state()),

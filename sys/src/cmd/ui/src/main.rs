@@ -2988,9 +2988,11 @@ impl ApplicationHandler<UserEvent> for App {
                     if self.debug {
                         eprintln!("ui: key {k:?}");
                     }
+                    // Enter and Escape held act once in a menu and a list
+                    let again = k.repeat && matches!(k.key, Key::Named(NamedKey::Enter | NamedKey::Escape));
                     // a menu open takes the keys (the deepest one)
                     if let Some(lid) = g.menus.last().map(|o| o.layer) {
-                        if let Some(c) = (k.state == KeyState::Down).then(|| chord(&k)).flatten() {
+                        if let Some(c) = (k.state == KeyState::Down && !again).then(|| chord(&k)).flatten() {
                             g.root.edit_widget(lid, |mut w| {
                                 menu::Menu::key(&mut w.downcast::<menu::Menu>(), &c);
                             });
@@ -3044,8 +3046,10 @@ impl ApplicationHandler<UserEvent> for App {
                             ("pgdown", i) => Some(i.map_or(0, |i| (i + page).min(n - 1))),
                             ("pgup", i) => Some(i.map_or(0, |i| i.saturating_sub(page))),
                             ("enter", Some(i)) => {
-                                let ch = laid(sc, &l)[i].clone();
-                                self.event(format!("enter {l} {ch}"));
+                                if !again {
+                                    let ch = laid(sc, &l)[i].clone();
+                                    self.event(format!("enter {l} {ch}"));
+                                }
                                 return;
                             }
                             _ => None,

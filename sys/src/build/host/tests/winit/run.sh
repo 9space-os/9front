@@ -74,12 +74,19 @@ def cmd(c):
         r = json.loads(f.readline())
         if 'return' in r or 'error' in r: return r
 cmd({'execute': 'qmp_capabilities'})
+def key(k, down):
+    cmd({'execute': 'input-send-event', 'arguments': {'events': [{'type': 'key', 'data': {'down': down, 'key': {'type': 'qcode', 'data': k}}}]}})
 for k in sys.argv[2:]:
+    if k.startswith('hold:'):	# held: a PS/2 keyboard sends the key again and again
+        k = k[5:]
+        for i in range(4): key(k, True); time.sleep(0.15 if i else 0.4)
+        key(k, False); time.sleep(0.2)
+        continue
     cmd({'execute': 'send-key', 'arguments': {'keys': [{'type': 'qcode', 'data': x} for x in k.split('+')]}})
     time.sleep(0.2)
 PY
 }
-keys /tmp/winite.ready a shift+b ret
+keys /tmp/winite.ready a shift+b ret hold:backspace hold:down hold:q
 keys /tmp/eguie.ready h shift+i
 keys /tmp/icede.ready x shift+y
 wait $run || true
@@ -102,6 +109,14 @@ check "winit: shift" '^event key down Code(ShiftLeft) Named(Shift)'
 check "winit: modifiers" '^event modifiers ModifiersState(SHIFT)'
 check "winit: B with shift, text B" '^event key down Code(KeyB) Character("B") text "B"'
 check "winit: return" '^event key down Code(Enter) Named(Enter)'
+# a key held: pressed once, then its three repeats, let go once
+held() { # name code
+	local n=$(echo "$out" | grep "^event key [a-z]* Code($2)" | awk '{print $3 ($NF == "repeat" ? "+" : "")}' | tr '\n' ' ')
+	[ "$n" = "down down+ down+ down+ up " ] && echo "ok winit: $1 held: three repeats" || { echo "FAIL winit: $1 held: $n"; fail=1; }
+}
+held backspace Backspace
+held "arrow down" ArrowDown
+held q KeyQ
 check "egui: button clicked" '^event clicked 1'
 check "egui: text typed" '^event text hI'
 for n in eframetest eframetestsw; do

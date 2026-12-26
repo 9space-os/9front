@@ -510,9 +510,9 @@ impl<T: 'static> EventLoop<T> {
             },
             Input::Char(c) => {
                 if !types(c) && st.keys.contains(&c) {
-                    // Enter, Backspace, an arrow, ... held: its repeats are not
-                    // told (they went to the /dev/kbdin branch below, or to a
-                    // letter still held as its repeat; order drops the first)
+                    // Enter, Backspace, an arrow, ... held: its repeats (the
+                    // first c, the press's own, order dropped)
+                    key_event(h, win.id, c, true, Some(c), true);
                     return;
                 }
                 if let Some(key) = st.pending.take() {
