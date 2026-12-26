@@ -17,7 +17,7 @@ void
 pageinit(void)
 {
 	int color, i, j;
-	Page *p, **t, *lowhead, **lt;
+	Page *p, *tail, *lowhead, *lowtail;
 	Confmem *cm;
 	vlong m, v, u;
 
@@ -43,9 +43,7 @@ pageinit(void)
 	 * are others (xalloc.c's dma32pages): kept for the devices that
 	 * need them as long as memory lasts
 	 */
-	t = &palloc.head;
-	lowhead = nil;
-	lt = &lowhead;
+	tail = lowhead = lowtail = nil;
 	p = palloc.pages;
 
 	for(i=0; i<nelem(conf.mem); i++){
@@ -57,15 +55,30 @@ pageinit(void)
 				continue;
 			p->color = color;
 			color = (color+1)%NCOLOR;
-			if((uvlong)p->pa + BY2PG <= 1ULL<<32)
-				*lt = p, lt = &p->next;
-			else
-				*t = p, t = &p->next;
+			if((uvlong)p->pa + BY2PG <= 1ULL<<32){
+				if((p->prev = lowtail) == nil)
+					lowhead = p;
+				else
+					lowtail->next = p;
+				lowtail = p;
+			}else{
+				if((p->prev = tail) == nil)
+					palloc.head = p;
+				else
+					tail->next = p;
+				tail = p;
+			}
 			palloc.freecount++;
 			p++;
 		}
 	}
-	*t = lowhead;
+	if(tail == nil)
+		palloc.head = lowhead;
+	else{
+		tail->next = lowhead;
+		if(lowhead != nil)
+			lowhead->prev = tail;
+	}
 
 	palloc.user = p - palloc.pages;
 	u = palloc.user*BY2PG;
@@ -87,9 +100,30 @@ pageinit(void)
 	print("%lldM swap\n", v/(1024*1024));
 }
 
+/*
+ * 9space: page p off the free list, wherever it is in it; palloc is locked.
+ * p->prev is p then, until freepages has it on the list again: a page's
+ * reference count is zero some time before
+ */
+void
+unfreepage(Page *p)
+{
+	if(p->prev == nil)
+		palloc.head = p->next;
+	else
+		p->prev->next = p->next;
+	if(p->next != nil)
+		p->next->prev = p->prev;
+	p->next = nil;
+	p->prev = p;
+	palloc.freecount--;
+}
+
 void
 freepages(Page *head, Page *tail, ulong np)
 {
+	Page *p;
+
 	if(head == nil)
 		return;
 	if(tail == nil){
@@ -102,7 +136,11 @@ freepages(Page *head, Page *tail, ulong np)
 		}
 	}
 	lock(&palloc.Lock);
-	tail->next = palloc.head;
+	head->prev = nil;
+	for(p = head; p != tail; p = p->next)
+		p->next->prev = p;
+	if((tail->next = palloc.head) != nil)
+		tail->next->prev = tail;
 	palloc.head = head;
 	if(palloc.freecount <= swapalloc.highwater){
 		palloc.freecount += np;
@@ -185,7 +223,7 @@ havepages(void*)
 Page*
 newpage(uintptr va, QLock *locked)
 {
-	Page *p, **l;
+	Page *p;
 	int color;
 
 	lock(&palloc.Lock);
@@ -221,21 +259,15 @@ newpage(uintptr va, QLock *locked)
 
 	/* First try for our colour */
 	color = getpgcolor(va);
-	l = &palloc.head;
-	for(p = *l; p != nil; p = p->next){
+	for(p = palloc.head; p != nil; p = p->next)
 		if(p->color == color)
 			break;
-		l = &p->next;
-	}
 
-	if(p == nil) {
-		l = &palloc.head;
-		p = *l;
-	}
+	if(p == nil)
+		p = palloc.head;
 
-	*l = p->next;
-	p->next = nil;
-	if(--palloc.freecount <= swapalloc.highwater){
+	unfreepage(p);
+	if(palloc.freecount <= swapalloc.highwater){
 		unlock(&palloc.Lock);
 		kickpager();
 	} else {

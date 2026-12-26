@@ -366,6 +366,7 @@ struct Page
 {
 	Ref;
 	Page	*next;			/* Free list or Hash chains */
+	Page	*prev;			/* 9space: free list; the page itself: not on it (under palloc's lock) */
 	uintptr	pa;			/* Physical address in memory */
 	uintptr	va;			/* Virtual address for user */
 	uintptr	daddr;			/* Disc address on swap */

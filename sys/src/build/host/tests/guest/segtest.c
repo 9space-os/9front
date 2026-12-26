@@ -119,6 +119,179 @@ out:
 	remove(path);
 }
 
+/*
+ * 9space: a driver's pool of pages: "sticky contig" segments of 8 MB made and
+ * removed while other processes take and free pages (the kernel takes such a
+ * run out of the middle of its free list, devsegment.c's fixedseg): each
+ * contiguous, aligned to 2 MB, zeroed, and nobody else's: what is written
+ * into each page is still there with all of them made
+ */
+enum { Runlen = 8*1024*1024, Nrun = 6, Nround = 8, Nchurn = 3, Runva = 0x110000000ULL };
+
+static void
+churn(void)
+{
+	ulong i, n;
+	uchar *p;
+
+	for(;;)
+		switch(fork()){
+		case -1:
+			exits("fork");
+		case 0:
+			n = (1 + nrand(8))*1024*1024;
+			if((p = sbrk(n)) == (void*)-1)
+				exits("sbrk");
+			for(i = 0; i < n; i += 4096){
+				if(*(uvlong*)(p+i) != 0)
+					exits("dirty");
+				*(uvlong*)(p+i) = ~0ULL;
+			}
+			for(i = 0; i < n; i += 4096)
+				if(*(uvlong*)(p+i) != ~0ULL)
+					exits("lost");
+			exits(nil);
+		default:
+			{
+				Waitmsg *w;
+
+				if((w = wait()) != nil && w->msg[0] != 0 && strstr(w->msg, "killed") == nil){
+					print("FAIL runs: another's memory: %s\n", w->msg);
+					exits(w->msg);
+				}
+				free(w);
+			}
+		}
+}
+
+static char*
+mkrun(int k, uvlong *t)
+{
+	static uchar b[Runlen/4096*8];
+	char path[64];
+	uvlong pa, first;
+	uchar *va, *p;
+	ulong i, j;
+	vlong t0;
+	int fd;
+
+	va = (uchar*)(uintptr)(Runva + (uvlong)k*Runlen);
+	snprint(path, sizeof path, "#g/segtest.run%d", k);
+	if((fd = create(path, OREAD, DMDIR|0700)) < 0)
+		return "create";
+	close(fd);
+	snprint(path, sizeof path, "#g/segtest.run%d/ctl", k);
+	if((fd = open(path, OWRITE)) < 0)
+		return "open ctl";
+	t0 = nsec();
+	if(fprint(fd, "va %#p %#lux sticky contig", va, (ulong)Runlen) < 0){
+		close(fd);
+		return "no run of pages";
+	}
+	*t += nsec() - t0;
+	close(fd);
+	snprint(path, sizeof path, "#g/segtest.run%d/pa", k);
+	if((fd = open(path, OREAD)) < 0 || readn(fd, b, sizeof b) != sizeof b)
+		return "pa";
+	close(fd);
+	first = 0;
+	for(i = 0; i < Runlen/4096; i++){
+		for(pa = 0, j = 8; j-- > 0;)
+			pa = pa<<8 | b[i*8+j];
+		if(i == 0 && ((first = pa) & (2*1024*1024-1)) != 0)
+			return "not aligned";
+		if(pa != first + i*4096)
+			return "not contiguous";
+	}
+	snprint(path, sizeof path, "segtest.run%d", k);
+	if(segattach(0, path, nil, 0) != va)
+		return "segattach";
+	for(i = 0; i < Runlen; i += 4096){
+		p = va+i;
+		if(*(uvlong*)p != 0 || *(uvlong*)(p+4088) != 0)
+			return "not zeroed";
+		*(uvlong*)p = *(uvlong*)(p+4088) = first + i + 1;
+	}
+	return nil;
+}
+
+/* how many runs at once: an eighth of the machine's user memory at most */
+static int
+nruns(void)
+{
+	char buf[1024], *p;
+	int fd, n;
+
+	if((fd = open("/dev/swap", OREAD)) < 0)
+		return 1;
+	n = readn(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0)
+		return 1;
+	buf[n] = 0;
+	/* "used/all user" in pages */
+	if((p = strstr(buf, " user\n")) == nil)
+		return 1;
+	while(p > buf && p[-1] != '/')
+		p--;
+	n = strtoull(p, nil, 10) / 8 / (Runlen/4096);
+	return n < 1 ? 1 : n > Nrun ? Nrun : n;
+}
+
+static void
+runs(void)
+{
+	int i, k, n, nr, bad, pid[Nchurn];
+	uvlong t, tag;
+	char path[64], *e;
+	uchar *va;
+	ulong j;
+
+	for(i = 0; i < Nchurn; i++)
+		if((pid[i] = fork()) == 0){
+			srand(getpid());
+			churn();
+		}
+	t = 0;
+	n = bad = 0;
+	nr = nruns();
+	for(i = 0; i < Nround && !bad; i++){
+		for(k = 0; k < nr; k++){
+			if((e = mkrun(k, &t)) != nil){
+				fail("runs: round %d, segment %d: %s: %r", i, k, e);
+				bad = 1;
+				break;
+			}
+			n++;
+		}
+		for(k = 0; k < nr; k++){
+			va = (uchar*)(uintptr)(Runva + (uvlong)k*Runlen);
+			if(!bad){
+				tag = *(uvlong*)va;
+				for(j = 0; j < Runlen; j += 4096)
+					if(*(uvlong*)(va+j) != tag+j || *(uvlong*)(va+j+4088) != tag+j){
+						fail("runs: round %d, segment %d: page %lud is not its own", i, k, j/4096);
+						bad = 1;
+						break;
+					}
+			}
+			segdetach(va);
+			snprint(path, sizeof path, "#g/segtest.run%d", k);
+			remove(path);
+		}
+	}
+	/* the churners still run: none found its memory wrong */
+	for(i = 0; i < Nchurn; i++){
+		if(postnote(PNPROC, pid[i], "kill") < 0){
+			fail("runs: a process beside them ended: %r");
+			bad = 1;
+		}
+		waitpid();
+	}
+	if(!bad)
+		ok("%d contiguous segments of 8 MB beside %d processes' pages, %.2f ms each", n, Nchurn, t/1e6/n);
+}
+
 /* each segment holds its number: are they all where they were */
 static int
 check(uchar **seg, int n, int step)
@@ -241,6 +414,7 @@ main(int argc, char **argv)
 	dma32("segtest.dma32", 0x100000000ULL, 8*1024*1024, 0);
 	dma32("segtest.dma32c", 0x101000000ULL, 8*1024*1024, 1);
 
+	runs();
 	print(nfail ? "segtest: %d failed\n" : "segtest: all passed\n", nfail);
 	exits(nfail ? "failed" : nil);
 }

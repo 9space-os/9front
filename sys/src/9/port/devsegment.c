@@ -1451,14 +1451,17 @@ Found:
  * allocate a fixed segment with sequential run of of adjacent
  * user memory pages.  9front-ng: or a sticky one (type), the run's
  * physical start aligned to align.  9space: the run's end at most limit
- * (0: anywhere)
+ * (0: anywhere).  9space: a driver's pool asks for many of these (aux/i915's,
+ * 8 MB each): the pages in use are passed an alignment at a time, and the
+ * run's pages leave the free list each by its own links; a look at every
+ * page's entry and a walk of the free list took ~5 ms a run with 8 GB
  */
 static Segment*
 fixedseg(uintptr va, ulong len, int type, uintptr align, uvlong limit)
 {
 	Segment *s;
-	Page **f, *p, *l, *h, *t;
-	ulong n, i;
+	Page *p, *l;
+	ulong n, i, k;
 	int color;
 	uvlong floor;
 
@@ -1480,45 +1483,30 @@ Again:
 	color = getpgcolor(va);
 	for(n = palloc.user; n >= len; n--, l++){
 		/*
-		 * a used page ends a run: with the ?: on its own (it binds
+		 * a page not on the free list ends a run (on its way there its
+		 * count is zero already: prev says it): with the ?: on its own (it binds
 		 * weaker than ||) a used page after its predecessor counted,
 		 * and every such run made a walk of the whole free list
 		 * before the retry -- seconds with gigabytes of memory
 		 */
-		if(l->Ref.ref != 0 || l->image != nil
+		if(l->prev == l
 		|| (limit != 0 && (uvlong)l->pa + BY2PG > limit)
 		|| (uvlong)l->pa < floor
 		|| (i != 0 ? (l[-1].pa+BY2PG) != l->pa : l->color != color || (l->pa & (align-1)) != 0)){
-		Retry:
 			i = 0;
+			/* on to the page before the next aligned one, if that is in this run of memory */
+			k = (align - (l->pa & (align-1))) / BY2PG;
+			if(k > 1 && k < n && l[k].pa == l->pa + (uvlong)k*BY2PG){
+				l += k-1;
+				n -= k-1;
+			}
 			continue;
 		}
 		if(++i < len)
 			continue;
 
-		i = 0;
-		h = t = nil;
-		f = &palloc.head;
-		while((p = *f) != nil){
-			if(p > l-len && p <= l){
-				*f = p->next;
-				if((p->next = h) == nil)
-					t = p;
-				h = p;
-				if(++i < len)
-					continue;
-				break;
-			}
-			f = &p->next;
-		}
-		if(i != len){
-			if(h != nil){
-				t->next = palloc.head;
-				palloc.head = h;
-			}
-			goto Retry;
-		}
-		palloc.freecount -= i;
+		for(p = l-len+1; p <= l; p++)
+			unfreepage(p);
 		unlock(&palloc.Lock);
 
 		p = l-len;

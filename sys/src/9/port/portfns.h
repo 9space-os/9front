@@ -453,6 +453,7 @@ void		unbreak(Proc*);
 void		uncachepage(Page*);
 Chan*		uniondir(Mhead*, int);
 long		unionread(Chan*, void*, long);
+void		unfreepage(Page*);
 void		unlock(Lock*);
 uvlong		us2fastticks(uvlong);
 void		userinit(void);
