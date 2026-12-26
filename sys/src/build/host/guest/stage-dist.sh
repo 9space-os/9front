@@ -422,7 +422,10 @@ cat /dev/null "${PROTOS[@]}" > "$OUT/gccproto"
 [ "${FIRMWARE:-1}" = 1 ] && cat "$ROOT/sys/src/build/host/guest/boot/firmwareproto" >> "$OUT/gccproto"
 # not in /$objtype/go: its programs are a.out, its ELF files are test data of Go's std
 # (debug/elf, runtime/pprof), which strip would change
-find "$OUT" -path "$OUT/$A/go" -prune -o -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q ^ELF && '"$STRIP"' "$1"' _ {} \;
+# Not a program with OCaml bytecode after the ELF file either (ocaml, the REPL; ocamlc
+# -custom): strip drops it ("unable to open file 'ocaml'").
+# Its last 12 bytes are the bytecode's magic number, Caml1999X and the version
+find "$OUT" -path "$OUT/$A/go" -prune -o -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q ^ELF && ! tail -c 12 "$1" | grep -aq ^Caml1999X && '"$STRIP"' "$1"' _ {} \;
 # Mesa's libvulkan.a and the Linux code's archives (sys/src/linux:
 # libamdgpu.a 340 MB, liblinux.a) without their debug information: with
 # it disk/mk9660 fails, and the CD outgrows mkiso.sh's scratch disk
