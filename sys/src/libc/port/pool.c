@@ -832,6 +832,8 @@ arenacompact(Pool *p, Arena *a)
 			if(wb != b) {
 				memmove(wb, b, b->size);
 				p->move(_B2D(b), _B2D(wb));
+				if(p->realloc == b)
+					p->realloc = wb;
 				compacted = 1;
 			}
 			wb = B2NB(wb);
@@ -969,7 +971,7 @@ poolreallocl(Pool *p, void *v, ulong ndsize)
 	Btail *t;
 	ulong nbsize;
 	ulong odsize;
-	ulong obsize;
+	ulong obsize, off;
 	void *nv;
 
 	if(v == nil)	/* for ANSI */
@@ -1016,8 +1018,19 @@ poolreallocl(Pool *p, void *v, ulong ndsize)
 		goto Returnblock;
 	}
 
-	if((nv = poolallocl(p, ndsize)) == nil)
+	/*
+	 * 9space: no room: the pool may be compacted (Pool.move), and our block
+	 * be elsewhere then; the old address was used (ramfs died). The data
+	 * begin after the block's start if it is aligned (poolallocalign).
+	 */
+	off = (uchar*)v - (uchar*)_B2D(a);
+	p->realloc = a;
+	nv = poolallocl(p, ndsize);
+	a = p->realloc;
+	p->realloc = nil;
+	if(nv == nil)
 		return nil;
+	v = (uchar*)_B2D(a) + off;
 
 	/* maybe the new block is next to us; if so, merge */
 	left = T2HDR(B2PT(a));

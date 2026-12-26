@@ -64,6 +64,29 @@ ramnolock(Pool*)
 {
 }
 
+/* 9space: they were nil: a damaged pool ended in a jump to 0, without a word */
+void
+ramprint(Pool*, char *fmt, ...)
+{
+	va_list arg;
+
+	va_start(arg, fmt);
+	vfprint(2, fmt, arg);
+	va_end(arg);
+}
+
+void
+rampanic(Pool*, char *fmt, ...)
+{
+	va_list arg;
+
+	va_start(arg, fmt);
+	vfprint(2, fmt, arg);
+	va_end(arg);
+	fprint(2, "\n");
+	abort();
+}
+
 Pool rampool = {
         .name=          "ram",
         .maxsize=       800*1024*1024,
@@ -73,6 +96,8 @@ Pool rampool = {
 	.move=		rammoved,
 	.lock=		ramnolock,
 	.unlock=	ramnolock,
+	.print=		ramprint,
+	.panic=		rampanic,
         .flags=         0,
 };
 
@@ -343,10 +368,11 @@ fswstat(Req *r)
 		free(f->name);
 		f->name = estrdup9p(r->d.name);
 	}
-	if(r->d.length != ~0 && r->d.length != f->length)
+	/* 9space: a new mode, name or group leaves mtime alone, as other file servers do */
+	if(r->d.length != ~0 && r->d.length != f->length){
 		truncfile(f, r->d.length);
-
-	accessfile(f, AWRITE);
+		accessfile(f, AWRITE);
+	}
 	if(r->d.mtime != ~0){
 		f->mtime = r->d.mtime;
 	}
@@ -406,8 +432,10 @@ fsdestroyfid(Fid *fid)
 	File *f;
 
 	f = fid->file;
-	if(fid->omode != -1 && (fid->omode & ORCLOSE) != 0 && f != nil && f->parent != nil)
+	if(fid->omode != -1 && (fid->omode & ORCLOSE) != 0 && f != nil && f->parent != nil){
+		fid->file = nil;	/* 9space: removefile takes the fid's reference; closefid gave it back once more */
 		removefile(f);
+	}
 }
 
 void

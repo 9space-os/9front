@@ -30,6 +30,7 @@ struct Pool {
 	void	(*logstack)(Pool*);
 
 	void*	private;
+	void*	realloc;	/* 9space: actually Alloc*: poolrealloc's block, followed when it is moved */
 };
 
 extern void*	poolalloc(Pool*, ulong);

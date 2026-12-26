@@ -626,9 +626,12 @@ rremove(Req *r, char *error, char *errbuf)
 	if(error)
 		return;
 	if(r->fid->file){
+		char name[64];
+
+		/* 9space: before: the file may be gone after it */
+		utfecpy(name, name+sizeof name, r->fid->file->name);
 		if(removefile(r->fid->file) < 0){
-			snprint(errbuf, ERRMAX, "remove %s: %r", 
-				r->fid->file->name);
+			snprint(errbuf, ERRMAX, "remove %s: %r", name);
 			r->error = errbuf;
 		}
 		r->fid->file = nil;
