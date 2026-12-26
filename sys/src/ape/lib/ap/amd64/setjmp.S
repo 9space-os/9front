@@ -45,7 +45,10 @@ setjmp:
 sigsetjmp:
 	movslq	%esi, %rax	/* savemask */
 	movq	%rax, 0(%rdi)
-	movq	$_psigblocked, 8(%rdi)
+	pushq	%rdi		/* 9space: the thread's mask (gnu/sigmask.c); it was _psigblocked's address */
+	call	__sigmask_get
+	popq	%rdi
+	movq	%rax, 8(%rdi)
 	movq	%rsp, 16(%rdi)	/* store sp */
 	movq	0(%rsp), %rax	/* store return pc */
 	movq	%rax, 24(%rdi)

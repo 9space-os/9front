@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <fcntl.h>
 
 /* bsd extensions */
 #include <sys/uio.h>
@@ -14,8 +15,10 @@ int
 socketpair(int domain, int type, int protocol, int *sv)
 {
 	Rock *r;
-	int i;
+	int i, flags;
 
+	flags = type & (SOCK_CLOEXEC|SOCK_NONBLOCK);	/* 9space */
+	type &= ~(SOCK_CLOEXEC|SOCK_NONBLOCK);
 	switch(domain){
 	case PF_UNIX:
 		if(pipe(sv) < 0)
@@ -31,6 +34,12 @@ socketpair(int domain, int type, int protocol, int *sv)
 				r->stype = type;
 				r->protocol = protocol;
 			}
+		for(i = 0; i < 2; i++){
+			if(flags & SOCK_CLOEXEC)
+				fcntl(sv[i], F_SETFD, FD_CLOEXEC);
+			if(flags & SOCK_NONBLOCK)
+				fcntl(sv[i], F_SETFL, fcntl(sv[i], F_GETFL) | O_NONBLOCK);
+		}
 		return 0;
 	default:
 		errno = EOPNOTSUPP;

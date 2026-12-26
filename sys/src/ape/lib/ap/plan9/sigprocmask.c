@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: ../gnu/sigmask.c */
 #include "lib.h"
 #include <signal.h>
 #include <errno.h>
@@ -21,11 +22,13 @@ sigprocmask(int how, sigset_t *set, sigset_t *oset)
 		errno = EINVAL;
 		return -1;
 	}
-	/* GCC port: this proc's mask, per proc for SIGCHLD (gnu/sigchld.c): one that came while blocked now */
-	{
-		extern void __sigchld_mask(long);
-
-		__sigchld_mask(_psigblocked);
-	}
 	return 0;
 }
+
+/* siglongjmp's */
+void
+__sigmask_set(long mask)
+{
+	_psigblocked = mask;
+}
+#endif

@@ -106,7 +106,7 @@ notecont(Ureg *u, char *s)
 #define JMPBUFPC 1
 #define JMPBUFSP 0
 
-extern sigset_t	_psigblocked;
+extern void	__sigmask_set(long);	/* 9space: ../gnu/sigmask.c, ../plan9/sigprocmask.c */
 
 typedef struct {
 	sigset_t set;
@@ -124,7 +124,7 @@ siglongjmp(sigjmp_buf j, int ret)
 	jb = (sigjmp_buf_amd64*)j;
 
 	if(jb->set)
-		_psigblocked = jb->blocked;
+		__sigmask_set(jb->blocked);
 	sp = sigproc(0);
 	if(sp == 0 || sp->nstack == 0 || sp->pcstack[sp->nstack-1].u->sp > jb->jmpbuf[JMPBUFSP])
 		longjmp((void*)jb->jmpbuf, ret);
@@ -198,7 +198,7 @@ notecont(Ureg *u, char *s)
 #define JMPBUFPC 1
 #define JMPBUFSP 0
 
-extern sigset_t	_psigblocked;
+extern void	__sigmask_set(long);	/* 9space: ../gnu/sigmask.c, ../plan9/sigprocmask.c */
 
 typedef struct {
 	sigset_t set;
@@ -215,7 +215,7 @@ siglongjmp(sigjmp_buf j, int ret)
 	jb = (sigjmp_buf_amd64*)j;
 
 	if(jb->set)
-		_psigblocked = jb->blocked;
+		__sigmask_set(jb->blocked);
 	if(nstack == 0 || pcstack[nstack-1].u->sp > jb->jmpbuf[JMPBUFSP])
 		longjmp((void*)jb->jmpbuf, ret);
 	u = pcstack[nstack-1].u;

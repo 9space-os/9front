@@ -6,6 +6,8 @@
 #include <sys/types.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <utime.h>
 #include <pwd.h>
 #include <grp.h>
@@ -18,28 +20,43 @@
 int
 __apecompat_fsync(int fd)
 {
-	(void)fd;
-	return 0;
+	return fcntl(fd, F_GETFD) < 0 ? -1 : 0;	/* 9space: EBADF */
 }
 
 int
 fdatasync(int fd)
 {
-	(void)fd;
-	return 0;
+	return fcntl(fd, F_GETFD) < 0 ? -1 : 0;
 }
 
 /* note groups, not sessions */
 pid_t
 getsid(pid_t pid)
 {
-	return pid == 0 ? getpid() : pid;
+	return getpgid(pid);
 }
 
 pid_t
 getpgid(pid_t pid)
 {
-	return pid == 0 ? getpid() : pid;
+	char buf[32];
+	int fd, n;
+
+	if(pid == 0)
+		return getpgrp();
+	snprintf(buf, sizeof buf, "/proc/%d/noteid", pid);
+	if((fd = open(buf, O_RDONLY|O_CLOEXEC)) < 0){
+		errno = ESRCH;
+		return -1;
+	}
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0){
+		errno = ESRCH;
+		return -1;
+	}
+	buf[n] = 0;
+	return atoi(buf);
 }
 
 /* seconds: stat(5) has no more */
@@ -150,13 +167,6 @@ getgrnam_r(const char *name, struct group *gr, char *buf, size_t n, struct group
 	return grcopy(getgrnam(name), gr, buf, n, res);
 }
 
-int
-fchown(int fd, uid_t uid, gid_t gid)
-{
-	(void)fd; (void)uid; (void)gid;
-	return 0;
-}
-
 /* the file at least off+len long: no blocks to reserve on Plan 9's file servers */
 int
 posix_fallocate(int fd, off_t off, off_t len)
@@ -179,22 +189,33 @@ posix_fallocate(int fd, off_t off, off_t len)
 
 extern int __apecompat_sockinfo(int, int *, int *);	/* bsd/socket.c */
 
+extern int _sock_getopt(int, int, int, void *, int);	/* 9space: bsd/sockopt.c */
+
+static int
+sockopt(int fd, int level, int opt, void *val, int *len)
+{
+	int n;
+
+	if((n = _sock_getopt(fd, level, opt, val, *len)) < 0)
+		return -1;
+	*len = n;
+	return 0;
+}
+
 int
 __apecompat_getsockopt(int fd, int level, int opt, void *val, int *len)
 {
 	int domain, stype;
 
-	if(level != SOL_SOCKET || val == NULL || len == NULL || *len < (int)sizeof(int)){
+	if(val == NULL || len == NULL || *len < (int)sizeof(int)){
 		errno = EINVAL;
 		return -1;
 	}
+	if(level != SOL_SOCKET)
+		return sockopt(fd, level, opt, val, len);
 	switch(opt){
 	case SO_ERROR:
 		*(int *)val = 0;
-		break;
-	case SO_SNDBUF:
-	case SO_RCVBUF:
-		*(int *)val = 65536;
 		break;
 	case SO_DOMAIN:	/* 9front-ng: what socket made it */
 	case SO_TYPE:
@@ -216,8 +237,7 @@ __apecompat_getsockopt(int fd, int level, int opt, void *val, int *len)
 		*len = sizeof(struct ucred);
 		return 0;
 	default:
-		errno = ENOPROTOOPT;
-		return -1;
+		return sockopt(fd, level, opt, val, len);
 	}
 	*len = sizeof(int);
 	return 0;
@@ -290,9 +310,26 @@ fstatvfs(int fd, struct statvfs *s)
 char *
 strsignal(int sig)
 {
+	/* 9space: the names every system gives them */
+	static char *name[] = {
+		[SIGHUP] = "Hangup", [SIGINT] = "Interrupt", [SIGQUIT] = "Quit",
+		[SIGILL] = "Illegal instruction", [SIGABRT] = "Aborted",
+		[SIGFPE] = "Floating point exception", [SIGKILL] = "Killed",
+		[SIGSEGV] = "Segmentation fault", [SIGPIPE] = "Broken pipe",
+		[SIGALRM] = "Alarm clock", [SIGTERM] = "Terminated",
+		[SIGUSR1] = "User defined signal 1", [SIGUSR2] = "User defined signal 2",
+		[SIGBUS] = "Bus error", [SIGCHLD] = "Child exited", [SIGCONT] = "Continued",
+		[SIGSTOP] = "Stopped (signal)", [SIGTSTP] = "Stopped",
+		[SIGTTIN] = "Stopped (tty input)", [SIGTTOU] = "Stopped (tty output)",
+		[SIGVTALRM] = "Virtual timer expired", [SIGPROF] = "Profiling timer expired",
+		[SIGSYS] = "Bad system call", [SIGTRAP] = "Trace/breakpoint trap",
+		[SIGWINCH] = "Window changed",
+	};
 	static char buf[32];
 
-	snprintf(buf, sizeof buf, "signal %d", sig);
+	if(sig > 0 && sig < (int)(sizeof name / sizeof name[0]) && name[sig] != NULL)
+		return name[sig];
+	snprintf(buf, sizeof buf, "Unknown signal %d", sig);
 	return buf;
 }
 

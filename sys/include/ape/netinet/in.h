@@ -46,6 +46,9 @@ extern "C" {
 #define	IPPROTO_TP		29 		/* tp-4 w/ class negotiation */
 #define	IPPROTO_EON		80		/* ISO cnlp */
 
+#define	IPPROTO_IPV6		41		/* 9space: IPv6's options */
+#define	IPPROTO_ICMPV6		58
+#define	IPV6_V6ONLY		26		/* setsockopt: kept, no effect */
 #define	IPPROTO_RAW		255		/* raw IP packet */
 #define	IPPROTO_MAX		256
 
@@ -63,8 +66,12 @@ extern "C" {
 /*
  * Internet address (a structure for historical reasons)
  */
+/* 9space: 32 bits, as the address is (was unsigned long: 8 bytes under gcc, and
+ * inet_pton wrote 8 over a destination of 4) */
+typedef unsigned int	in_addr_t;
+typedef unsigned short	in_port_t;
 struct in_addr {
-	unsigned long s_addr;
+	in_addr_t s_addr;
 };
 
 /*
@@ -95,9 +102,10 @@ struct in_addr {
 #define	IN_EXPERIMENTAL(i)	(((long)(i) & 0xe0000000) == 0xe0000000)
 #define	IN_BADCLASS(i)		(((long)(i) & 0xf0000000) == 0xf0000000)
 
-#define	INADDR_ANY		(unsigned long)0x00000000
-#define	INADDR_BROADCAST	(unsigned long)0xffffffff	/* must be masked */
-#define INADDR_NONE		(unsigned long)0xffffffff	/* -1 return */
+#define	INADDR_ANY		((in_addr_t)0x00000000)
+#define	INADDR_LOOPBACK		((in_addr_t)0x7f000001)
+#define	INADDR_BROADCAST	((in_addr_t)0xffffffff)	/* must be masked */
+#define INADDR_NONE		((in_addr_t)0xffffffff)	/* -1 return */
 
 #define	IN_LOOPBACKNET		127			/* official! */
 
@@ -132,9 +140,9 @@ struct sockaddr_in {
 struct sockaddr_in6 {
 	short		sin6_family;
 	unsigned short	sin6_port;
-	unsigned long	sin6_flowinfo;
+	unsigned int	sin6_flowinfo;
 	struct in6_addr	sin6_addr;
-	unsigned long	sin6_scope_id;
+	unsigned int	sin6_scope_id;
 };
 
 /*
@@ -158,16 +166,16 @@ struct ip_opts {
 #define	IP_TOS		8	/* int; IP type of service and precedence */
 #define	IP_TTL		9	/* int; IP time to live */
 
-extern unsigned long	ntohl(unsigned long x);
+extern unsigned int	ntohl(unsigned int x);
 extern unsigned short	ntohs(unsigned short x);
-extern unsigned long	htonl(unsigned long x);
+extern unsigned int	htonl(unsigned int x);
 extern unsigned short	htons(unsigned short x);
-extern unsigned long	inet_addr(char*);
-extern int		inet_aton(char*, struct in_addr*);
+extern in_addr_t	inet_addr(const char*);
+extern int		inet_aton(const char*, struct in_addr*);
 extern char*		inet_ntoa(struct in_addr);
 
 extern char*		inet_ntop(int af, const void *src, char *dst, int size);	/* 9space: src const, as POSIX's */
-extern int		inet_pton(int af, char *src, void *dst);
+extern int		inet_pton(int af, const char *src, void *dst);
 
 #define INET_ADDRSTRLEN		16
 #define INET6_ADDRSTRLEN	46

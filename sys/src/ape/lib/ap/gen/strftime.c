@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: musl's (../musl/ape/strftime.c) */
 #include <time.h>
 #include <string.h>
 
@@ -200,3 +201,4 @@ jan1(int yr)
 
 	return(d%7);
 }
+#endif

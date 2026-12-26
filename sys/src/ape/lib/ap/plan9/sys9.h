@@ -71,7 +71,8 @@ enum
 	RFCENVG		= (1<<11),
 	RFCFDG		= (1<<12),
 	RFREND		= (1<<13),
-	RFNOMNT		= (1<<14)
+	RFNOMNT		= (1<<14),
+	RFLEADER	= (1<<20)	/* 9space */
 };
 
 extern	int	_AWAIT(char*, int);

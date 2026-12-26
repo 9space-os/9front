@@ -46,10 +46,21 @@ typedef struct Fdinfo{
 #define FD_ISTTY	0x20
 #define FD_EVENTFD	0x40	/* GCC port: an eventfd (gnu/epoll.c): write goes to its pipe's other end */
 #define FD_TIMERFD	0x80	/* GCC port: a timerfd (gnu/epoll.c): read gives the count of expirations */
+#define MAXIO	0x40000000	/* 9space: bytes of one read or write */
+#define FD_DGRAM	0x800	/* 9space: a UDP socket: read and write by libbsd's dgram.c, its poll buffer keeps the datagrams apart */
+#define RAWPEEK	1	/* _rawread's flags */
+#define RAWNOWAIT	2
+#define FD_NOROOM	0x200	/* 9space: a write would wait now (_fdroom) */
+#define FD_ALLROOM	0x400	/* 9space: the kernel can't say: neither pipe nor connection */
+#define FD_DIRECT	0x1000	/* 9space: a pipe whose data the kernel tells of (dup(3)'s data): no copy proc reads it */
+#define FD_COPIED	0x2000	/* 9space: asked: not one */
 #define FD_ISSOCK	0x100	/* 9space: a socket of libbsd's (__fdsocket): fstat says S_IFSOCK */
 
 #define MAXSIG SIGWINCH
 
+extern	int	_procpid(void);	/* 9space: getpid.c: the calling thread's proc */
+extern	int	_leaderpid;
+extern	void	_dotfix(void);	/* 9space: chdir.c: before a system call with a file name */
 extern Fdinfo	_fdinfo[];
 
 extern int	_finishing;
@@ -58,6 +69,8 @@ extern void	(*_sighdlr[])(int, char*, Ureg*);
 extern char	*_sigstring(int);
 extern int	_stringsig(char *);
 extern long	_psigblocked;
+extern int	_isdirect(int);	/* gnu/buf.c, as _directread */
+extern int	_directread(int, void*, int, int, int);
 extern int	_startbuf(int);
 extern int	_selbuf(int);
 extern void	_closebuf(int);

@@ -130,8 +130,7 @@ tcsetattr(int fd, int, const struct termios *t)
 	char buf[100];
 
 	if(!isptty(fd)) {
-		if(!isatty(fd)) {
-			errno = ENOTTY;
+		if(!isatty(fd)) {	/* 9space: errno is isatty's */
 			return -1;
 		} else
 			return 0;
@@ -164,8 +163,7 @@ tcsetpgrp(int fd, pid_t pgrpid)
 	char buf[30];
 
 	if(!isptty(fd)) {
-		if(!isatty(fd)) {
-			errno = ENOTTY;
+		if(!isatty(fd)) {	/* 9space: errno is isatty's */
 			return -1;
 		} else
 			return 0;
@@ -194,7 +192,8 @@ tcgetpgrp(int fd)
 	char buf[100];
 
 	if(!isptty(fd)) {
-		errno = ENOTTY;
+		if(isatty(fd))	/* 9space: else errno is isatty's */
+			errno = ENOTTY;
 		return -1;
 	}
 	if((fd = _ptyctl(fd, 0)) < 0) {	/* GCC port */

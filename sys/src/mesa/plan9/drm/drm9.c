@@ -1668,12 +1668,17 @@ dmabufioctl(Fd *f, unsigned long req, void *arg)
  * ioctl: ours on the descriptors we know, else APE's (libbsd: FIONREAD)
  */
 int
-ioctl(int fd, unsigned long req, void *arg)
+ioctl(int fd, unsigned long req, ...)
 {
 	struct stat st;
+	va_list va;
+	void *arg;
 	Dev *d;
 	Fd *f;
 
+	va_start(va, req);
+	arg = va_arg(va, void*);
+	va_end(va);
 	if((req >> 8 & 0xff) == DRM_IOCTL_BASE){
 		pthread_mutex_lock(&lk);
 		d = getdev(fd);
@@ -1703,7 +1708,7 @@ ioctl(int fd, unsigned long req, void *arg)
 	if(req == FIONREAD){
 		if(fstat(fd, &st) < 0)
 			return seterr(EBADF);
-		*(long*)arg = st.st_size;
+		*(int*)arg = st.st_size > 0x7fffffff ? 0x7fffffff : st.st_size;	/* an int, as APE's */
 		return 0;
 	}
 	return seterr(EINVAL);

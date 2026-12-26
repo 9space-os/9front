@@ -1,3 +1,5 @@
+/* 9space: kencc's; with gcc libap has musl's (../../musl, sys/src/build/gen/genmusl.py), exact to the last bit or nearly */
+#ifndef __GNUC_MINOR__
 /*
 	exp returns the exponential function of its
 	floating-point argument.
@@ -42,3 +44,4 @@ exp(double arg)
 	temp2 = ((xsq+q2)*xsq+q1)*xsq + q0;
 	return ldexp(sqrt2*(temp2+temp1)/(temp2-temp1), ent);
 }
+#endif

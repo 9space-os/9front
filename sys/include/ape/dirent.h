@@ -14,6 +14,7 @@
 struct	dirent {
 	char	d_name[MAXNAMLEN + 1];
 	struct stat d_stat;
+	ino_t	d_ino;	/* 9space: POSIX's: d_stat.st_ino */
 };
 
 typedef struct _dirdesc {

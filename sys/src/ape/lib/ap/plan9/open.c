@@ -27,6 +27,7 @@ open(const char *path, int flags, ...)
 	Fdinfo *fi;
 	va_list va;
 
+	_dotfix();
 	f = flags&O_ACCMODE;
 	if(flags&O_CREAT){
 		if(access(path, 0) >= 0){
@@ -52,6 +53,13 @@ open(const char *path, int flags, ...)
 		n = _OPEN(path, f);
 		if(n < 0)
 			_syserrno();
+	}
+	if(n < 0 && (flags&O_ACCMODE) != O_RDONLY && (errno == EPERM || errno == EACCES)){	/* 9space: POSIX's error for writing to a directory */
+		struct stat st;
+		int e;
+
+		e = errno;
+		errno = stat(path, &st) == 0 && S_ISDIR(st.st_mode) ? EISDIR : e;
 	}
 	if(n >= OPEN_MAX){
 		_CLOSE(n);

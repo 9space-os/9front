@@ -1,4 +1,5 @@
 #include "lib.h"
+#include <errno.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -24,6 +25,10 @@ _isatty(int fd)
 int
 isatty(int fd)
 {
+	if(fd < 0 || fd >= OPEN_MAX || !(_fdinfo[fd].flags&FD_ISOPEN)){	/* 9space */
+		errno = EBADF;
+		return 0;
+	}
 	if(_fdinfo[fd].flags&FD_ISTTY)
 		return 1;
 	/* GCC port: open does not set FD_ISTTY (only _fdsetup): one opened later (a pty's slave) */
@@ -31,5 +36,6 @@ isatty(int fd)
 		_fdinfo[fd].flags |= FD_ISTTY;
 		return 1;
 	}
+	errno = ENOTTY;
 	return 0;
 }

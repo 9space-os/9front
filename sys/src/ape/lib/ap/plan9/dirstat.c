@@ -16,6 +16,7 @@ _dirstat(char *name)
 	uchar *buf;
 	int n, nd, i;
 
+	_dotfix();
 	nd = DIRSIZE;
 	for(i=0; i<2; i++){	/* should work by the second try */
 		d = malloc(sizeof(Dir) + BIT16SZ +nd);
@@ -49,6 +50,7 @@ _dirwstat(char *name, Dir *d)
 	if(buf == nil)
 		return -1;
 	_convD2M(d, buf, r);
+	_dotfix();
 	r = _WSTAT(name, buf, r);
 	free(buf);
 	return r;

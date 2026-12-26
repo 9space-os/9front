@@ -12,6 +12,10 @@ lseek(int d, off_t offset, int whence)
 	long long n;
 	int flags;
 
+	if(d < 0 || d >= OPEN_MAX || !(_fdinfo[d].flags&FD_ISOPEN)){	/* 9space */
+		errno = EBADF;
+		return -1;
+	}
 	flags = _fdinfo[d].flags;
 	if(flags&(FD_BUFFERED|FD_BUFFEREDX|FD_ISTTY)) {
 		errno = ESPIPE;

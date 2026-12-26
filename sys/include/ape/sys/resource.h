@@ -53,9 +53,14 @@ struct rlimit {
 #define RLIMIT_CORE	4
 #define RLIMIT_NOFILE	7
 #define RLIMIT_AS	9
+#define RLIM_NLIMITS	16
+/* 9space: gnu/rusage.c: the times of /dev/cputime, the rest 0 */
+#define RUSAGE_SELF	0
+#define RUSAGE_CHILDREN	(-1)
 #ifdef __cplusplus
 extern "C" {
 #endif
+extern int	getrusage(int, struct rusage *);
 extern int	getrlimit(int, struct rlimit *);
 extern int	setrlimit(int, const struct rlimit *);
 #ifdef __cplusplus

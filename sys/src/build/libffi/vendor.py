@@ -62,7 +62,7 @@ build = [{
     'Cflags': ['-O2', '-Wall', '-fno-strict-aliasing', '-Iplan9', '-Ivendor/include', '-Ivendor/src/x86'],
     'Library': 'libffi.a',
     'Install': '/$ARCH/lib.gcc/ape',
-    'SourceFiles': ['vendor/' + s for s in theirs],
+    'SourceFiles': ['vendor/' + s for s in theirs] + ['plan9/closures.c'],
 }]
 with open(os.path.join(ffi, 'build.json'), 'w') as f:
     json.dump(build, f, indent='\t')

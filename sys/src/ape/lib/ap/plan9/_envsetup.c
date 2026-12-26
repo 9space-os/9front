@@ -106,6 +106,8 @@ _envsetup(void)
 			sigsetup(p+n+1, p+n+1+m);
 		else if(strcmp(d9->name, "nohandle") == 0)
 			nohandle = 1;
+		if(strcmp(d9->name, "_fdinfo") == 0 || strcmp(d9->name, "_sighdlr") == 0 || strcmp(d9->name, "_sockinfo") == 0)
+			continue;	/* 9space: APE's own, not in environ */
 		p += n+m+2;
 		cnt++;
 	}

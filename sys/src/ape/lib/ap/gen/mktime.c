@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: ../gnu/calendar.c */
 #define _REENTRANT_SOURCE
 #include <time.h>
 
@@ -130,3 +131,4 @@ mktime(struct tm *t)
 	}
 	return a;
 }
+#endif

@@ -4,29 +4,42 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
-#include <stdio.h>
-#include "sys9.h"
-#include "dir.h"
 
+extern char*	_dotname(void);	/* chdir.c */
+
+/* 9space: ERANGE for a name that does not fit (it was cut short); buf NULL: malloc'ed, as elsewhere */
 char*
 getcwd(char *buf, size_t len)
 {
-	int fd;
+	char *s;
+	size_t n;
 
-	fd = _OPEN(".", OREAD);
-	if(fd < 0) {
+	if(buf != NULL && len == 0){
+		errno = EINVAL;
+		return NULL;
+	}
+	_dotfix();
+	if((s = _dotname()) == NULL){
 		errno = EACCES;
-		return 0;
+		return NULL;
 	}
-	if(_FD2PATH(fd, buf, len) < 0) {
-		errno = EIO;
-		_CLOSE(fd);
-		return 0;
-	}
-	_CLOSE(fd);
-
 /* RSC: is this necessary? */
-	if(buf[0] == '\0')
-		strcpy(buf, "/");
+	if(s[0] == 0)
+		strcpy(s, "/");
+	n = strlen(s)+1;
+	if(buf == NULL && len == 0)
+		return s;
+	if(n > len){
+		free(s);
+		errno = ERANGE;
+		return NULL;
+	}
+	if(buf == NULL && (buf = malloc(len)) == NULL){
+		free(s);
+		errno = ENOMEM;
+		return NULL;
+	}
+	memmove(buf, s, n);
+	free(s);
 	return buf;
 }

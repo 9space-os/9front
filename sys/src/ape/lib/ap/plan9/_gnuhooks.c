@@ -43,11 +43,6 @@ __nosigpipe_end(int slot, long n)
 }
 
 void
-__sigchld_mask(long mask)
-{
-}
-
-void
 __sigchld_exec(void)
 {
 }
@@ -59,14 +54,20 @@ __sigchld_forked(int pid)
 }
 
 void
+__sigchld_forkchild(void)
+{
+}
+
+void
 __sigchld_reaped(int pid)
 {
 	(void)pid;
 }
 
 int
-__sigchld_watching(void)
+__sigchld_watching(int pid)
 {
+	(void)pid;
 	return 0;
 }
 

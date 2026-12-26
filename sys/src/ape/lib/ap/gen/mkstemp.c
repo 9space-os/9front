@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <errno.h>
 
+extern int _procpid(void);	/* libap's getpid.c */
+
 /*
  * mkstemps: the XXXXXX before a suffix of n bytes become a name
  * nobody has (O_EXCL); mkstemp: no suffix. They make their names
@@ -27,7 +29,7 @@ mkstemps(char *template, int n)
 	}
 	p = template+l-n-6;
 	for(i = 0; i < 100; i++){
-		x = (unsigned long)getpid()*2654435761UL + ++seq*40503UL + (unsigned long)i;
+		x = (unsigned long)_procpid()*2654435761UL + ++seq*40503UL + (unsigned long)i;
 		for(j = 0; j < 6; j++){
 			p[j] = set[x % (sizeof set - 1)];
 			x /= sizeof set - 1;

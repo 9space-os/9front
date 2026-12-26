@@ -40,7 +40,7 @@ netquery(char *buf, int nbuf)
 }
 
 int
-getnameinfo(struct sockaddr *sa, int salen,
+getnameinfo(const struct sockaddr *sa, int salen,
 	char *host, int hostlen,
 	char *serv, int servlen,
 	unsigned int flags)

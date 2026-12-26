@@ -21,6 +21,32 @@
 
 #include "priv.h"
 
+/*
+ * 9space: the socket's name as a file, empty, as programs expect after bind
+ * (chmod, stat, unlink); the socket itself is srv, in /srv. A name whose
+ * socket has a listener is in use; one left by a program that is gone is not, so
+ * that a program starts again without removing it, as before there was a file.
+ * Where no file can be made the socket works without one.
+ */
+static int
+sockfile(char *path, char *srv)
+{
+	int fd;
+
+	if(path[0] == 0 || strncmp(path, "/srv/", 5) == 0)
+		return 0;
+	fd = open(path, O_WRONLY|O_CREAT|O_EXCL, 0777);
+	if(fd >= 0){
+		close(fd);
+		return 0;
+	}
+	if(errno == EEXIST && access(srv, F_OK) == 0){
+		errno = EADDRINUSE;
+		return -1;
+	}
+	return 0;
+}
+
 int
 bind(int fd, void *a, int alen)
 {
@@ -32,7 +58,7 @@ bind(int fd, void *a, int alen)
 	/* assign the address */
 	r = _sock_findrock(fd, 0);
 	if(r == 0){
-		errno = ENOTSOCK;
+		_sock_not(fd);
 		return -1;
 	}
 	sa = (struct sockaddr*)a;
@@ -48,8 +74,28 @@ bind(int fd, void *a, int alen)
 
 	/* the rest is IP sepecific */
 	if (r->domain != PF_INET && r->domain != PF_INET6){
-		if(r->domain == PF_UNIX)
+		if(r->domain == PF_UNIX){
+			if(((struct sockaddr_un*)&r->addr)->sun_path[0] == 0){	/* 9space: no name: Plan 9 has no abstract ones */
+				errno = EINVAL;
+				return -1;
+			}
 			_sock_srvname(r->srv, ((struct sockaddr_un*)&r->addr)->sun_path);
+			if(sockfile(((struct sockaddr_un*)&r->addr)->sun_path, r->srv) < 0){
+				r->srv[0] = 0;
+				return -1;
+			}
+		}
+		return 0;
+	}
+
+	if(r->stype == SOCK_DGRAM){	/* 9space: datagrams come from now on */
+		if(r->hdr || r->raddr.sa_family != 0){
+			errno = EINVAL;
+			return -1;
+		}
+		if(_sock_udpopen(r) < 0)
+			return -1;
+		_sock_inlocal(r);
 		return 0;
 	}
 
@@ -73,9 +119,7 @@ bind(int fd, void *a, int alen)
 
 	close(cfd);
 
-	if(_sock_inport(&r->addr) == 0)
-		_sock_ingetaddr(r, &r->addr, 0, "local");
-
+	_sock_inlocal(r);
 	return 0;
 }
 

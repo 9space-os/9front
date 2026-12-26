@@ -1,4 +1,5 @@
 #include	<unistd.h>
+#include	<fcntl.h>
 #include	<limits.h>
 #include	<errno.h>
 #include	<sys/limits.h>
@@ -46,8 +47,10 @@ pathconf(const char *, int name)
 }
 
 long
-fpathconf(int, int name)
+fpathconf(int fd, int name)
 {
+	if(fcntl(fd, F_GETFD) < 0)	/* 9space */
+		return -1;
 	return pathconf(0, name);
 }
 

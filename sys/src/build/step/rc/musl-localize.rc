@@ -3,20 +3,29 @@
 # names libap's own members define too become local
 . $PLAN9/sys/src/build/step/rc/lib.rc
 A=$PLAN9/$objtype/lib.gcc/ape/libap.a
-$NM -A -g --defined-only $A | awk '$(NF-1) ~ /^[TDBRCVW]$/ {n = split($1, f, ":"); print f[n-1], $NF}' > $TMP/defs
+# a member made local before is anew from its object when libap no longer has the
+# name (build -D keeps a member whose object did not change)
+fn globals{ awk '$(NF-1) ~ /^[TDBRCVW]$/ {n = split($1, f, ":"); m = f[n-1]; sub(".*/", "", m); print m, $NF}' }
+M=$PLAN9/sys/src/ape/lib/musl
+$NM -A -g --defined-only $A | globals > $TMP/defs
+$NM -A -g --defined-only $M/*.musl.o | globals | sort -u > $TMP/objs
 awk '$1 !~ /\.musl\.o$/ {print $2}' $TMP/defs | sort -u > $TMP/ape
 cd $TMP
+# what the members should define, and do
+awk 'NR == FNR {ape[$1] = 1; next} !($2 in ape)' ape objs | sort -u > want
+awk '$1 ~ /\.musl\.o$/' defs | sort -u > have
+$AR t $A | grep '\.musl\.o$' | sort -u > members
+{comm -23 want have; comm -13 want have} | awk '{print $1}' | sort -u > differ
 changed=()
-for(m in `{awk '$1 ~ /\.musl\.o$/ {print $1}' defs | sort -u}){
-	awk -v 'm='^$m '$1 == m {print $2}' defs | sort -u > syms
+for(m in `{comm -12 differ members}){
+	awk -v 'm='^$m '$1 == m {print $2}' objs | sort -u > syms
 	loc=`{comm -12 syms ape}
-	if(! ~ $#loc 0){
-		$AR x $A $m || die ar x
+	cp $M/$m $m || die cp
+	if(! ~ $#loc 0)
 		$OBJCOPY `{for(s in $loc) echo '--localize-symbol='^$s} $m || die objcopy
-		$AR r $A $m || die ar r
-		echo musl-localize: $m: $loc
-		changed=1
-	}
+	$AR r $A $m || die ar r
+	echo musl-localize: $m: $loc
+	changed=1
 }
 if(! ~ $#changed 0)
 	$RANLIB $A || die ranlib

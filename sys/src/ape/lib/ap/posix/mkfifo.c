@@ -7,6 +7,6 @@ mkfifo(const char *, mode_t)	/* GCC port: types as in the prototype, kencc ignor
 {
 #pragma ref path
 #pragma ref mode
-	errno = 0;
+	errno = ENOSYS;	/* 9space: was 0 */
 	return -1;
 }

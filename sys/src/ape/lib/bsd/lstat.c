@@ -21,6 +21,8 @@ symlink(const char *name1, const char *name2)
 ssize_t
 readlink(const char *name, char *buf, size_t size)
 {
+	if(access(name, F_OK) < 0)	/* 9space: ENOENT */
+		return -1;
 	errno = EINVAL;
 	return -1;
 }

@@ -10,7 +10,9 @@
 
 extern int _ptyctl(int, int);	/* tcgetattr.c: the pty's /dev/ptyctlN */
 
-extern sigset_t	_psigblocked;
+#ifdef __GNUC_MINOR__
+extern int	__sigheld(int);		/* gnu/sigmask.c */
+#endif
 
 static struct {
 	char	*msg;	/* just check prefix */
@@ -32,9 +34,9 @@ static struct {
 	{"sys: trap: general protection violation",	SIGSEGV},
 	{"abort",				SIGABRT},
 	{"sys: fp:",				SIGFPE},
+	{"kill",				SIGKILL},	/* 9space: first: what kill(2) sends (_sigstring), kill(1)'s word; exec(2) keeps it */
 	{"exit",				SIGKILL},
 	{"die",					SIGKILL},
-	{"kill",				SIGKILL},
 	{"sys: trap: fault",			SIGSEGV},	/* 9front next generation: 9front's page faults (port/fault.c: "sys: trap: fault read addr=...") */
 	{"sys: trap: bus error",		SIGSEGV},
 	{"sys: trap: address error",		SIGSEGV},
@@ -78,7 +80,7 @@ savenotemsg(char *msg)
 {
 	int pid, i;
 
-	pid = getpid();
+	pid = _procpid();
 	i = (unsigned)pid % Nnotemsg;
 	notemsg[i].pid = 0;
 	strncpy(notemsg[i].msg, msg, ERRMAX-1);
@@ -91,7 +93,7 @@ lastnotemsg(void)
 {
 	int pid, i;
 
-	pid = getpid();
+	pid = _procpid();
 	i = (unsigned)pid % Nnotemsg;
 	return notemsg[i].pid == pid ? notemsg[i].msg : 0;
 }
@@ -130,7 +132,7 @@ winchtell(int on)
 	for(i = 0; i < 3; i++){
 		if((c = _ptyctl(i, 1)) < 0)	/* OWRITE */
 			continue;
-		n = snprintf(buf, sizeof buf, "IOW winch %d %s", getpid(), on ? "on" : "off");
+		n = snprintf(buf, sizeof buf, "IOW winch %d %s", _procpid(), on ? "on" : "off");
 		_WRITE(c, buf, n);
 		_CLOSE(c);
 		break;
@@ -189,7 +191,7 @@ sigsetjmp(sigjmp_buf buf, int savemask)
 	int r;
 
 	buf[0] = savemask;
-	buf[1] = _psigblocked;
+	buf[1] = the mask;
 	return setjmp(&buf[2]);
 }
 */
@@ -206,7 +208,7 @@ sigaction(int sig, const struct sigaction *act, struct sigaction *oact)	/* GCC p
 	}
 	if(oact){
 		oact->sa_handler = _sighdlr[sig];
-		oact->sa_mask = _psigblocked;
+		oact->sa_mask = 0;
 		oact->sa_flags = 0;
 		oact->sa_sigaction = 0;
 		if(_sighdlr[sig] == siginfotramp){
@@ -261,7 +263,9 @@ _apetrapnote(void *u, char *msg)
 }
 
 #ifdef __GNUC_MINOR__
-extern void __pthread_killothers(void) __attribute__((weak));	/* gnu/pthread.c, if linked (as _exit.c) */
+extern void _finishmain(char*);	/* _exit.c */
+extern void __pthread_killthreads(void) __attribute__((weak));	/* gnu/pthread.c, if linked (as _exit.c) */
+extern void __killcopies(void) __attribute__((weak));	/* gnu/buf.c */
 #endif
 
 /* this is registered in _envsetup */
@@ -286,6 +290,13 @@ _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc i
 	for(i = 0; i<NSIGTAB; i++){
 		if(strncmp(msg, sigtab[i].msg, strlen(sigtab[i].msg)) == 0){
 			f = _sighdlr[sigtab[i].num];
+#ifdef __GNUC_MINOR__
+			/* 9space: blocked: kept until it is not (a trap never is) */
+			if((strncmp(msg, "sys: ", 5) != 0 || sigtab[i].num == SIGPIPE) && __sigheld(sigtab[i].num)){
+				_NOTED(0);
+				return 0;
+			}
+#endif
 			if(f == SIG_DFL && (sigtab[i].num == SIGCHLD || sigtab[i].num == SIGWINCH)){	/* GCC port: POSIX's default: ignored */
 				_NOTED(0);
 				return 0;
@@ -303,16 +314,22 @@ _notehandler(void *u, char *msg)	/* GCC port: types as in the prototype, kencc i
 		}
 	}
 	/*
-	 * the atexit functions, then the note's default; not for SIGKILL's
-	 * notes (kill, die, exit), as POSIX: they end the process at once
-	 * (a program killed after its GPU driver died ran Mesa's atexit
-	 * functions, which waited for the driver for ever)
+	 * the note's default: the process ends at once, without its atexit
+	 * functions, as POSIX (9space: 9front ran them, except for SIGKILL's
+	 * notes; a program killed after its GPU driver died waited in Mesa's
+	 * for ever, and so did a child of a program with threads killed
+	 * between fork and exec), but with its other procs: the threads and
+	 * the copy procs of read buffering
 	 */
+#ifdef __GNUC_MINOR__
+	if(__killcopies)
+		__killcopies();
+	if(__pthread_killthreads)
+		__pthread_killthreads();	/* 9space: the program's other threads end too, as _exit ends them (a killed vkcube's threads kept its memory) */
+	_finishmain(msg);
+#else
 	if(i == NSIGTAB || sigtab[i].num != SIGKILL)
 		_doatexits();
-#ifdef __GNUC_MINOR__
-	else if(__pthread_killothers)
-		__pthread_killothers();	/* 9space: the program's other threads end too, as _exit ends them (a killed vkcube's threads kept its memory) */
 #endif
 	_NOTED(1); /* NDFLT */
 	return 0;

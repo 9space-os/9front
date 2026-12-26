@@ -7,9 +7,15 @@
  */
 .globl sigsetjmp
 sigsetjmp:
-	lla	t0, _psigblocked
-	lw	t0, 0(t0)
 	sw	a1, 0(a0)		/* savemask */
+	addi	sp, sp, -16		/* 9space: the thread's mask (gnu/sigmask.c) */
+	sd	a0, 0(sp)
+	sd	ra, 8(sp)
+	call	__sigmask_get
+	mv	t0, a0
+	ld	a0, 0(sp)
+	ld	ra, 8(sp)
+	addi	sp, sp, 16
 	sw	t0, 4(a0)
 	addi	a0, a0, 8
 	/* wet floor */

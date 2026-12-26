@@ -22,6 +22,10 @@ extern "C" {
 
 extern struct passwd *getpwuid(uid_t);
 extern struct passwd *getpwnam(const char *);
+/* 9space: the users of /adm/users in turn (posix/getpwent.c) */
+extern struct passwd *getpwent(void);
+extern void	setpwent(void);
+extern void	endpwent(void);
 
 #ifdef __cplusplus
 }

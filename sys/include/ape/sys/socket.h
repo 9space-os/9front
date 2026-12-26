@@ -229,6 +229,7 @@ struct cmsghdr {
 #define	MSG_CTRUNC	0x8		/* recvmsg: not all of the ancillary data fit */
 #define	MSG_TRUNC	0x20
 #define	MSG_DONTWAIT	0x40		/* recvmsg: EAGAIN when no message is there */
+#define	MSG_WAITALL	0x100		/* 9space: recv: all of the bytes asked for */
 #define	MSG_NOSIGNAL	0x4000		/* taken: no SIGPIPE from sendmsg */
 #define	MSG_CMSG_CLOEXEC	0x40000000	/* received descriptors close on exec */
 
@@ -241,7 +242,7 @@ extern int connect(int, void *, int);
 extern int getpeername(int, void *, int *);
 extern int getsockname(int, void *, int *);
 extern int getsockopt(int, int, int, void *, int *);
-extern int setsockopt(int, int, int, void *, int);
+extern int setsockopt(int, int, int, const void *, int);
 extern int listen(int, int);
 extern int recv(int, void *, int, int);
 extern int recvfrom(int, void *, int, int, void *, int *);

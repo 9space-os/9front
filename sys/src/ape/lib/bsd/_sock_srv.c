@@ -66,6 +66,28 @@ _sock_srvname(char *file, char *path)
 	snprintf(file, Srvname, "/srv/UD.%016llx.%.64s", h, q != NULL ? q+1 : "");
 }
 
+/* 9space: the entry of a connection nobody accepts */
+void
+_sock_unconn(char *name)
+{
+	char file[Srvname];
+
+	_sock_srvtmp(file, name);
+	_REMOVE(file);
+}
+
+/* 9space: the listener's entry in /srv goes (ORCLOSE; another process may have it too: with the last) */
+void
+_sock_srvdone(Rock *r)
+{
+	int fd;
+
+	if((fd = r->srvfd) < 0)
+		return;
+	r->srvfd = -1;
+	_CLOSE(fd);
+}
+
 /* fd as file, a name in /srv */
 int
 _sock_srv(char *file, int fd, int *sfdp)
@@ -78,13 +100,15 @@ _sock_srv(char *file, int fd, int *sfdp)
 
 	/*
 	 * put the fd in /srv; 9front-ng: the entry stays while this process
-	 * does (ORCLOSE on a descriptor kept open, not the programs it
-	 * execs: OCEXEC), as a listening socket's file names a live listener
+	 * does (ORCLOSE on a descriptor kept open; the programs it
+	 * execs have it if they get the listener: sockexec), as a listening socket's file names a live listener
 	 * (a Wayland server's was left after it exited)
 	 */
-	sfd = _CREATE(file, OWRITE|ORCLOSE|OCEXEC, 0666);
+	sfd = _CREATE(file, OWRITE|OCEXEC|(sfdp != NULL ? ORCLOSE : 0), 0666);
 	if(sfd < 0){
 		_syserrno();
+		if(errno == EINTR)	/* 9space */
+			return _sock_srv(file, fd, sfdp);
 		close(fd);
 		return -1;
 	}
@@ -97,11 +121,41 @@ _sock_srv(char *file, int fd, int *sfdp)
 	}
 	close(fd);
 	/*
-	 * a listener keeps it (the entry goes with the process); connect's
-	 * one-time entry the caller closes once the server opened it (one
-	 * descriptor leaked at each connect, APE's close cannot see it)
+	 * 9space: the listener keeps it (Rock.srvfd) till it is closed. A connection's
+	 * (sfdp nil) stays till accept removes it, or the listener that goes
+	 * (sockclose): the client may have written and gone by then
 	 */
 	if(sfdp != NULL)
 		*sfdp = sfd;
+	else
+		_CLOSE(sfd);
 	return 0;
+}
+
+/* 9space: priv.h */
+int
+_sock_open(char *file, int mode)
+{
+	int fd;
+
+	while((fd = open(file, mode)) < 0 && errno == EINTR)
+		;
+	return fd;
+}
+
+int
+_sock_read(int fd, void *v, int n)
+{
+	char *p;
+	int m, r;
+
+	p = v;
+	for(m = 0; m < n; m += r)
+		if((r = read(fd, p+m, n-m)) < 0){
+			if(errno != EINTR)
+				return -1;
+			r = 0;
+		}else if(r == 0)
+			break;
+	return m;
 }

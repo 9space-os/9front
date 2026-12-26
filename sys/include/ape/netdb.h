@@ -128,9 +128,9 @@ struct	addrinfo {
 	struct addrinfo	*ai_next;	/* Pointer to next in list.  */
 };
 
-extern int	getaddrinfo(char *, char *, struct addrinfo *, struct addrinfo **);
+extern int	getaddrinfo(const char *, const char *, const struct addrinfo *, struct addrinfo **);
 extern void	freeaddrinfo(struct addrinfo *);
-extern int	getnameinfo(struct sockaddr *, int, char *, int, char *, int, unsigned int);
+extern int	getnameinfo(const struct sockaddr *, int, char *, int, char *, int, unsigned int);
 extern char	*gai_strerror(int);
 
 /* Possible values for `ai_flags' field in `addrinfo' structure.  */
@@ -143,6 +143,8 @@ extern char	*gai_strerror(int);
 #define AI_NUMERICSERV	0x0400	/* Don't use name resolution.  */
 
 /* getnameinfo flags */
+#define NI_MAXHOST	1025
+#define NI_MAXSERV	32
 #define NI_NOFQDN	0x0001	/* Only the nodename portion of the FQDN is returned for local hosts. */
 #define NI_NUMERICHOST	0x0002	/* The numeric form of the node's address is returned instead of its name. */
 #define NI_NAMEREQD	0x0004	/* Return an error if the node's name cannot be located in the database. */

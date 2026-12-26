@@ -48,12 +48,28 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/mman.h>
+#include <signal.h>
+
+extern int _procpid(void);	/* libap's getpid.c */
+extern int _leaderpid;
 
 /* libap: system calls (plan9/sys9.h), per-proc slots (plan9/callmain.c) */
 extern int _SEMACQUIRE(int *, int);
 extern int _TSEMACQUIRE(int *, unsigned long);
 extern int _SEMRELEASE(int *, int);
 extern void _EXITS(char *);
+extern int _OPEN(const char *, int);
+extern int *(*_dotself)(void);	/* plan9/chdir.c */
+extern void _dotfix(void);
+extern int _CLOSE(int);
+extern long _WRITE(int, const void *, long);
+extern int _SLEEP(long);
+/* sigmask.c */
+extern long __sigmask_get(void);
+extern int __sigchld_iswatcher(int);
+extern long __sigmaskof(int);
+extern void __sigmask_start(long);
 extern void **_privates;
 extern int _nprivates;
 
@@ -87,6 +103,8 @@ struct __pthread {
 	size_t	stacksize;
 	int	pid;
 	int	state;
+	long	sigmask;	/* 9space: its maker's, to begin with */
+	int	dotgen;	/* 9space: the chdirs followed (plan9/chdir.c) */
 	int	done;	/* semaphore: the thread is through */
 	jmp_buf	exitjmp;	/* pthread_exit: back to the proc's stack */
 	struct __ptcb	*cleanup;	/* pthread_cleanup_push's handlers, last first */
@@ -288,6 +306,7 @@ __asm__(
 #endif
 
 static struct __pthread mainthread;
+static pthread_t mainself = &mainthread;	/* 9space: a fork's child: the thread that forked */
 static int mainpid;	/* main's proc */
 static char *privtop;	/* a child's stack, in its own stack segment */
 static struct __pthread *threads;	/* all but main */
@@ -367,7 +386,24 @@ semtimedwait(int *s, clockid_t clock, const struct timespec *abstime)
 __attribute__((constructor)) static void
 mainpidinit(void)
 {
-	mainpid = getpid();
+	mainpid = _procpid();
+	_leaderpid = mainpid;	/* getpid, in every thread */
+}
+
+/*
+ * 9space: for wait (sigchld.c): main's proc, and if there are
+ * other threads
+ */
+int
+__pthread_mainpid(void)
+{
+	return mainpid;
+}
+
+int
+__pthread_threaded(void)
+{
+	return __atomic_load_n(&nthreads, __ATOMIC_SEQ_CST) > 1;
 }
 
 /*
@@ -382,23 +418,23 @@ void
 __pthread_forkchild(void)
 {
 	pthread_t self;
-	struct __ptcb *cleanup;
-	static char tsd[sizeof mainthread.tsd];	/* one fork at a time: the child's own copy */
 
 	self = _privates[0];	/* the forking thread's (the copy of its stack has the slot) */
-	cleanup = NULL;
-	if(self != NULL){
-		memmove(tsd, self->tsd, sizeof tsd);
-		cleanup = self->cleanup;
-	}else
-		memset(tsd, 0, sizeof tsd);
-	mainpid = getpid();
-	memset(&mainthread, 0, sizeof mainthread);
-	memmove(mainthread.tsd, tsd, sizeof tsd);
-	mainthread.cleanup = cleanup;
-	mainthread.pid = mainpid;
-	mainthread.state = Detached;
-	_privates[0] = &mainthread;
+	mainpid = _procpid();
+	_leaderpid = mainpid;
+	if(self == NULL){
+		self = &mainthread;
+		memset(self, 0, sizeof *self);
+	}
+	mainself = self;	/* pthread_self() is the same in the child (POSIX) */
+	self->pid = mainpid;
+	self->state = Detached;
+	self->done = 0;
+	self->wsem = 0;
+	self->signaled = 0;
+	self->cnext = NULL;
+	self->next = NULL;
+	_privates[0] = self;
 	threads = NULL;
 	nthreads = 1;
 	listlock = 0;
@@ -420,11 +456,11 @@ pthread_self(void)
 	int pid;
 
 	t = _privates[0];
-	pid = getpid();
+	pid = _procpid();
 	if(t != NULL && t->pid == pid)
 		return t;
 	if(pid == mainpid || mainpid == 0){
-		t = &mainthread;
+		t = mainself;
 		if(t->pid == 0){
 			t->pid = pid;
 			t->state = Detached;
@@ -469,9 +505,28 @@ killproc(int pid)
  */
 static int exiting;
 
-/* exit: the other threads go too */
+/* the calling proc is main or one of the program's threads: not a child of fork, nor a proc of its own */
+static int
+isthread(pthread_t self)
+{
+	pthread_t t;
+
+	if(self == mainself)
+		return 1;
+	spinlock(&listlock);
+	for(t = threads; t != NULL && t != self; t = t->next)
+		;
+	spinunlock(&listlock);
+	return t != NULL;
+}
+
+/*
+ * exit: the other threads go too; main only if asked: its proc is the one
+ * the parent waits for, and killed it would say so, not the program's
+ * status (__pthread_endmain)
+ */
 static void
-killothers(void)
+killothers(int andmain)
 {
 	pthread_t self, t;
 
@@ -482,21 +537,15 @@ killothers(void)
 	 * struct of its own, on no list), and its exit or _exit must not
 	 * end its parent's threads
 	 */
-	if(self != &mainthread){
-		spinlock(&listlock);
-		for(t = threads; t != NULL && t != self; t = t->next)
-			;
-		spinunlock(&listlock);
-		if(t == NULL)
-			return;
-	}
+	if(!isthread(self))
+		return;
 	__atomic_store_n(&exiting, 1, __ATOMIC_SEQ_CST);
 	spinlock(&listlock);
 	for(t = threads; t != NULL; t = t->next)
 		if(t != self && __atomic_load_n(&t->pid, __ATOMIC_SEQ_CST) != 0)
 			killproc(t->pid);
-	if(self != &mainthread && mainthread.pid != 0)
-		killproc(mainthread.pid);
+	if(andmain && self != mainself && mainself->pid != 0)
+		killproc(mainself->pid);
 	spinunlock(&listlock);
 }
 
@@ -508,7 +557,86 @@ killothers(void)
 void
 __pthread_killothers(void)
 {
-	killothers();
+	killothers(1);
+}
+
+/* 9space: APE's own end of a program: _exit, a signal's default, exit */
+void
+__pthread_killthreads(void)
+{
+	killothers(0);
+}
+
+/*
+ * 9space: a thread ended the program: main's proc ends with the same status.
+ * _finish has set _finishing and the status, in the memory they share, and
+ * main's note handler ends with them at any note (plan9/signal.c); one that
+ * does not take it (it waits in a handler) is killed after 2 s.
+ */
+void
+__pthread_endmain(void)
+{
+	char path[64];
+	int fd, i;
+
+	if(mainself->pid == 0 || pthread_self() == mainself || !isthread(pthread_self()))
+		return;
+	snprintf(path, sizeof path, "/proc/%d/note", mainself->pid);
+	if((fd = _OPEN(path, 1|32)) < 0)	/* OWRITE|OCEXEC */
+		return;
+	_WRITE(fd, "exit", 4);
+	_CLOSE(fd);
+	for(i = 0; i < 200; i++){
+		_SLEEP(i < 10 ? 1 : 10);
+		if((fd = _OPEN(path, 1|32)) < 0)
+			return;
+		_CLOSE(fd);
+	}
+	killproc(mainself->pid);
+}
+
+/*
+ * 9space: a signal for the program came to main, which blocks it: to a
+ * thread that does not (sigmask.c, in a note handler: it does not wait for the
+ * lock); 0 if there is none
+ */
+int
+__pthread_sigforward(int sig)
+{
+	pthread_t t;
+	int pid, zero;
+
+	if(_procpid() != mainpid)
+		return 0;
+	zero = 0;
+	if(!__atomic_compare_exchange_n(&listlock, &zero, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+		return 0;
+	pid = 0;
+	for(t = threads; t != NULL; t = t->next)
+		if(t->pid != 0 && !(__sigmaskof(t->pid) & (2L<<sig)) && !__sigchld_iswatcher(t->pid)){
+			pid = t->pid;
+			break;
+		}
+	spinunlock(&listlock);
+	return pid != 0 && kill(pid, sig) == 0;
+}
+
+int
+pthread_kill(pthread_t t, int sig)
+{
+	if(sig < 0 || sig >= 26)	/* NSIG */
+		return EINVAL;
+	if(t->pid == 0 || t->state == Exited)
+		return t->state == Exited ? 0 : ESRCH;
+	if(sig == 0)
+		return 0;
+	return kill(t->pid, sig) < 0 ? errno : 0;
+}
+
+static int *
+dotself(void)
+{
+	return &pthread_self()->dotgen;
 }
 
 static void
@@ -518,10 +646,65 @@ threadinit(void)
 
 	if(__atomic_exchange_n(&once, 1, __ATOMIC_SEQ_CST))
 		return;
+	if(mainpid == 0)
+		mainpid = _procpid();	/* no constructors: a program of the tree's own build */
+	_leaderpid = mainpid;
 	pthread_self();
 	__atomic_add_fetch(&nthreads, 1, __ATOMIC_SEQ_CST);	/* main */
-	atexit(killothers);
+	atexit(__pthread_killthreads);
+	_dotself = dotself;
 	__isthreaded = 1;	/* 9space: stdio locks its streams from now on (stdio/flockfile.c) */
+}
+
+/*
+ * 9space: a stack from malloc with a page no one may touch at its low end
+ * (segprot(2)), so that running over it is a fault, not another
+ * variable's value; the top is stack+size. Without 9space's kernel
+ * there is no such page (its system call is unknown there: a note).
+ */
+enum { Guard = 4096 };
+
+static char *
+guardpage(char *stack)
+{
+	return (char *)(((uintptr_t)stack + Guard-1) & ~(uintptr_t)(Guard-1));
+}
+
+static int
+hasguard(void)
+{
+	extern int _fdctl(int, char *);
+	static int has;
+	int fd;		/* 32: OREAD|OCEXEC (plan9/sys9.h) */
+
+	if(has == 0){
+		has = -1;
+		if((fd = _OPEN("/dev/null", 32)) >= 0){
+			if(_fdctl(fd, "nocloexec") == 0)	/* dup(3): 9space's */
+				has = 1;
+			_CLOSE(fd);
+		}
+	}
+	return has > 0;
+}
+
+static char *
+newstack(size_t *size)
+{
+	char *p;
+
+	*size += 2*Guard;
+	if((p = malloc(*size)) != NULL && hasguard())
+		mprotect(guardpage(p), Guard, PROT_NONE);
+	return p;
+}
+
+static void
+freestack(char *p)
+{
+	if(p != NULL && hasguard())
+		mprotect(guardpage(p), Guard, PROT_READ|PROT_WRITE);
+	free(p);
 }
 
 /* libgcc's __wrap_main (config/i386/plan9-main.c): main on a stack from
@@ -547,24 +730,26 @@ __plan9_mainstack(int (*main)(int, char **, char **), int argc, char **argv, cha
 {
 	struct Mainargs a;
 	char *stack;
+	size_t size;
 
 	/* once: APE's _apemain, then libgcc's __wrap_main (--wrap=main) */
-	if(mainthread.stack != NULL)
+	if(mainself->stack != NULL)
 		return main(argc, argv, envp);
-	stack = malloc(MAINSTACK);
+	size = MAINSTACK;
+	stack = newstack(&size);
 	if(stack == NULL)
 		return main(argc, argv, envp);
 	/* below this frame (and runon's) the segment is not used again */
 	privtop = (char *)((uintptr_t)((char *)&a - 65536) & ~(uintptr_t)15);
 	threadinit();
-	mainthread.stack = stack;
-	mainthread.stacksize = MAINSTACK;
+	mainself->stack = stack;
+	mainself->stacksize = size;
 	a.main = main;
 	a.argc = argc;
 	a.argv = argv;
 	a.envp = envp;
 	a.ret = 0;
-	__apecompat_runon((void *)((uintptr_t)(stack + MAINSTACK) & ~(uintptr_t)15), runmain, &a);
+	__apecompat_runon((void *)((uintptr_t)(stack + size) & ~(uintptr_t)15), runmain, &a);
 	return a.ret;
 }
 
@@ -600,6 +785,8 @@ threadrun(void *v)
 	pthread_t t = v;
 
 	t->ret = t->fn(t->arg);
+	if(t == mainself)	/* 9space: it forked and this is the child, where it is main */
+		pthread_exit(t->ret);
 	tsdclean(t);
 }
 
@@ -620,7 +807,7 @@ unlist(pthread_t t)
 static void
 freethread(pthread_t t)
 {
-	free(t->stack);
+	freestack(t->stack);
 	free(t);
 }
 
@@ -630,9 +817,10 @@ threadend(pthread_t t)
 {
 	int s;
 
+	__sigmask_start(0);
 	unlist(t);
 	__atomic_sub_fetch(&nthreads, 1, __ATOMIC_SEQ_CST);
-	sempost(&mainthread.done);	/* main's pthread_exit waits for the last */
+	sempost(&mainself->done);	/* main's pthread_exit waits for the last */
 	s = Running;
 	if(__atomic_compare_exchange_n(&t->state, &s, Exited, 0,
 	    __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
@@ -659,7 +847,8 @@ privinit(pthread_t t)
 static void
 threadstarted(pthread_t t)
 {
-	__atomic_store_n(&t->pid, getpid(), __ATOMIC_SEQ_CST);
+	__sigmask_start(t->sigmask);
+	__atomic_store_n(&t->pid, _procpid(), __ATOMIC_SEQ_CST);
 	if(__atomic_load_n(&exiting, __ATOMIC_SEQ_CST))
 		_EXITS(NULL);
 }
@@ -753,7 +942,7 @@ pthread_create(pthread_t *tp, const pthread_attr_t *attr, void *(*fn)(void *), v
 	if(t == NULL)
 		return EAGAIN;
 	if(__plan9_thread_spawn == NULL){
-		t->stack = malloc(size);
+		t->stack = newstack(&size);
 		if(t->stack == NULL){
 			free(t);
 			return EAGAIN;
@@ -762,6 +951,9 @@ pthread_create(pthread_t *tp, const pthread_attr_t *attr, void *(*fn)(void *), v
 	}
 	t->fn = fn;
 	t->arg = arg;
+	t->sigmask = __sigmask_get();
+	_dotfix();	/* 9space: it begins in this thread's directory */
+	t->dotgen = pthread_self()->dotgen;
 	t->state = attr != NULL && attr->__detach == PTHREAD_CREATE_DETACHED ? Detached : Running;
 	spinlock(&listlock);
 	t->next = threads;
@@ -791,7 +983,7 @@ pthread_join(pthread_t t, void **ret)
 {
 	if(t == pthread_self())
 		return EDEADLK;
-	if(t == &mainthread || t->state == Detached)
+	if(t == mainself || t->state == Detached)
 		return EINVAL;
 	semwait(&t->done);
 	if(ret != NULL)
@@ -805,7 +997,7 @@ pthread_detach(pthread_t t)
 {
 	int s;
 
-	if(t == &mainthread)
+	if(t == mainself)
 		return 0;
 	s = Running;
 	if(__atomic_compare_exchange_n(&t->state, &s, Detached, 0,
@@ -832,11 +1024,11 @@ pthread_exit(void *ret)
 		cb->__f(cb->__x);
 	}
 	tsdclean(t);
-	if(t != &mainthread)
+	if(t != mainself)
 		longjmp(t->exitjmp, 1);
-	/* main: the process goes on until the last thread is through */
+	/* main (in a child too that a thread forked): the process goes on until the last thread is through */
 	while(__atomic_load_n(&nthreads, __ATOMIC_SEQ_CST) > 1)
-		semwait(&mainthread.done);
+		semwait(&mainself->done);
 	exit(0);
 }
 
@@ -892,6 +1084,8 @@ pthread_attr_init(pthread_attr_t *a)
 {
 	a->__detach = PTHREAD_CREATE_JOINABLE;
 	a->__stacksize = STACK;
+	a->__guardsize = Guard;
+	a->__stackaddr = NULL;
 	return 0;
 }
 
@@ -930,6 +1124,45 @@ int
 pthread_attr_getstacksize(const pthread_attr_t *a, size_t *size)
 {
 	*size = a->__stacksize;
+	return 0;
+}
+
+/* 9space: kept, not used: every stack has one page */
+int
+pthread_attr_setguardsize(pthread_attr_t *a, size_t size)
+{
+	a->__guardsize = size;
+	return 0;
+}
+
+int
+pthread_attr_getguardsize(const pthread_attr_t *a, size_t *size)
+{
+	*size = a->__guardsize;
+	return 0;
+}
+
+int
+pthread_attr_getstack(const pthread_attr_t *a, void **addr, size_t *size)
+{
+	*addr = a->__stackaddr;
+	*size = a->__stacksize;
+	return 0;
+}
+
+/*
+ * 9space: the thread as it runs (glibc's): its stack with the guard page,
+ * which is the first __guardsize bytes, as there
+ */
+int
+pthread_getattr_np(pthread_t t, pthread_attr_t *a)
+{
+	pthread_attr_init(a);
+	if(t->stack == NULL)
+		return ENOENT;	/* main on the kernel's stack segment, or std's thread */
+	a->__detach = t->state == Detached ? PTHREAD_CREATE_DETACHED : PTHREAD_CREATE_JOINABLE;
+	a->__stackaddr = guardpage(t->stack);
+	a->__stacksize = t->stack + t->stacksize - (char *)a->__stackaddr;
 	return 0;
 }
 
@@ -1515,7 +1748,8 @@ pthread_sigmask(int how, const sigset_t *set, sigset_t *old)
 int
 pthread_getcpuclockid(pthread_t t, clockid_t *id)
 {
-	(void)t;
-	(void)id;
-	return ENOENT;
+	if(t->pid == 0)
+		return ESRCH;
+	*id = 0x40000000 | t->pid;	/* 9space: c99time.c */
+	return 0;
 }

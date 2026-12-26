@@ -15,6 +15,8 @@
 #define SIZEOF_LONG_DOUBLE 16
 #define SIZEOF_SIZE_T 8
 #define HAVE_INT128 1
+/* closures: plan9/closures.c */
+#define FFI_EXEC_STATIC_TRAMP 1
 
 #ifdef HAVE_HIDDEN_VISIBILITY_ATTRIBUTE
 #ifdef LIBFFI_ASM

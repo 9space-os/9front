@@ -5,6 +5,8 @@
 #include <string.h>
 #include <stdio.h>
 
+extern int _procpid(void);	/* libap's getpid.c */
+
 char*
 mktemp(char *template)
 {
@@ -19,7 +21,7 @@ mktemp(char *template)
 	if (n < 6 || strcmp(p, "XXXXXX") != 0) {
 		*template = 0;
 	} else {
-		x = getpid() % 100000;
+		x = _procpid() % 100000;
 		sprintf(p, "%05d", x);
 		p += 5;
 		for(c = 'a'; c <= 'z'; c++) {

@@ -19,6 +19,7 @@
 			"bcopy.c",
 			"bind.c",
 			"connect.c",
+			"dgram.c",
 			"endhostent.c",
 			"ffs.c",
 			"gai_strerror.c",
@@ -62,6 +63,7 @@
 			"strncasecmp.c",
 			"socket.c",
 			"socketpair.c",
+			"sockopt.c",
 			"pty.c",
 			"writev.c"
 		]

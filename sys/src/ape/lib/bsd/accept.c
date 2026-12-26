@@ -14,6 +14,8 @@
 #include <sys/un.h>
 
 #include "priv.h"
+#include "lib.h"
+#include "sys9.h"
 
 int
 accept(int fd, void *a, int *alen)
@@ -26,7 +28,7 @@ accept(int fd, void *a, int *alen)
 
 	r = _sock_findrock(fd, 0);
 	if(r == 0){
-		errno = ENOTSOCK;
+		_sock_not(fd);
 		return -1;
 	}
 
@@ -53,7 +55,7 @@ accept(int fd, void *a, int *alen)
 		if(n <= 0)
 			return -1;
 		name[n] = 0;
-		cfd = open(name, O_RDWR);
+		cfd = _sock_open(name, O_RDWR);
 		if(cfd < 0)
 			return -1;
 
@@ -61,7 +63,9 @@ accept(int fd, void *a, int *alen)
 		if(nfd < 0)
 			return -1;
 
-		if(write(fd, "OK", 2) < 0){
+		while((n = write(fd, "OK", 2)) < 0 && errno == EINTR)
+			;
+		if(n < 0){
 			close(nfd);
 			return -1;
 		}
@@ -75,7 +79,8 @@ accept(int fd, void *a, int *alen)
 
 		for(;;){
 			/* read path to new connection */
-			n = read(fd, name, sizeof(name) - 1);
+			/* 9space: one name: poll's buffer joins those of several clients */
+			n = read(fd, name, Connname);
 			if(n < 0)
 				return -1;
 			if(n == 0){
@@ -87,15 +92,13 @@ accept(int fd, void *a, int *alen)
 
 			/* open new connection */
 			_sock_srvtmp(file, name);
-			nfd = open(file, O_RDWR);
+			nfd = _sock_open(file, O_RDWR);
 			if(nfd < 0)
 				continue;
 
-			/* confirm opening on new connection */
-			if(write(nfd, name, strlen(name)) > 0)
-				break;
-
-			close(nfd);
+			/* 9space: it is ours: its entry is of no more use (connect) */
+			_REMOVE(file);
+			break;
 		}
 
 		nr = _sock_newrock(nfd);

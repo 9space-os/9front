@@ -27,6 +27,8 @@ typedef struct __pthread *pthread_t;
 typedef struct {
 	int	__detach;
 	size_t	__stacksize;
+	size_t	__guardsize;	/* 9space */
+	void	*__stackaddr;
 } pthread_attr_t;
 
 typedef struct {
@@ -185,6 +187,10 @@ extern int	pthread_getcpuclockid(pthread_t, clockid_t *);
 extern int	pthread_key_create(pthread_key_t *, void (*)(void *));
 /* GNU's: the thread's proc named so (its /proc/n/args, as ps shows it) */
 extern int	pthread_setname_np(pthread_t, const char *);
+extern int	pthread_getattr_np(pthread_t, pthread_attr_t *);
+extern int	pthread_attr_getstack(const pthread_attr_t *, void **, size_t *);
+extern int	pthread_attr_setguardsize(pthread_attr_t *, size_t);
+extern int	pthread_attr_getguardsize(const pthread_attr_t *, size_t *);
 extern int	pthread_key_delete(pthread_key_t);
 extern void	*pthread_getspecific(pthread_key_t);
 extern int	pthread_setspecific(pthread_key_t, const void *);

@@ -19,7 +19,8 @@
 			"vendor/src/x86/ffi64.c",
 			"vendor/src/x86/ffiw64.c",
 			"vendor/src/x86/unix64.S",
-			"vendor/src/x86/win64.S"
+			"vendor/src/x86/win64.S",
+			"plan9/closures.c"
 		]
 	}
 ]

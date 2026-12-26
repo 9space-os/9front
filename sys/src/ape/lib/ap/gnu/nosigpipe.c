@@ -12,6 +12,8 @@
 #include <unistd.h>
 #include <errno.h>
 
+extern int _procpid(void);	/* libap's getpid.c */
+
 enum {
 	Nmark = 64,	/* procs writing with MSG_NOSIGNAL at once */
 };
@@ -24,7 +26,7 @@ __nosigpipe_begin(void)
 {
 	int i, pid, zero;
 
-	pid = getpid();
+	pid = _procpid();
 	for(i = 0; i < Nmark; i++){
 		zero = 0;
 		if(__atomic_compare_exchange_n(&marks[i], &zero, pid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
@@ -50,7 +52,7 @@ __nosigpipe(void)
 {
 	int i, pid;
 
-	pid = getpid();
+	pid = _procpid();
 	for(i = 0; i < Nmark; i++)
 		if(__atomic_load_n(&marks[i], __ATOMIC_SEQ_CST) == pid)
 			return 1;

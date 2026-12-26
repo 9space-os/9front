@@ -24,7 +24,12 @@ getpeername(int fd, void *addr, int *alen)	/* GCC port: types as in the prototyp
 
 	r = _sock_findrock(fd, 0);
 	if(r == 0){
-		errno = ENOTSOCK;
+		_sock_not(fd);
+		return -1;
+	}
+
+	if(r->raddr.sa_family == 0 && (r->domain != PF_UNIX || r->other >= 0 || r->listening)){	/* 9space */
+		errno = ENOTCONN;
 		return -1;
 	}
 
@@ -36,6 +41,7 @@ getpeername(int fd, void *addr, int *alen)	/* GCC port: types as in the prototyp
 		len = sizeof(struct sockaddr_in6);
 		break;
 	case PF_UNIX:
+		r->raddr.sa_family = PF_UNIX;	/* 9space: socketpair's has no name */
 		runix = (struct sockaddr_un*)&r->raddr;
 		len = &runix->sun_path[strlen(runix->sun_path)] - (char*)runix;
 		break;

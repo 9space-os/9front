@@ -6,6 +6,7 @@
  * APE's.
  */
 #include <fcntl.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -66,6 +67,10 @@ sysconf(int name)
 	case _SC_NPROCESSORS_CONF:
 	case _SC_NPROCESSORS_ONLN:
 		return nprocs();
+	case _SC_TTY_NAME_MAX:
+		return TTY_NAME_MAX;
+	case _SC_IOV_MAX:
+		return IOV_MAX;
 	case _SC_PAGESIZE:
 		return 4096;
 	case _SC_PHYS_PAGES:{

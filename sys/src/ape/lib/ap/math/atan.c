@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: musl's (../musl) */
 /*
 	floating-point arctangent
 
@@ -84,3 +85,4 @@ atan(double arg)
 		return satan(arg);
 	return -satan(-arg);
 }
+#endif

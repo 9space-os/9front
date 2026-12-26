@@ -14,7 +14,7 @@ getpgrp(void)
 	int n, f, pid;
 	char pgrpbuf[15], fname[30];
 
-	pid = getpid();
+	pid = _procpid();
 	sprintf(fname, "/proc/%d/noteid", pid);
 	f = open(fname, 0);
 	n = read(f, pgrpbuf, sizeof pgrpbuf);

@@ -9,8 +9,8 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
-unsigned long
-inet_addr(char *from)
+in_addr_t
+inet_addr(const char *from)
 {
 	struct in_addr in;
 

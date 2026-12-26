@@ -53,7 +53,7 @@ sockproto(char *proto)
 }
 
 static int
-filladdrinfo(char *s, struct addrinfo *a, struct addrinfo *h)
+filladdrinfo(char *s, struct addrinfo *a, const struct addrinfo *h, const char *node)
 {
 	struct sockaddr sa;
 	char *p, *q;
@@ -82,7 +82,7 @@ filladdrinfo(char *s, struct addrinfo *a, struct addrinfo *h)
 		p = q;
 		q = 0;
 		if((a->ai_family = h->ai_family) == 0)
-			a->ai_family = AF_INET;
+			a->ai_family = sockfamily((char*)node);	/* 9space: cs leaves out the address of "::" too */
 	}
 	if((a->ai_socktype == SOCK_RDM || h->ai_socktype != 0)
 	&& (a->ai_socktype != h->ai_socktype))
@@ -98,11 +98,11 @@ filladdrinfo(char *s, struct addrinfo *a, struct addrinfo *h)
 }
 
 int
-getaddrinfo(char *node, char *serv, struct addrinfo *hints, struct addrinfo **res)
+getaddrinfo(const char *node, const char *serv, const struct addrinfo *hints, struct addrinfo **res)
 {
 	static struct addrinfo nohints;
 	struct addrinfo *a, *head, **tail;
-	char buf[1024], *proto;
+	char buf[1024], *proto, *p;
 	int n, fd, err;
 
 	if(res != 0)
@@ -134,12 +134,23 @@ getaddrinfo(char *node, char *serv, struct addrinfo *hints, struct addrinfo **re
 		}
 		break;
 	case AF_UNSPEC:
+		/* 9space: the kind asked for; "net" gives tcp's addresses alone for a port that has no name */
+		if(hints->ai_socktype == SOCK_STREAM)
+			proto = "tcp";
+		else if(hints->ai_socktype == SOCK_DGRAM)
+			proto = "udp";
+		else if(hints->ai_socktype == SOCK_RDM)
+			proto = "il";
 		break;
 	}
 	if(serv == 0){
 		if(node == 0)
 			return EAI_NONAME;
 		serv = "0";
+	}else if((hints->ai_flags & AI_NUMERICSERV) != 0){	/* 9space: it was not looked at */
+		strtoul(serv, &p, 10);
+		if(*serv < '0' || *serv > '9' || *p != 0)
+			return EAI_NONAME;
 	}
 	if(node == 0){
 		if(hints->ai_flags & AI_PASSIVE)
@@ -173,7 +184,7 @@ getaddrinfo(char *node, char *serv, struct addrinfo *hints, struct addrinfo **re
 			return EAI_MEMORY;
 		}
 		memset(a, 0, sizeof(*a));
-		if((err = filladdrinfo(buf, a, hints)) != 0){
+		if((err = filladdrinfo(buf, a, hints, node)) != 0){
 			freeaddrinfo(a);
 			if(err < 0){
 				freeaddrinfo(head);

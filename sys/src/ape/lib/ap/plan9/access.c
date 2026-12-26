@@ -55,7 +55,7 @@ access(const char *name, int mode)
 			memset(tname, 0, nname+32);
 			memcpy(tname, name, nname);
 			memcpy(tname+nname, "/_AcChAcK", 9);
-			_ultoa(tname+nname+9, getpid());
+			_ultoa(tname+nname+9, _procpid());
 			fd = _CREATE(tname, ORCLOSE, 0666);
 			if(fd < 0){
 				_syserrno();

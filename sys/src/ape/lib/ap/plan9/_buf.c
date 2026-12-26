@@ -117,14 +117,14 @@ Found:
 	b->eof = 0;
 	b->fd = fd;
 	if(_mainpid == -1)
-		_mainpid = getpid();
+		_mainpid = _procpid();
 	if((pid = _RFORK(RFFDG|RFPROC|RFNOWAIT)) == 0){
 		/* copy process ... */
 		if(_muxsid == -1) {
 			_RFORK(RFNOTEG);
 			_muxsid = getpgrp();
 		} else
-			setpgid(getpid(), _muxsid);
+			setpgid(_procpid(), _muxsid);
 		_NOTIFY(copynotehandler);
 		for(i=0; i<OPEN_MAX; i++)
 			if(i!=fd && (_fdinfo[i].flags&FD_ISOPEN))
@@ -454,7 +454,7 @@ _timerproc(void)
 
 	if((timerpid = _RFORK(RFFDG|RFPROC|RFNOWAIT)) == 0){
 		/* timer process */
-		setpgid(getpid(), _muxsid);
+		setpgid(_procpid(), _muxsid);
 		signal(SIGALRM, alarmed);
 		for(i=0; i<OPEN_MAX; i++)
 				_CLOSE(i);
@@ -495,7 +495,7 @@ _resettimer(void)
 void
 _killmuxsid(void)
 {
-	if(_muxsid != -1 && (_mainpid == getpid() || _mainpid == -1))
+	if(_muxsid != -1 && (_mainpid == _procpid() || _mainpid == -1))
 		kill(-_muxsid,SIGTERM);
 }
 

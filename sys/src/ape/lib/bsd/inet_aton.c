@@ -1,6 +1,11 @@
-/* posix */
+/*
+ * 9space: from musl 1.2.6 (src/network/inet_aton.c; MIT, Copyright (c) 2005-2020 Rich
+ * Felker, et al.): 4.3BSD's forms a, a.b, a.b.c and a.b.c.d
+ * (APE's took the last part by the old network classes, and "0.0.0.")
+ */
 #include <sys/types.h>
-#include <unistd.h>
+#include <ctype.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,49 +14,36 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
-#define CLASS(x)	(x[0]>>6)
-
-int
-inet_aton(char *from, struct in_addr *in)
+int inet_aton(const char *s0, struct in_addr *dest)
 {
-	unsigned char *to;
-	unsigned long x;
-	char *p;
+	const char *s = s0;
+	unsigned char *d = (void *)dest;
+	unsigned long a[4] = { 0 };
+	char *z;
 	int i;
 
-	in->s_addr = 0;
-	to = (unsigned char*)&in->s_addr;
-	if(*from == 0)
-		return 0;
-	for(i = 0; i < 4 && *from; i++, from = p){
-		x = strtoul(from, &p, 0);
-		if(x != (unsigned char)x || p == from)
-			return 0;	/* parse error */
-		to[i] = x;
-		if(*p == '.')
-			p++;
-		else if(*p != 0)
-			return 0;	/* parse error */
+	for (i=0; i<4; i++) {
+		a[i] = strtoul(s, &z, 0);
+		if (z==s || (*z && *z != '.') || !isdigit(*s))
+			return 0;
+		if (!*z) break;
+		s=z+1;
 	}
-
-	switch(CLASS(to)){
-	case 0:	/* class A - 1 byte net */
+	if (i==4) return 0;
+	switch (i) {
+	case 0:
+		a[1] = a[0] & 0xffffff;
+		a[0] >>= 24;
 	case 1:
-		if(i == 3){
-			to[3] = to[2];
-			to[2] = to[1];
-			to[1] = 0;
-		} else if (i == 2){
-			to[3] = to[1];
-			to[1] = 0;
-		}
-		break;
-	case 2:	/* class B - 2 byte net */
-		if(i == 3){
-			to[3] = to[2];
-			to[2] = 0;
-		}
-		break;
+		a[2] = a[1] & 0xffff;
+		a[1] >>= 16;
+	case 2:
+		a[3] = a[2] & 0xff;
+		a[2] >>= 8;
+	}
+	for (i=0; i<4; i++) {
+		if (a[i] > 255) return 0;
+		d[i] = a[i];
 	}
 	return 1;
 }

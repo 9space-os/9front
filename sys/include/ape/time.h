@@ -28,6 +28,10 @@ struct tm {
 	int	tm_wday;
 	int	tm_yday;
 	int	tm_isdst;
+#if defined(__GNUC__) || defined(_APE_GNU)
+	long	tm_gmtoff;	/* 9space: POSIX.1-2024: seconds east of UTC, the zone's name */
+	const char	*tm_zone;
+#endif
 };
 
 #ifdef __cplusplus
@@ -87,6 +91,9 @@ extern "C" {
 extern int	clock_gettime(clockid_t, struct timespec *);
 extern int	clock_getres(clockid_t, struct timespec *);
 extern int	timespec_get(struct timespec *, int);
+extern time_t	timegm(struct tm *);	/* 9space: gnu/calendar.c */
+extern char	*strptime(const char *, const char *, struct tm *);
+extern char	*asctime_r(const struct tm *, char *);
 #ifdef __cplusplus
 }
 #endif

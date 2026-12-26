@@ -1,69 +1,59 @@
+/*
+ * 9space: the users of /adm/users, one a call (users(6): id:name:leader:members).
+ * Was /etc/passwd, which Plan 9 has not. The entry is getpwnam's, so both say the
+ * same; without the file (gefs) the logged-in user alone, as there.
+ */
 #include <stdio.h>
-#include <pwd.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <pwd.h>
 
-static char PASSWD[]	= "/etc/passwd";
-static FILE *pwf = NULL;
-static char line[BUFSIZ+2];
-static struct passwd passwd;
+static FILE	*pwf;
+static int	selfdone;
 
 void
 setpwent(void)
 {
-	if( pwf == NULL )
-		pwf = fopen( PASSWD, "r" );
-	else
-		rewind( pwf );
+	if(pwf != NULL)
+		rewind(pwf);
+	selfdone = 0;
 }
 
 void
 endpwent(void)
 {
-	if( pwf != NULL ){
-		fclose( pwf );
-		pwf = NULL;
-	}
+	if(pwf != NULL)
+		fclose(pwf);
+	pwf = NULL;
+	selfdone = 0;
 }
 
-static char *
-pwskip(char *p)
-{
-	while( *p && *p != ':' && *p != '\n' )
-		++p;
-	if( *p ) *p++ = 0;
-	else p[1] = 0;
-	return(p);
-}
-
-struct passwd *
-pwdecode(char *p)
-{
-	passwd.pw_name = p;
-	p = pwskip(p);
-	p = pwskip(p); /* passwd */
-	passwd.pw_uid = atoi(p);
-	p = pwskip(p);
-	passwd.pw_gid = atoi(p);
-	p = pwskip(p); /* comment */
-	p = pwskip(p); /* gecos */
-	passwd.pw_dir = p;
-	p = pwskip(p);
-	passwd.pw_shell = p;
-	pwskip(p);
-	return(&passwd);
-}
-
-struct passwd *
+struct passwd*
 getpwent(void)
 {
-	register char *p;
+	static char line[8192];
+	struct passwd *pw;
+	char *name, *e;
+	int c;
 
-	if (pwf == NULL) {
-		if( (pwf = fopen( PASSWD, "r" )) == NULL )
-			return(0);
+	if(pwf == NULL && (pwf = fopen("/adm/users", "r")) == NULL){
+		if(selfdone || (name = getlogin()) == NULL)
+			return NULL;
+		selfdone = 1;
+		return getpwnam(name);
 	}
-	p = fgets(line, BUFSIZ, pwf);
-	if (p==NULL)
-		return(0);
-	return pwdecode (p);
+	while(fgets(line, sizeof line, pwf) != NULL){
+		if(strchr(line, '\n') == NULL)
+			while((c = getc(pwf)) != EOF && c != '\n')
+				;	/* a long member list */
+		if(line[0] == '#' || (name = strchr(line, ':')) == NULL)
+			continue;
+		if((e = strchr(++name, ':')) == NULL)
+			continue;
+		*e = 0;
+		if((pw = getpwnam(name)) != NULL)
+			return pw;
+	}
+	return NULL;
 }

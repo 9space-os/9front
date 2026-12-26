@@ -50,7 +50,7 @@ notecont(Ureg *u, char *s)
 #define JMPBUFPC 1
 #define JMPBUFSP 0
 
-extern sigset_t	_psigblocked;
+extern void	__sigmask_set(long);	/* 9space: ../gnu/sigmask.c, ../plan9/sigprocmask.c */
 
 void
 siglongjmp(sigjmp_buf j, int ret)
@@ -58,7 +58,7 @@ siglongjmp(sigjmp_buf j, int ret)
 	struct Ureg *u;
 
 	if(j[0])
-		_psigblocked = j[1];
+		__sigmask_set(j[1]);
 	if(nstack == 0 || pcstack[nstack-1].u->sp > j[2+JMPBUFSP])
 		longjmp(j+2, ret);
 	u = pcstack[nstack-1].u;

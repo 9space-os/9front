@@ -16,7 +16,7 @@
 #include "priv.h"
 
 void*
-_sock_inip(struct sockaddr *a)
+_sock_inip(const struct sockaddr *a)
 {
 	switch(a->sa_family){
 	case AF_INET:
@@ -28,7 +28,7 @@ _sock_inip(struct sockaddr *a)
 }
 
 int
-_sock_inport(struct sockaddr *a)
+_sock_inport(const struct sockaddr *a)
 {
 	switch(a->sa_family){
 	case AF_INET:
@@ -88,7 +88,11 @@ _sock_inaddr(int af, char *ip, char *port, void *a, int *alen)
 		if(port != 0 && *port != 0)
 			in->sin6_port = htons(atoi(port));
 		if(ip != 0 && *ip != 0)
-			inet_pton(af, ip, &in->sin6_addr);
+			if(strchr(ip, ':') == 0){	/* 9space: Plan 9 writes ::ffff:1.2.3.4 so */
+				in->sin6_addr.s6_addr[10] = in->sin6_addr.s6_addr[11] = 0xff;
+				inet_pton(AF_INET, ip, &in->sin6_addr.s6_addr[12]);
+			}else
+				inet_pton(af, ip, &in->sin6_addr);
 	}
 	if(alen != 0)
 		*alen = len;
@@ -140,4 +144,41 @@ _sock_inaddr2string(Rock *r, char *dest, int dlen)
 	snprintf(d, dend-d, "%d", port);
 
 	return dest;
+}
+
+/*
+ * 9space: the socket's own address in r->addr, the size returned. One bound to any address
+ * keeps that one until it is connected (IP(3) names an address of the machine's
+ * for it after "bind", and listen would have announced that alone)
+ */
+int
+_sock_inlocal(Rock *r)
+{
+	union {
+		struct sockaddr sa;
+		struct sockaddr_in in;
+		struct sockaddr_in6 in6;
+	} a;
+	int len;
+
+	memset(&a, 0, sizeof a);
+	len = 0;
+	_sock_ingetaddr(r, &a, &len, "local");
+	if(r->addr.sa_family == 0){
+		r->addr.sa_family = r->domain;
+		if(r->raddr.sa_family == 0 && len != 0){	/* not bound */
+			_sock_inaddr(r->domain, 0, 0, &r->addr, &len);
+			return len;
+		}
+	}
+	if(len == 0)
+		return r->domain == PF_INET6 ? sizeof a.in6 : sizeof a.in;
+	if(r->raddr.sa_family == 0 && _sock_inisany(r->domain, _sock_inip(&r->addr))){
+		if(r->domain == PF_INET6)
+			((struct sockaddr_in6*)&r->addr)->sin6_port = a.in6.sin6_port;
+		else
+			((struct sockaddr_in*)&r->addr)->sin_port = a.in.sin_port;
+	}else
+		memmove(&r->addr, &a, len);
+	return len;
 }

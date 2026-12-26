@@ -50,16 +50,10 @@ FILE *_IO_reopen(const char *name, const char *mode, FILE *f){
 		}
 		break;
 	case 'a':
-		f->fd=open(name, (*mode == '+'? O_RDWR: O_WRONLY));
-		if(f->fd<0) {
-			f->fd=creat(name, 0666);
-			/* for O_RDWR, have to creat, close, open */
-			if(*mode == '+' && f->fd >= 0) {
-				close(f->fd);
-				f->fd=open(name, O_RDWR);
-			}
-		}
-		lseek(f->fd, 0L, 2);
+		/* 9space: O_APPEND: write goes to the end (threads: plan9/write.c); a directory is no file to create */
+		f->fd=open(name, (*mode == '+'? O_RDWR: O_WRONLY)|O_CREAT|O_APPEND, 0666);
+		if(f->fd >= 0)	/* 9space: open's errno stays */
+			lseek(f->fd, 0L, 2);
 		break;
 	}
 

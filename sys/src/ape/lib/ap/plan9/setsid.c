@@ -10,5 +10,6 @@ setsid(void)
 		return -1;
 	}
 	_sessleader = 1;
+	setpgid(0, 0);	/* 9space: the group's number is the leader's pid: kill(-pid) */
 	return getpgrp();
 }

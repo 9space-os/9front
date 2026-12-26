@@ -120,6 +120,7 @@ extern pid_t vfork(void);
 extern char *getlogin(void);
 extern char *cuserid(char *);
 extern char *ttyname(int);
+extern int ttyname_r(int, char *, size_t);	/* 9space */
 extern int isatty(int);
 extern long sysconf(int);
 #ifdef __TYPES_H
@@ -218,6 +219,7 @@ extern int	optind, opterr, optopt;
 #define _POSIX_MONOTONIC_CLOCK		200809L
 #define _POSIX_CLOCK_SELECTION		200809L
 #define _POSIX_THREADS			200809L
+#define _POSIX_THREAD_ATTR_STACKSIZE	200809L
 #define _POSIX_TIMEOUTS			200809L
 #define _POSIX_READER_WRITER_LOCKS	200809L
 
@@ -237,9 +239,11 @@ extern int	getlogin_r(char *, size_t) __asm__("__posix_getlogin_r");
 #define _SC_NPROCESSORS_CONF	83
 #define _SC_NPROCESSORS_ONLN	84
 #define _SC_PHYS_PAGES		85
+#define _SC_IOV_MAX		60
 /* unknown to APE's sysconf: -1 */
 #define _SC_GETPW_R_SIZE_MAX	1000
 #define _SC_GETGR_R_SIZE_MAX	1001
+#define _SC_TTY_NAME_MAX	1002	/* 9space: ttyname_r */
 
 #ifdef __cplusplus
 extern "C" {
@@ -257,7 +261,7 @@ extern int	fchownat(int, const char *, uid_t, gid_t, int);	/* ap/gnu/at.c */
 /* ap/gnu/posix.c: a write is done when the file server answers it (fsync:
  * APE's fails);
  * note groups, not sessions (getsid, getpgid: the pid); Plan 9 gives files away
- * only through wstat by their owner (fchown: no change, no error); libbsd's
+ * only through wstat by their owner (fchown: plan9/chown.c); libbsd's
  * gethostname */
 extern int	fsync(int) __asm__("__apecompat_fsync");
 extern int	fdatasync(int);

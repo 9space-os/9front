@@ -1,6 +1,6 @@
 /*
  * APE (GCC port): <sched.h>: sched_yield (libap,
- * ap/gnu/time.c).
+ * ap/gnu/calendar.c).
  */
 #ifndef __APE_SCHED
 #define __APE_SCHED

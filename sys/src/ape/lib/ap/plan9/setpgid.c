@@ -11,9 +11,9 @@ setpgid(pid_t pid, pid_t pgid)
 	char buf[50], fname[30];
 
 	if(pid == 0)
-		pid = getpid();
+		pid = _procpid();
 	if(pgid == 0)
-		pgid = getpgrp();
+		pgid = pid;	/* 9space: a group of its own, as POSIX (it was the one it had) */
 	sprintf(fname, "/proc/%d/noteid", pid);
 	f = open(fname, 1);
 	if(f < 0) {

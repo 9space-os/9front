@@ -1,3 +1,5 @@
+/* 9space: kencc's; with gcc libap has musl's (../../musl, sys/src/build/gen/genmusl.py), exact to the last bit or nearly */
+#ifndef __GNUC_MINOR__
 /* floating-point mod function without infinity or NaN checking */
 #include <math.h>
 double
@@ -25,3 +27,4 @@ fmod (double x, double y)
 		r = -r;
 	return r;
 }
+#endif

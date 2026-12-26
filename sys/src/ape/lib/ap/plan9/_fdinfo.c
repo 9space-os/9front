@@ -20,6 +20,31 @@ __fdsocket(int fd)
 		_fdinfo[fd].flags |= FD_ISSOCK;
 }
 
+/* 9space: UDP sockets: libbsd's dgram.c, called by read and write for them */
+int (*_sockread)(int, void*, size_t);
+int (*_sockwrite)(int, const void*, size_t);
+
+void
+__fddgram(int fd)
+{
+	if(fd >= 0 && fd < OPEN_MAX)
+		_fdinfo[fd].flags |= FD_DGRAM;
+}
+
+/* 9space: an open socket */
+int
+__fdissocket(int fd)
+{
+	return fd >= 0 && fd < OPEN_MAX && (_fdinfo[fd].flags & (FD_ISOPEN|FD_ISSOCK)) == (FD_ISOPEN|FD_ISSOCK);
+}
+
+/* 9space: an open socket that an exec does not close (libbsd's socket.c) */
+int
+__issocket(int fd)
+{
+	return fd >= 0 && fd < OPEN_MAX && (_fdinfo[fd].flags & (FD_ISOPEN|FD_ISSOCK|FD_CLOEXEC)) == (FD_ISOPEN|FD_ISSOCK);
+}
+
 /*
    called from _envsetup, either with the value of the environment
    variable _fdinfo (from s to se-1), or with s==0 if there was no _fdinfo
@@ -50,7 +75,7 @@ readprocfdinit(void)
 	char *s, *nexts;
 
 	strcpy(name, "/proc/");
-	_ultoa(name+6, getpid());
+	_ultoa(name+6, _procpid());
 	strcat(name, "/fd");
 	pfd = _OPEN(name, OREAD);
 	if(pfd < 0)

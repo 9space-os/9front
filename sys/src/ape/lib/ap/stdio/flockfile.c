@@ -23,6 +23,8 @@
 #include <lock.h>
 #include <stdint.h>
 
+extern int _procpid(void);	/* libap's getpid.c */
+
 extern int _SEMACQUIRE(int *, int);
 extern int _SEMRELEASE(int *, int);
 
@@ -147,7 +149,7 @@ flockfile(FILE *f)
 	int me;
 
 	l = flockof(f);
-	me = getpid();
+	me = _procpid();
 	if(l->owner == me){
 		l->count++;
 		return;
@@ -164,7 +166,7 @@ ftrylockfile(FILE *f)
 	int me;
 
 	l = flockof(f);
-	me = getpid();
+	me = _procpid();
 	if(l->owner == me){
 		l->count++;
 		return 0;
@@ -182,7 +184,7 @@ funlockfile(FILE *f)
 	Flock *l;
 
 	l = flockof(f);
-	if(l->owner != getpid() || l->count <= 0)
+	if(l->owner != _procpid() || l->count <= 0)
 		return;	/* not the holder's: POSIX leaves it undefined */
 	if(--l->count == 0){
 		l->owner = 0;

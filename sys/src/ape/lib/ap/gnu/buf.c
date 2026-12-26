@@ -68,7 +68,18 @@ struct Buf {
 	int	room;		/* its semaphore */
 	int	datawait;	/* a reader waits for data */
 	int	data_;		/* its semaphore */
-	unsigned char	data[PERFDMAX];
+	int	watch;		/* 9space: a pipe (_isdirect): the proc only waits for data */
+	int	gone;		/* it has ended, unused */
+	int	armed;		/* and does now; it waits for the next time by room */
+	int	msg;		/* 9space: datagrams, each with its length (an int) before it */
+	int	size;		/* 9space: of data */
+	int	most;		/* 9space: read at once */
+	unsigned char	data[PERFDMAX];	/* and more for datagrams */
+};
+
+enum {
+	Msgmost = 65536+52,	/* a datagram with udp(3)'s headers */
+	Msgsize = 2*(Msgmost+sizeof(int)),
 };
 
 typedef struct Waiter Waiter;
@@ -76,6 +87,8 @@ struct Waiter {
 	int	sem;
 	Waiter	*next;
 };
+
+void __killcopies(void);
 
 static Lock lk;
 static Waiter *waiters;
@@ -87,7 +100,7 @@ static int mainpid = -1;	/* of the copy procs' program */
 void
 _killmuxsid(void)
 {
-	if(_muxsid != -1 && (mainpid == getpid() || mainpid == -1))
+	if(_muxsid != -1 && (mainpid == _procpid() || mainpid == -1))
 		kill(-_muxsid, SIGTERM);
 }
 
@@ -129,14 +142,21 @@ killpid(int pid)
 static void
 killcopies(void)
 {
+	__killcopies();
+}
+
+/* 9space: also when a signal ends the program (plan9/signal.c), which runs no atexit function */
+void
+__killcopies(void)
+{
 	Buf *b;
 	int i;
 
-	if(getpid() != mainpid)
+	if(_procpid() != mainpid)
 		return;
 	for(i = 0; i < OPEN_MAX; i++){
 		b = (Buf *)_fdinfo[i].buf;
-		if((_fdinfo[i].flags&FD_BUFFERED) && b != NULL && !b->eof && b->pid > 0)
+		if((_fdinfo[i].flags&FD_BUFFERED) && b != NULL && !b->eof && !b->gone && b->pid > 0)
 			killpid(b->pid);
 	}
 }
@@ -191,6 +211,52 @@ closeothers(int keep)
 		free(d);
 }
 
+/* 9space: tells the polls when there is something to read at b->fd, each time it is armed */
+static void
+watchproc(Buf *b)
+{
+	char name[32], err[ERRMAX];
+	int ctl;
+
+	strcpy(name, "#d/");
+	strcpy(_ultoa(name+3, b->fd), "ctl");
+	ctl = _OPEN(name, 1|32);	/* OWRITE|OCEXEC */
+	for(;;){
+		/*
+		 * nobody polls: it ends, startwatch makes another. A program that is
+		 * gone (_exit, a kill) would leave it here for ever
+		 */
+		if(_TSEMACQUIRE(&b->room, 2000) <= 0){
+			lock(&lk);
+			if(b->closed || !b->armed){
+				b->gone = 1;
+				unlock(&lk);
+				return;
+			}
+			unlock(&lk);
+			continue;
+		}
+		if(b->closed)
+			return;
+		while(_WRITE(ctl, "waitdata", 8) < 0 && !b->closed){
+			err[0] = 0;
+			_ERRSTR(err, sizeof err);
+			if(strcmp(err, "interrupted") != 0){
+				_SLEEP(1);
+				break;
+			}
+		}
+		lock(&lk);
+		b->armed = 0;
+		if(b->closed){
+			unlock(&lk);
+			return;
+		}
+		wakeall(b);
+		unlock(&lk);
+	}
+}
+
 static void
 copyproc(void *v)
 {
@@ -199,6 +265,10 @@ copyproc(void *v)
 
 	b = v;
 	closeothers(b->fd);
+	if(b->watch){
+		watchproc(b);
+		return;
+	}
 	for(;;){
 		lock(&lk);
 		if(b->closed){
@@ -207,7 +277,7 @@ copyproc(void *v)
 		}
 		if(b->r == b->w)
 			b->r = b->w = 0;
-		if(PERFDMAX - b->w < READMAX){
+		if(b->size - b->w < b->most + (b->msg ? sizeof(int) : 0)){
 			b->roomwait = 1;
 			unlock(&lk);
 			semwait(&b->room);
@@ -220,7 +290,7 @@ copyproc(void *v)
 		 */
 		nzeros = 0;
 		do
-			n = _READ(b->fd, b->data + b->w, READMAX);
+			n = _READ(b->fd, b->data + b->w + (b->msg ? sizeof(int) : 0), b->most);
 		while(n == 0 && ++nzeros < 3 && !b->closed);
 		lock(&lk);
 		if(b->closed){
@@ -229,8 +299,13 @@ copyproc(void *v)
 		}
 		if(n <= 0)
 			b->eof = 1;
-		else
+		else{
+			if(b->msg){
+				memcpy(b->data + b->w, &n, sizeof(int));
+				b->w += sizeof(int);
+			}
 			b->w += n;
+		}
 		wakeall(b);
 		unlock(&lk);
 		if(n <= 0)
@@ -290,6 +365,113 @@ samefile(int i, int fd, int type, unsigned int dev, unsigned long long path, int
 		return 1;
 	ob = (Buf *)_fdinfo[i].buf;
 	return isstream && ob != NULL && ob->type == type && ob->dev == dev && ob->path == path;
+}
+
+/*
+ * 9space: fd is a pipe's end and the kernel tells of its data (dup(3)): it stays in
+ * the pipe until it is read. A copy proc took it from the other processes
+ * that have the pipe (a child of fork that polled what its parent reads).
+ */
+int
+_isdirect(int fd)
+{
+	extern int _fdctl(int, char*);
+	char err[ERRMAX];
+	Fdinfo *f;
+	Dir *d;
+	int r;
+
+	f = &_fdinfo[fd];
+	if(f->flags&(FD_DIRECT|FD_COPIED))
+		return (f->flags&FD_DIRECT) != 0;
+	if(f->flags&FD_BUFFERED){	/* by a dup of it (_startbuf, _dupbuf) */
+		lock(&lk);
+		if(f->buf != NULL && ((Buf *)f->buf)->watch)
+			f->flags |= FD_DIRECT;
+		unlock(&lk);
+		return (f->flags&FD_DIRECT) != 0;
+	}
+	if((f->flags&(FD_ISOPEN|FD_BUFFEREDX|FD_DGRAM)) != FD_ISOPEN)
+		return 0;
+	r = 0;
+	if((d = _dirfstat(fd)) != NULL){
+		r = d->type == '|';
+		free(d);
+	}
+	if(r && _fdctl(fd, "data") < 0){
+		err[0] = 0;
+		_ERRSTR(err, sizeof err);
+		r = strcmp(err, "would block") == 0 || strstr(err, "hungup") != NULL;
+	}
+	lock(&lk);
+	if(f->flags&FD_ISOPEN)
+		f->flags |= r ? FD_DIRECT : FD_COPIED;
+	unlock(&lk);
+	return r;
+}
+
+/* 9space: read, or peek at, a pipe of _isdirect's */
+int
+_directread(int fd, void *buf, int n, int noblock, int peek)
+{
+	extern int _fdctl(int, char*);
+	char name[32];
+	int ctl, r;
+
+	strcpy(name, "#d/");
+	strcpy(_ultoa(name+3, fd), "ctl");
+	for(;;){
+		if(!noblock && _fdctl(fd, "waitdata") < 0){
+			_syserrno();
+			return -1;
+		}
+		ctl = _OPEN(name, 2|32);	/* ORDWR|OCEXEC */
+		if(ctl < 0){
+			_syserrno();
+			return -1;
+		}
+		r = _WRITE(ctl, peek ? "peek" : "take", 4);
+		if(r >= 0)
+			r = _READ(ctl, buf, n);
+		if(r < 0)
+			_syserrno();
+		_CLOSE(ctl);
+		if(r >= 0 || noblock || errno != EAGAIN)
+			return r;
+	}
+}
+
+/* 9space: bytes read ahead for fd (fstat) */
+int
+_bufn(int fd)
+{
+	Buf *b;
+	int n;
+
+	n = 0;
+	lock(&lk);
+	b = (Buf *)_fdinfo[fd].buf;
+	if((_fdinfo[fd].flags&FD_BUFFERED) && b != NULL)
+		n = b->w - b->r;
+	unlock(&lk);
+	return n;
+}
+
+static Buf*
+newbuf(Fdinfo *f)
+{
+	Buf *b;
+	int msg;
+
+	msg = (f->flags&FD_DGRAM) != 0;
+	b = calloc(1, sizeof *b + (msg ? Msgsize : 0));
+	if(b != NULL){
+		b->msg = msg;
+		b->watch = (f->flags&FD_DIRECT) != 0;
+		b->size = msg ? Msgsize : PERFDMAX;
+		b->most = msg ? Msgmost : READMAX;
+	}
+	return b;
 }
 
 /* fd read through a copy proc from now on; -1 if it cannot be */
@@ -368,7 +550,7 @@ _startbuf(int fd)
 				free(others);
 				return 0;
 			}
-			b = calloc(1, sizeof *b);
+			b = newbuf(f);
 			if(b == NULL){
 				unlock(&lk);
 				free(others);
@@ -395,7 +577,7 @@ _startbuf(int fd)
 		unlock(&lk);
 		return 0;
 	}
-	b = calloc(1, sizeof *b);
+	b = newbuf(f);
 	if(b == NULL){
 		unlock(&lk);
 		errno = ENOMEM;
@@ -408,7 +590,7 @@ made:
 	f->buf = (Muxbuf *)b;
 	f->flags |= FD_BUFFERED;
 	if(mainpid == -1){
-		mainpid = getpid();
+		mainpid = _procpid();
 		atexit(killcopies);
 	}
 	unlock(&lk);
@@ -432,16 +614,37 @@ made:
 }
 
 /* fd is closed: its copy proc goes, after the last descriptor sharing it */
+/* 9space: until proc pid, killed, is gone; 0: it is not after a second */
+static int
+waitgone(int pid)
+{
+	char path[32];
+	int fd, i;
+
+	if(pid <= 0)
+		return 0;
+	snprintf(path, sizeof path, "/proc/%d/status", pid);
+	for(i = 0; i < 1000; i++){
+		if((fd = _OPEN(path, 0|32)) < 0)	/* OREAD|OCEXEC */
+			return 1;
+		_CLOSE(fd);
+		_SLEEP(i < 20 ? 0 : 1);
+	}
+	return 0;
+}
+
 void
 _closebuf(int fd)
 {
 	Buf *b;
 	int done;
 
-	b = (Buf *)_fdinfo[fd].buf;
-	if(b == NULL)
-		return;
 	lock(&lk);
+	b = (Buf *)_fdinfo[fd].buf;
+	if(b == NULL){
+		unlock(&lk);
+		return;
+	}
 	if(--b->ref > 0){
 		/* 9front-ng: other descriptors of the stream read through it still */
 		unlock(&lk);
@@ -449,7 +652,7 @@ _closebuf(int fd)
 		return;
 	}
 	b->closed = 1;
-	done = b->eof;
+	done = b->eof || b->gone;
 	if(b->roomwait){
 		b->roomwait = 0;
 		_SEMRELEASE(&b->room, 1);
@@ -462,15 +665,37 @@ _closebuf(int fd)
 		free(b);
 		return;
 	}
-	/* a copy proc in a read: killed; its buffer stays (it might still write) */
+	/*
+	 * a copy proc in a read: killed. 9space: and waited for: until it is gone it has
+	 * the pipe or connection open, whose other side wrote on without an error
+	 */
 	killpid(b->pid);
+	if(waitgone(b->pid))
+		free(b);	/* else it stays (it might still write) */
 }
 
 /* read(2) of a buffered fd; noblock: none if there is no data */
+static int readbuf(int, void *, int, int, int);
+
 int
 _readbuf(int fd, void *addr, int nwant, int noblock)
 {
+	return readbuf(fd, addr, nwant, noblock, 0);
+}
+
+/* 9space: recv's MSG_PEEK: the data stays */
+int
+_peekbuf(int fd, void *addr, int nwant, int noblock)
+{
+	return readbuf(fd, addr, nwant, noblock, 1);
+}
+
+static int
+readbuf(int fd, void *addr, int nwant, int noblock, int peek)
+{
+	int len, tries;
 	Buf *b;
+	Dir *d;
 	int n;
 
 	b = (Buf *)_fdinfo[fd].buf;
@@ -478,6 +703,7 @@ _readbuf(int fd, void *addr, int nwant, int noblock)
 		errno = EBADF;
 		return -1;
 	}
+	tries = 0;
 	lock(&lk);
 	for(;;){
 		n = b->w - b->r;
@@ -485,6 +711,19 @@ _readbuf(int fd, void *addr, int nwant, int noblock)
 			break;
 		if(noblock){
 			unlock(&lk);
+			/*
+			 * 9space: data the kernel has is the copy proc's any moment: none is
+			 * said only when there is none (readers until EAGAIN take all)
+			 */
+			if(tries++ < 100 && (d = _dirfstat(fd)) != NULL){
+				len = d->length > 0 && d->type != 'M';
+				free(d);
+				if(len || tries == 1){
+					_SLEEP(tries > 2);
+					lock(&lk);
+					continue;
+				}
+			}
 			errno = EAGAIN;
 			return -1;
 		}
@@ -493,10 +732,22 @@ _readbuf(int fd, void *addr, int nwant, int noblock)
 		semwait(&b->data_);
 		lock(&lk);
 	}
-	if(n > nwant)
-		n = nwant;
-	memcpy(addr, b->data + b->r, n);
-	b->r += n;
+	if(b->msg && n > 0){	/* one datagram; what does not fit is lost, as POSIX has it */
+		memcpy(&len, b->data + b->r, sizeof(int));
+		n = len < nwant ? len : nwant;
+		memcpy(addr, b->data + b->r + sizeof(int), n);
+		len += sizeof(int);
+	}else{
+		if(n > nwant)
+			n = nwant;
+		memcpy(addr, b->data + b->r, n);
+		len = n;
+	}
+	if(peek){
+		unlock(&lk);
+		return n;
+	}
+	b->r += len;
 	if(b->r == b->w && b->roomwait){
 		b->r = b->w = 0;
 		b->roomwait = 0;
@@ -531,9 +782,148 @@ msnow(void)
 }
 
 /* called with lk */
+/*
+ * 9space: which of the descriptors asked for writing have no room (dup(3)):
+ * their number
+ */
+static int
+checkroom(struct pollfd *fds, nfds_t n)
+{
+	extern int _fdctl(int, char*);
+	Fdinfo *f;
+	char err[ERRMAX];
+	nfds_t i;
+	int full;
+
+	full = 0;
+	for(i = 0; i < n; i++){
+		if(fds[i].fd < 0 || fds[i].fd >= OPEN_MAX || !(fds[i].events & (POLLOUT|POLLWRNORM|POLLWRBAND)))
+			continue;
+		f = &_fdinfo[fds[i].fd];
+		if((f->flags & (FD_ISOPEN|FD_ALLROOM)) != FD_ISOPEN)
+			continue;
+		err[0] = 0;
+		_ERRSTR(err, sizeof err);
+		if(_fdctl(fds[i].fd, "room") == 0)
+			f->flags &= ~FD_NOROOM;
+		else{
+			err[0] = 0;
+			_ERRSTR(err, sizeof err);
+			if(strcmp(err, "would block") == 0){
+				f->flags |= FD_NOROOM;
+				full++;
+			}else
+				f->flags |= FD_ALLROOM;
+		}
+	}
+	return full;
+}
+
+/* 9space: asks the kernel about the pipes: revents says, for ready */
+static void
+checkdata(struct pollfd *fds, nfds_t n)
+{
+	extern int _fdctl(int, char*);
+	char err[ERRMAX];
+	nfds_t i;
+
+	for(i = 0; i < n; i++){
+		fds[i].revents = 0;
+		if(fds[i].fd < 0 || fds[i].fd >= OPEN_MAX || !(fds[i].events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI))
+		|| (_fdinfo[fds[i].fd].flags&(FD_ISOPEN|FD_DIRECT)) != (FD_ISOPEN|FD_DIRECT))
+			continue;
+		if(_fdctl(fds[i].fd, "data") == 0){
+			fds[i].revents = POLLIN;
+			continue;
+		}
+		err[0] = 0;
+		_ERRSTR(err, sizeof err);
+		if(strstr(err, "hungup") != NULL)
+			fds[i].revents = POLLIN|POLLHUP;
+	}
+}
+
+/* 9space: a pipe that poll waits for and no proc waits at */
+static int
+unwatched(struct pollfd *p)
+{
+	Fdinfo *f;
+
+	if(p->fd < 0 || p->fd >= OPEN_MAX || !(p->events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI)))
+		return 0;
+	f = &_fdinfo[p->fd];
+	if((f->flags&(FD_ISOPEN|FD_DIRECT)) != (FD_ISOPEN|FD_DIRECT))
+		return 0;
+	return (f->flags&FD_BUFFERED) == 0 || (f->buf != NULL && ((Buf *)f->buf)->gone);
+}
+
+/* called with lk */
+static int
+needwatch(struct pollfd *fds, nfds_t n)
+{
+	nfds_t i;
+
+	for(i = 0; i < n; i++)
+		if(unwatched(&fds[i]))
+			return 1;
+	return 0;
+}
+
+/* procs that wait at the pipes; -1 with errno */
+static int
+startwatch(struct pollfd *fds, nfds_t n)
+{
+	nfds_t i;
+	Buf *b;
+	int k;
+
+	for(i = 0; i < n; i++){
+		lock(&lk);
+		if(!unwatched(&fds[i])){
+			unlock(&lk);
+			continue;
+		}
+		b = NULL;
+		if(_fdinfo[fds[i].fd].flags&FD_BUFFERED){
+			/* its proc has ended: another, on a buffer of its own */
+			b = (Buf *)_fdinfo[fds[i].fd].buf;
+			for(k = 0; k < OPEN_MAX; k++)
+				if((_fdinfo[k].flags&FD_BUFFERED) && (Buf *)_fdinfo[k].buf == b){
+					_fdinfo[k].flags &= ~FD_BUFFERED;
+					_fdinfo[k].buf = NULL;
+				}
+		}
+		unlock(&lk);
+		free(b);
+		if(_startbuf(fds[i].fd) < 0 && errno != EBADF)
+			return -1;
+	}
+	return 0;
+}
+
+/* called with lk: and they do wait */
+static void
+arm(struct pollfd *fds, nfds_t n)
+{
+	nfds_t i;
+	Buf *b;
+
+	for(i = 0; i < n; i++){
+		if(fds[i].fd < 0 || fds[i].fd >= OPEN_MAX || !(fds[i].events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI))
+		|| (_fdinfo[fds[i].fd].flags&FD_BUFFERED) == 0)
+			continue;
+		b = (Buf *)_fdinfo[fds[i].fd].buf;
+		if(b != NULL && b->watch && !b->armed){
+			b->armed = 1;
+			_SEMRELEASE(&b->room, 1);
+		}
+	}
+}
+
 static int
 ready(struct pollfd *fds, nfds_t n)
 {
+	int in;
 	nfds_t i;
 	int c;
 	Fdinfo *f;
@@ -541,6 +931,7 @@ ready(struct pollfd *fds, nfds_t n)
 
 	c = 0;
 	for(i = 0; i < n; i++){
+		in = fds[i].revents;	/* checkdata's */
 		fds[i].revents = 0;
 		if(fds[i].fd < 0)
 			continue;
@@ -550,10 +941,15 @@ ready(struct pollfd *fds, nfds_t n)
 			continue;
 		}
 		f = &_fdinfo[fds[i].fd];
-		/* writing: assumed ready, as APE's select */
-		fds[i].revents |= fds[i].events & (POLLOUT|POLLWRNORM|POLLWRBAND);
+		/* writing: ready but for a full pipe or connection (checkroom) */
+		if(!(f->flags & (FD_NOROOM|FD_TIMERFD)))
+			fds[i].revents |= fds[i].events & (POLLOUT|POLLWRNORM|POLLWRBAND);
 		b = (Buf *)f->buf;
-		if((f->flags&FD_BUFFERED) && b != NULL){
+		if(f->flags&FD_DIRECT){
+			if(in & POLLIN)
+				fds[i].revents |= fds[i].events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI);
+			fds[i].revents |= in & POLLHUP;
+		}else if((f->flags&FD_BUFFERED) && b != NULL){
 			if(b->w > b->r || b->eof)
 				fds[i].revents |= fds[i].events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI);
 			if(b->eof && b->w == b->r)
@@ -565,18 +961,85 @@ ready(struct pollfd *fds, nfds_t n)
 	return c;
 }
 
+/*
+ * 9space: data the kernel has for a descriptor that is not said to be readable: its
+ * copy proc is about to bring it (a pipe's or connection's length are the bytes
+ * waiting). Asked where poll would return without them: at once, or as
+ * the same descriptor can be written.
+ */
+static int
+coming(struct pollfd *fds, nfds_t n)
+{
+	Dir *d;
+	nfds_t i;
+	int r;
+
+	for(i = 0; i < n; i++){
+		if(fds[i].fd < 0 || (fds[i].events & (POLLIN|POLLRDNORM)) == 0
+		|| (fds[i].revents & (POLLIN|POLLRDNORM|POLLHUP|POLLNVAL))
+		|| (_fdinfo[fds[i].fd].flags&FD_DIRECT)
+		)
+			continue;
+		if((d = _dirfstat(fds[i].fd)) == NULL)
+			continue;
+		r = d->length > 0;
+		free(d);
+		if(r)
+			return 1;
+	}
+	return 0;
+}
+
+static int poll1(struct pollfd *, nfds_t, int);
+
+/* 9space: timerfds (epoll.c) are readable when their time comes: no longer than that in poll1 */
 int
 poll(struct pollfd *fds, nfds_t n, int ms)
+{
+	extern long long __timerfdnext(int);
+	long long deadline, ns, next;
+	nfds_t i;
+	int r, timers, wait;
+
+	deadline = ms > 0 ? msnow() + ms : 0;
+	for(;;){
+		timers = 0;
+		next = -1;
+		for(i = 0; i < n; i++)
+			if(fds[i].fd >= 0 && fds[i].fd < OPEN_MAX && (_fdinfo[fds[i].fd].flags&(FD_ISOPEN|FD_TIMERFD)) == (FD_ISOPEN|FD_TIMERFD)){
+				ns = __timerfdnext(fds[i].fd);
+				if(ns > 0){
+					timers = 1;
+					ns = (ns + 999999)/1000000;
+					if(next < 0 || ns < next)
+						next = ns;
+				}
+			}
+		wait = ms;
+		if(ms > 0){
+			ns = deadline - msnow();
+			wait = ns > 0 ? ns : 0;
+		}
+		if(!timers || (wait >= 0 && wait <= next))
+			return poll1(fds, n, wait);
+		if((r = poll1(fds, n, next)) != 0)
+			return r;
+	}
+}
+
+static int
+poll1(struct pollfd *fds, nfds_t n, int ms)
 {
 	nfds_t i;
 	Waiter *w, **l;
 	long long deadline, left;
-	int c, r;
+	int c, r, full, tick, tries;
 
 	for(i = 0; i < n; i++)
 		if(fds[i].fd >= 0 && fds[i].fd < OPEN_MAX
 		&& (fds[i].events & (POLLIN|POLLRDNORM|POLLRDBAND|POLLPRI))
-		&& (_fdinfo[fds[i].fd].flags&(FD_ISOPEN|FD_BUFFERED)) == FD_ISOPEN)
+		&& (_fdinfo[fds[i].fd].flags&(FD_ISOPEN|FD_BUFFERED)) == FD_ISOPEN
+		&& !_isdirect(fds[i].fd))
 			if(_startbuf(fds[i].fd) < 0)
 				return -1;
 	deadline = ms > 0 ? msnow() + ms : 0;
@@ -586,27 +1049,48 @@ poll(struct pollfd *fds, nfds_t n, int ms)
 	 * copy procs have copies of it)
 	 */
 	w = NULL;
+	tick = 1;
+	tries = 0;
 	for(;;){
+		full = checkroom(fds, n);	/* nobody tells when there is room: asked again, every 1 to 16 ms */
+		checkdata(fds, n);
 		lock(&lk);
 		c = ready(fds, n);
 		if(c > 0 || ms == 0){
 			unlock(&lk);
+			if(tries < 20 && coming(fds, n)){
+				_SLEEP(tries++ < 10 ? 0 : 1);
+				continue;
+			}
 			free(w);
 			return c;
 		}
-		if(w == NULL && (w = malloc(sizeof *w)) == NULL){
+		if(w == NULL || needwatch(fds, n)){
+			/* looked at again after: data may come while lk is free */
 			unlock(&lk);
-			errno = ENOMEM;
-			return -1;
+			if(startwatch(fds, n) < 0){
+				free(w);
+				return -1;
+			}
+			if(w == NULL && (w = malloc(sizeof *w)) == NULL){
+				errno = ENOMEM;
+				return -1;
+			}
+			continue;
 		}
 		w->sem = 0;
 		w->next = waiters;
 		waiters = w;
+		arm(fds, n);
 		unlock(&lk);
-		if(ms < 0)
+		if(ms < 0 && full == 0)
 			r = _SEMACQUIRE(&w->sem, 1);
 		else{
-			left = deadline - msnow();
+			left = ms < 0 ? tick : deadline - msnow();
+			if(full && left > tick)
+				left = tick;
+			if(tick < 16)
+				tick *= 2;
 			r = left > 0 ? _TSEMACQUIRE(&w->sem, left) : 0;
 		}
 		lock(&lk);
@@ -622,6 +1106,7 @@ poll(struct pollfd *fds, nfds_t n, int ms)
 			return -1;
 		}
 		if(r == 0 && ms > 0 && msnow() >= deadline){
+			checkdata(fds, n);
 			lock(&lk);
 			c = ready(fds, n);
 			unlock(&lk);
@@ -656,6 +1141,11 @@ select(int nfds, fd_set *rfds, fd_set *wfds, fd_set *efds, struct timeval *tv)
 	c = poll(p, n, ms);
 	if(c < 0)
 		return -1;
+	for(i = 0; i < n; i++)
+		if(p[i].revents & POLLNVAL){	/* 9space: as POSIX */
+			errno = EBADF;
+			return -1;
+		}
 	if(rfds)
 		FD_ZERO(rfds);
 	if(wfds)

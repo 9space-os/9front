@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <string.h>
 #include <fcntl.h>
@@ -111,7 +112,7 @@ winchproc(int n, int pgrp)
 {
 	char sn[16], sp[16], *argv[4];
 
-	switch(_RFORK(RFPROC|RFFDG|RFNOWAIT)){	/* its own copy of the files: ptywinch drops them */
+	switch(_RFORK(RFPROC|RFFDG|RFNOWAIT|RFNOTEG)){	/* its own copy of the files: ptywinch drops them; an interrupt before it has its own note group killed it */
 	case 0:
 		break;
 	default:
@@ -143,11 +144,11 @@ setctty(int fd)
 		_syserrno();
 		return -1;
 	}
-	snprintf(buf, sizeof buf, "IOW note %d", getpid());
+	snprintf(buf, sizeof buf, "IOW note %d", _procpid());
 	if(ptyctl(fd, buf) < 0)
 		return -1;
 	reopencons(fd);
-	winchproc(n, getpid());
+	winchproc(n, _procpid());
 	return 0;
 }
 
@@ -163,7 +164,8 @@ winsize(int fd, struct ptywinsize *w, int set)
 		return ptyctl(fd, buf);
 	}
 	if((c = _ptyctl(fd, 0)) < 0){
-		errno = ENOTTY;
+		if(fcntl(fd, F_GETFD) >= 0)	/* 9space: else EBADF */
+			errno = ENOTTY;
 		return -1;
 	}
 	n = _READ(c, buf, sizeof buf - 1);
@@ -190,9 +192,16 @@ winsize(int fd, struct ptywinsize *w, int set)
 }
 
 int
-ioctl(int fd, unsigned long request, void* arg)
+ioctl(int fd, unsigned long request, ...)
 {
 	struct stat d;
+	va_list va;
+	void *arg;
+
+	/* every request here that has an argument has a pointer */
+	va_start(va, request);
+	arg = va_arg(va, void*);
+	va_end(va);
 
 	if(request == FIONREAD) {
 		if(fstat(fd, &d) < 0) {

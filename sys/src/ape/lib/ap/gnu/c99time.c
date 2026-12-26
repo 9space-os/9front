@@ -11,6 +11,8 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <sched.h>
 #include <stdint.h>
 #include <sys/times.h>
@@ -111,6 +113,23 @@ clock_gettime(clockid_t id, struct timespec *ts)
 		nstots((uint64_t)(t.tms_utime + t.tms_stime) * (1000000000 / hz), ts);
 		return 0;
 	}
+	if(id & 0x40000000){	/* 9space: pthread_getcpuclockid's: the proc's user and system time, /proc/n/status */
+		char buf[128];
+		unsigned long long user;
+		int fd, n;
+
+		snprintf(buf, sizeof buf, "/proc/%d/status", id & ~0x40000000);
+		if((fd = open(buf, O_RDONLY|O_CLOEXEC)) >= 0){
+			n = read(fd, buf, sizeof buf - 1);
+			close(fd);
+			if(n >= 28+28+12+2*12){	/* name, user, state, then the times in ms */
+				buf[28+28+12+2*12] = 0;
+				user = strtoull(buf+28+28+12, NULL, 10);	/* a blank between them */
+				nstots((strtoull(buf+28+28+12+12, NULL, 10) + user) * 1000000, ts);
+				return 0;
+			}
+		}
+	}
 	errno = EINVAL;
 	return -1;
 }
@@ -133,10 +152,13 @@ clock_getres(clockid_t id, struct timespec *ts)
 		return 0;
 	case CLOCK_PROCESS_CPUTIME_ID:
 	case CLOCK_THREAD_CPUTIME_ID:
+	cputime:
 		if(ts != NULL)
 			nstots(1000000000 / sysconf(_SC_CLK_TCK), ts);
 		return 0;
 	}
+	if(id & 0x40000000)
+		goto cputime;
 	errno = EINVAL;
 	return -1;
 }

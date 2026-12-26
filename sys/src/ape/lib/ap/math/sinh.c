@@ -1,3 +1,5 @@
+/* 9space: kencc's; with gcc libap has musl's (../../musl, sys/src/build/gen/genmusl.py), exact to the last bit or nearly */
+#ifndef __GNUC_MINOR__
 /*
 	sinh(arg) returns the hyperbolic sine of its floating-
 	point argument.
@@ -69,3 +71,4 @@ cosh(double arg)
 	}
 	return (exp(arg) + exp(-arg))/2;
 }
+#endif

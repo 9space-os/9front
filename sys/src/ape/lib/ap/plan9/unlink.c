@@ -12,6 +12,32 @@
  * BUG: errno mapping
  */
 
+/*
+ * 9space: a name in a directory that may not be searched: POSIX says EACCES. A walk
+ * of several names that stops there says only that the file does not exist (walk(5): an
+ * error for the first name alone); programs that remove trees mend the
+ * mode on EACCES and take ENOENT for done.
+ */
+void
+_searcherrno(const char *path)
+{
+	Dir *d;
+	char *p, *s;
+
+	if(errno != ENOENT || (s = strdup(path)) == 0)
+		return;
+	p = strrchr(s, '/');
+	if(p != 0 && p != s && p[1] != 0){
+		*p = 0;
+		if((d = _dirstat(s)) != nil){
+			if((d->mode & DMDIR) && (d->mode & 0111) == 0)
+				errno = EACCES;
+			free(d);
+		}
+	}
+	free(s);
+}
+
 int
 unlink(const char *path)
 {
@@ -24,6 +50,12 @@ unlink(const char *path)
 	/* if the file is already open, make it close-on-exec (and rename to qid) */
 	if((db1 = _dirstat(path)) == nil) {
 		_syserrno();
+		_searcherrno(path);
+		return -1;
+	}
+	if(db1->mode & DMDIR){	/* 9space: POSIX: rmdir's (it removed an empty one) */
+		free(db1);
+		errno = EISDIR;
 		return -1;
 	}
 	n = -1;

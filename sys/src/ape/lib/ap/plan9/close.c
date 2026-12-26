@@ -4,17 +4,24 @@
 #include <errno.h>
 #include "sys9.h"
 
+extern int __fdissocket(int);	/* _fdinfo.c */
+int	(*_sockclose)(int);	/* 9space: libbsd's: a socket is about to be closed; what _sockclosed wants after it, or 0 */
+void	(*_sockclosed)(int);
+
 int
 close(int d)
 {
-	int n;
+	int n, w;
 	Fdinfo *f;
 
 	n = -1;
+	w = 0;
 	f = &_fdinfo[d];
 	if(d<0 || d>=OPEN_MAX || !(f->flags&FD_ISOPEN))
 		errno = EBADF;
 	else{
+		if(_sockclose != NULL && __fdissocket(d))
+			w = _sockclose(d);
 		if(f->flags&(FD_BUFFERED|FD_BUFFEREDX)) {
 			if(f->flags&FD_BUFFERED)
 				_closebuf(d);
@@ -31,6 +38,8 @@ close(int d)
 		n = _CLOSE(d);
 		if(n < 0)
 			_syserrno();
+		if(w != 0)
+			_sockclosed(w);
 	}
 	return n;
 }

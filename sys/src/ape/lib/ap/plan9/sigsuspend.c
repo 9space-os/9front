@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: ../gnu/sigmask.c */
 #include <signal.h>
 #include <errno.h>
 
@@ -22,3 +23,4 @@ sigwait(const sigset_t *, int *)
 {
 	return ENOSYS;
 }
+#endif

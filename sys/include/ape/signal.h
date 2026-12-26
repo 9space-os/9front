@@ -82,6 +82,8 @@ typedef struct __siginfo {
 	int	si_uid;
 	void	*si_addr;
 	int	si_status;
+	int	si_errno;	/* 9space: POSIX's; 0 */
+	long	si_band;
 } siginfo_t;
 #define SA_ONSTACK	0x08000000
 #define SA_RESETHAND	0x80000000
@@ -139,7 +141,7 @@ extern int sigprocmask(int, sigset_t *, sigset_t *);
 extern int sigpending(sigset_t *);
 extern int sigsuspend(const sigset_t *);
 extern int sigaltstack(const stack_t *, stack_t *);
-extern int sigwait(const sigset_t *, int *);	/* 9space: declared; ENOSYS (plan9/sigsuspend.c) */
+extern int sigwait(const sigset_t *, int *);	/* 9space: gnu/sigmask.c; kencc's: ENOSYS */
 
 #ifdef __cplusplus
 }
@@ -152,6 +154,7 @@ extern int sigwait(const sigset_t *, int *);	/* 9space: declared; ENOSYS (plan9/
 #ifndef __cplusplus
 extern int kill(int, int);
 #endif
+extern int killpg(int, int);	/* 9space */
 /* GCC port: no real-time signals (SIGRTMIN above SIGRTMAX); SIGRTMAX the highest signal, as Linux's */
 #define SIGRTMIN	25
 #define SIGRTMAX	24
@@ -192,6 +195,14 @@ extern int	sigaction(int, const struct sigaction *, struct sigaction *);
 extern "C" {
 #endif
 extern int	pthread_sigmask(int, const sigset_t *, sigset_t *);
+/* 9space: gnu/sigmask.c, pthread.c */
+struct timespec;
+struct __pthread;	/* pthread_t is a pointer to it */
+#ifdef _POSIX_SOURCE
+extern int	sigtimedwait(const sigset_t *, siginfo_t *, const struct timespec *);
+extern int	sigwaitinfo(const sigset_t *, siginfo_t *);
+#endif
+extern int	pthread_kill(struct __pthread *, int);
 #ifdef __cplusplus
 }
 #endif

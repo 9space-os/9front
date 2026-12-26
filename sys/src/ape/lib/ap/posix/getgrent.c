@@ -1,64 +1,58 @@
+/*
+ * 9space: the groups of /adm/users: every user of Plan 9 is a group too
+ * (users(6)). Was /etc/group. The entry is getgrnam's.
+ */
 #include <stdio.h>
-#include <grp.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <grp.h>
 
-#define	CL	':'
-#define	CM	','
-#define	NL	'\n'
-#define	MAXGRP	100
-
-static char GROUP[] = "/etc/group";
-static FILE *grf = NULL;
-static char line[BUFSIZ+1];
-static struct group group;
-static char *gr_mem[MAXGRP];
+static FILE	*grf;
+static int	selfdone;
 
 void
-setgrent()
+setgrent(void)
 {
-	if( !grf )
-		grf = fopen( GROUP, "r" );
-	else
-		rewind( grf );
+	if(grf != NULL)
+		rewind(grf);
+	selfdone = 0;
 }
 
 void
-endgrent()
+endgrent(void)
 {
-	if( grf ){
-		fclose( grf );
-		grf = NULL;
-	}
+	if(grf != NULL)
+		fclose(grf);
+	grf = NULL;
+	selfdone = 0;
 }
 
-static char *
-grskip(register char *p, register c)
+struct group*
+getgrent(void)
 {
-	while( *p && *p != c ) ++p;
-	if( *p ) *p++ = 0;
-	return( p );
-}
+	static char line[8192];
+	struct group *gr;
+	char *name, *e;
+	int c;
 
-struct group *
-getgrent()
-{
-	register char *p, **q;
-
-	if( !grf && !(grf = fopen( GROUP, "r" )) )
-		return(NULL);
-	if( !(p = fgets( line, BUFSIZ, grf )) )
-		return(NULL);
-	group.gr_name = p;
-	p = grskip(p,CL); /* passwd */
-	group.gr_gid = atoi(p = grskip(p,CL));
-	group.gr_mem = gr_mem;
-	p = grskip(p,CL);
-	grskip(p,NL);
-	q = gr_mem;
-	while( *p ){
-		*q++ = p;
-		p = grskip(p,CM);
+	if(grf == NULL && (grf = fopen("/adm/users", "r")) == NULL){
+		if(selfdone || (name = getlogin()) == NULL)
+			return NULL;
+		selfdone = 1;
+		return getgrnam(name);
 	}
-	*q = NULL;
-	return( &group );
+	while(fgets(line, sizeof line, grf) != NULL){
+		if(strchr(line, '\n') == NULL)
+			while((c = getc(grf)) != EOF && c != '\n')
+				;	/* a long member list */
+		if(line[0] == '#' || (name = strchr(line, ':')) == NULL)
+			continue;
+		if((e = strchr(++name, ':')) == NULL)
+			continue;
+		*e = 0;
+		if((gr = getgrnam(name)) != NULL)
+			return gr;
+	}
+	return NULL;
 }

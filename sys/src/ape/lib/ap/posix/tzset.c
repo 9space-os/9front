@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: ../gnu/calendar.c */
 #include <stdlib.h>
 #include <sys/types.h>
 #include <fcntl.h>
@@ -62,3 +63,4 @@ nodst:
 	free(env);
 	return;
 }
+#endif

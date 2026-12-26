@@ -30,6 +30,7 @@ static struct errmap {
 	{EPERM,	"inappropriate use of fd"},
 	{EINVAL,	"bad arg in system call"},
 	{EBUSY,	"device or object already in use"},
+	{EAGAIN,	"would block"},	/* 9space: dup(3) */
 	{EIO,		"i/o error"},
 	{EIO,		"read or write too large"},
 	{EIO,		"read or write too small"},
@@ -78,6 +79,10 @@ static struct errmap {
 	{EINVAL,	"open/create -- unknown mode"},
 	{ENOTDIR,	"walk -- in a non-directory"},
 	{ENOTDIR,	"create -- in a non-directory"},
+	{ENOTDIR,	"create in non-directory"},	/* 9space: ext4srv */
+	{EISDIR,	"is a directory"},
+	{EISDIR,	"create without DMDIR"},	/* 9space: open(2) of "name/" with O_CREAT */
+	{ENOSPC,	"no space"},
 	{EIO,		"phase error -- cannot happen"},
 	{EEXIST,	"create -- file exists"},
 	{EEXIST,	"file already exists"},	/* 9space: the kernel's Eexist (a create with OEXCL: mkdir) */
@@ -97,6 +102,9 @@ static struct errmap {
 
 	/* GCC port branch: from lib9p (srv.c): a walk to a missing file in ramfs and other lib9p servers */
 	{ENOENT,	"file not found"},
+	{ENOENT,	"no parent"},	/* 9space: lib9p: removed meanwhile */
+	{ENOENT,	"empty file name"},	/* 9space: open or stat of "" */
+	{ENETUNREACH,	"no route"},	/* 9space: ip(3) */
 
 	/* from sockets */
 	{ENOTSOCK,	"not a socket"},
@@ -106,6 +114,7 @@ static struct errmap {
 	{ENOBUFS,	"insufficient buffer space"},
 	{EOPNOTSUPP,	"operation not supported"},
 	{EADDRINUSE,	"address in use"},
+	{EADDRNOTAVAIL,	"not a local IP address"},	/* 9space */
 	{EGREG,		"unnamed error message"},
 };
 

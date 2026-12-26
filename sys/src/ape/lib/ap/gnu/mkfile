@@ -9,6 +9,7 @@ OFILES=\
 	asprintf.$O\
 	at.$O\
 	buf.$O\
+	calendar.$O\
 	c11threads.$O\
 	c99stdio.$O\
 	c99time.$O\
@@ -21,17 +22,21 @@ OFILES=\
 	gnuext.$O\
 	hwcap.$O\
 	inttypes.$O\
+	langinfo.$O\
 	mman.$O\
 	multibyte.$O\
 	native.$O\
 	newlocale.$O\
 	nosigpipe.$O\
+	openpty.$O\
 	posix.$O\
 	pread.$O\
 	pthread.$O\
 	realpath.$O\
+	rusage.$O\
 	semaphore.$O\
 	sigchld.$O\
+	sigmask.$O\
 	stdlib.$O\
 	string.$O\
 	syslog.$O\

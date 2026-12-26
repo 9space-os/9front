@@ -6,7 +6,7 @@
  * the signal #define'd as i in signal.h is inluded.
  */
 
-#define BITSIG(s) (2<<(s))
+#define BITSIG(s) ((unsigned)(s) <= 29 ? 2<<(s) : 0)	/* 9space: signal 44 was 12, by the shift */
 
 /*
  * the signals there are, as their bits (it was their numbers or'ed:

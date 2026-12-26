@@ -21,16 +21,21 @@ static char exitstatus[ERRMAX];
 /* 9space: _exit ends a C program's other pthreads too, as exit does by
  * its atexit function (gnu/pthread.c, if linked; gcc's only: kencc's
  * programs have none) */
-extern void __pthread_killothers(void) __attribute__((weak));
+extern void __pthread_killthreads(void) __attribute__((weak));
+extern void __pthread_endmain(void) __attribute__((weak));
 #endif
+
+void (*_sockexit)(void);	/* 9space: libbsd's (socket.c), if the program has sockets */
 
 _Noreturn void
 _exit(int status)
 {
 #ifdef __GNUC_MINOR__
-	if(__pthread_killothers)
-		__pthread_killothers();
+	if(__pthread_killthreads)
+		__pthread_killthreads();
 #endif
+	if(_sockexit)
+		_sockexit();
 	_finish(status, 0);
 }
 
@@ -54,9 +59,25 @@ _finish(int status, char *term)
 #ifdef __GNUC_MINOR__
 	if(__plan9_exit)
 		__plan9_exit(exitstatus);
+	if(__pthread_endmain)
+		__pthread_endmain();	/* 9space: called by another thread: main's proc has the status */
 #endif
 	_EXITS(exitstatus);
 }
+
+#ifdef __GNUC_MINOR__
+/* 9space: a note ends the calling thread (signal.c): main's proc, which the parent waits for, ends of it too */
+void
+_finishmain(char *note)
+{
+	if(__pthread_endmain == 0 || _finishing)
+		return;
+	_finishing = 1;
+	strncpy(exitstatus, note, ERRMAX);
+	exitstatus[ERRMAX-1] = '\0';
+	__pthread_endmain();
+}
+#endif
 
 /* emulate: return p+sprintf(p, "%uld", v) */
 #define IDIGIT 15

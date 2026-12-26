@@ -599,7 +599,7 @@ shminherited(uintptr_t va, size_t len)
 	long r;
 	int fd, n, m, found;
 
-	snprintf(path, sizeof path, "#p/%d/segment", getpid());
+	snprintf(path, sizeof path, "#p/%d/segment", _procpid());
 	if((fd = _OPEN(path, OREAD9)) < 0)
 		return 0;
 	m = 16384;
@@ -645,11 +645,20 @@ shmfind(void *p)
 	return s;
 }
 
-/* the size ftruncate gave a memfd */
+/* the size ftruncate gave: for fstat, in every process (segment(3)'s size), and the seals */
 static void
 sealsize(char *name, off_t length)
 {
 	Seal *sl;
+	char path[160], buf[32];
+	int fd, n;
+
+	snprintf(path, sizeof path, "#g/%s/ctl", name);
+	if((fd = _OPEN(path, OWRITE9)) >= 0){
+		n = snprintf(buf, sizeof buf, "size %llu", (unsigned long long)length);
+		_PWRITE(fd, buf, n, 0);	/* 9front's has none */
+		_CLOSE(fd);
+	}
 
 	lock(&lk);
 	if((sl = sealof(name)) != NULL)
@@ -776,7 +785,7 @@ shmmap(int fd, size_t len, off_t off, int writable)
 	}
 	lock(&lk);
 	for(s = shms; s != NULL; s = s->next)
-		if(strcmp(s->name, name) == 0){
+		if(strcmp(s->name, name) == 0 && (uintptr_t)s->base == va){	/* the address: not one unlinked since, of the same name */
 			s->ref++;
 			unlock(&lk);
 			return s->base + off;
@@ -878,7 +887,7 @@ memfd_create(const char *name, unsigned int flags)
 	lock(&lk);
 	n = memfdn++;
 	unlock(&lk);
-	snprintf(path, sizeof path, "#g/ape.memfd.%d.%d", getpid(), n);
+	snprintf(path, sizeof path, "#g/ape.memfd.%d.%d", _procpid(), n);
 	fd = _CREATE(path, OREAD9|ORCLOSE9, DMDIR9|0600);
 	if(fd >= 0 && segmode(path, 0600) < 0){
 		_CLOSE(fd);	/* ORCLOSE: the segment goes with it */
@@ -886,7 +895,7 @@ memfd_create(const char *name, unsigned int flags)
 	}
 	fd = shmfd(fd, flags & MFD_CLOEXEC);
 	if(fd >= 0 && (sl = malloc(sizeof *sl)) != NULL){
-		snprintf(sl->name, sizeof sl->name, "ape.memfd.%d.%d", getpid(), n);
+		snprintf(sl->name, sizeof sl->name, "ape.memfd.%d.%d", _procpid(), n);
 		sl->seals = flags & (MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) ? 0 : F_SEAL_SEAL;
 		sl->size = 0;
 		lock(&lk);

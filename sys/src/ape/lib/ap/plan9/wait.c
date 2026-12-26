@@ -70,6 +70,8 @@ waitstatus(Waitmsg *w)
 		}
 		if(*bp == 0)
 			bp = w->msg;
+		while(*bp == ' ')	/* 9space: "prog pid: string", as the kernel writes it: a signal's name was not known */
+			bp++;
 		r = strtol(bp, &ep, 10);
 		if(*ep == 0){
 			if(r < 0 || r >= 256)
@@ -118,13 +120,16 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 	Dir *d;
 	Waitmsg *w;
 
-	/* GCC port: SIGCHLD's watcher reads the wait messages (gnu/sigchld.c) */
+	w = lookpid(wpid);
+	if(w != nil)
+		goto Got;
+	/* GCC port: the watcher reads the wait messages, for SIGCHLD or a program with threads (gnu/sigchld.c) */
 	{
-		extern int __sigchld_watching(void);
+		extern int __sigchld_watching(int);
 		extern Waitmsg *__sigchld_take(int, int, int*);
 		int gone;
 
-		if(__sigchld_watching()){
+		if(__sigchld_watching(wpid)){
 			w = __sigchld_take(wpid, options & WNOHANG, &gone);
 			if(w == nil){
 				if(gone){
@@ -136,10 +141,9 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 			goto Got;
 		}
 	}
-	w = lookpid(wpid);
 	if(w == nil){
 		if(options & WNOHANG){
-			snprintf(pname, sizeof(pname), "/proc/%d/wait", getpid());
+			snprintf(pname, sizeof(pname), "/proc/%d/wait", _procpid());
 			d = _dirstat(pname);
 			if(d != nil && d->length == 0){
 				free(d);

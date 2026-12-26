@@ -21,6 +21,7 @@
 
 #include "priv.h"
 
+extern pid_t	_forknowait(void);
 extern int	_muxsid;
 extern void	_killmuxsid(void);
 
@@ -32,10 +33,11 @@ static int
 listenproc(Rock *r, int fd)
 {
 	char listen[Ctlsize], name[Ctlsize], *net, *p;
-	int cfd, nfd, dfd, pfd[2];
+	int cfd, nfd, dfd, pfd[2], ack[2], i, n, lpid, fl, cloexec;
 	struct stat d;
 	Rock *nr;
 	void *v;
+	static int registered;
 
 	switch(r->stype){
 	case SOCK_DGRAM:
@@ -62,15 +64,22 @@ listenproc(Rock *r, int fd)
 		return -1;
 
 	/* replace fd with a pipe */
+	fl = fcntl(fd, F_GETFL);
+	cloexec = fcntl(fd, F_GETFD);
 	nfd = dup(fd);
 	dup2(pfd[0], fd);
 	close(pfd[0]);
+	fcntl(fd, F_SETFL, fl);	/* 9space: O_NONBLOCK stays: accept waited */
+	fcntl(fd, F_SETFD, cloexec);
 	fstat(fd, &d);
 	r->inode = d.st_ino;
 	r->dev = d.st_dev;
+	r->listening = 1;
+	__fdsocket(fd);
 
 	/* start listening process */
-	switch(fork()){
+	r->lowner = getpid();
+	switch(lpid = _forknowait()){	/* 9space: wait gave the program this proc for a child of its own */
 	case -1:
 		close(pfd[1]);
 		close(nfd);
@@ -80,7 +89,7 @@ listenproc(Rock *r, int fd)
 			_RFORK(RFNOTEG);
 			_muxsid = getpgrp();
 		} else
-			setpgid(getpid(), _muxsid);
+			setpgid(_procpid(), _muxsid);
 		while(_RENDEZVOUS(r, (void*)_muxsid) == (void*)~0)
 			;
 		break;
@@ -88,15 +97,44 @@ listenproc(Rock *r, int fd)
 		while((v = _RENDEZVOUS(r, 0)) == (void*)~0)
 			;
 		_muxsid = (int)v;
-		atexit(_killmuxsid);
+		/* 9space: once: each listen took one of atexit's places, till none was left */
+		if(!registered){
+			registered = 1;
+			atexit(_killmuxsid);
+		}
 		close(pfd[1]);
 		close(nfd);
+		r->lpid = lpid;
 		return 0;
 	}
 
-/*	for(fd = 0; fd < 30; fd++)
-		if(fd != nfd && fd != pfd[1])
-			close(fd);/**/
+	/*
+	 * 9space: not the program's other descriptors (their peers would never see the
+	 * end). When the program closes the socket this proc goes too and
+	 * the port is free: a proc of its own reads the pipe, to see its end while
+	 * this one waits in listen, and passes on accept's answers.
+	 */
+	for(i = 0; i < OPEN_MAX; i++)
+		if(i != nfd && i != pfd[1])
+			close(i);
+	if(pipe(ack) < 0)
+		_exit(1);
+	lpid = _procpid();
+	switch(_RFORK(RFPROC|RFFDG|RFNOWAIT)){
+	case -1:
+		_exit(1);
+	case 0:
+		close(nfd);
+		close(ack[0]);
+		while((n = _READ(pfd[1], name, sizeof(name))) > 0)
+			if(_WRITE(ack[1], name, n) < 0)
+				break;
+		snprintf(name, sizeof name, "/proc/%d/ctl", lpid);
+		if((cfd = _OPEN(name, 1)) >= 0)
+			_WRITE(cfd, "kill", 4);
+		_EXITS(0);
+	}
+	close(ack[1]);
 
 	for(;;){
 		cfd = open(listen, O_RDWR);
@@ -109,12 +147,12 @@ listenproc(Rock *r, int fd)
 
 		if(write(pfd[1], nr->ctl, strlen(nr->ctl)) < 0)
 			break;
-		if(read(pfd[1], name, sizeof(name)) <= 0)
+		if(read(ack[0], name, sizeof(name)) <= 0)
 			break;
 
 		close(dfd);
 	}
-	exit(0);
+	_exit(0);
 	return 0;
 }
 
@@ -128,18 +166,31 @@ listen(int fd, int backlog)
 
 	r = _sock_findrock(fd, 0);
 	if(r == 0){
-		errno = ENOTSOCK;
+		_sock_not(fd);
+		return -1;
+	}
+
+	if(r->listening)	/* 9space: again: the backlog alone */
+		return 0;
+	if(r->raddr.sa_family != 0){
+		errno = EINVAL;
 		return -1;
 	}
 
 	switch(r->domain){
 	case PF_INET:
 	case PF_INET6:
+		if(r->stype == SOCK_DGRAM){
+			errno = EOPNOTSUPP;
+			return -1;
+		}
 		cfd = open(r->ctl, O_RDWR);
 		if(cfd < 0){
 			errno = EBADF;
 			return -1;
 		}
+		if(r->addr.sa_family == 0)	/* 9space: not bound: any address and port */
+			r->addr.sa_family = r->domain;
 		strcpy(msg, "announce ");
 		_sock_inaddr2string(r, msg + 9, sizeof msg - 9);
 		n = write(cfd, msg, strlen(msg));
@@ -162,11 +213,12 @@ listen(int fd, int backlog)
 		/* 9space: named by bind, as a relative path is meant */
 		if(r->srv[0] == 0)
 			_sock_srvname(r->srv, lunix->sun_path);
-		if(_sock_srv(r->srv, r->other, NULL) < 0){
+		if(_sock_srv(r->srv, r->other, &r->srvfd) < 0){
 			r->other = -1;
 			return -1;
 		}
 		r->other = -1;
+		r->listening = 1;
 		return 0;
 	default:
 		errno = EAFNOSUPPORT;

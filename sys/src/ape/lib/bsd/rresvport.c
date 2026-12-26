@@ -11,6 +11,8 @@
 #include <netinet/in.h>
 #include <sys/un.h>
 
+extern int _procpid(void);	/* libap's getpid.c */
+
 int
 rresvport(int *p)
 {
@@ -22,7 +24,7 @@ rresvport(int *p)
 	fd = socket(PF_INET, SOCK_STREAM, 0);
 	if(fd < 0)
 		return -1;
-	i = 600 + ((getpid()+next++)%(1024-600));
+	i = 600 + ((_procpid()+next++)%(1024-600));
 	memset(&in, 0, sizeof(in));
 	in.sin_family = AF_INET;
 	in.sin_port = htons(i);

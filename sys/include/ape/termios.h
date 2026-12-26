@@ -1,3 +1,5 @@
+#ifndef __TERMIOS_H
+#define __TERMIOS_H	/* 9space: <pty.h> has it too */
 #pragma lib "/$M/lib/ape/libap.a"
 /* input modes */
 #define BRKINT	0x001
@@ -10,6 +12,7 @@
 #define ISTRIP	0x080
 #define IXOFF	0x100
 #define IXON	0x200
+#define IXANY	0x800	/* 9space: POSIX's; no effect */
 #define PARMRK	0x400
 
 /* output modes: ONLCR, TAB3 are an extension to POSIX! */
@@ -147,4 +150,6 @@ extern int tcflow(int, int);
 extern int tcsendbreak(int, int);	/* 9space: declared (ENOTTY) */
 #ifdef __cplusplus
 }
+#endif
+
 #endif

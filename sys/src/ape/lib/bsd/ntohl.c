@@ -1,18 +1,19 @@
-unsigned long
-ntohl(int x)
+/* 9space: 32 bits, as POSIX's (htonl left the upper half of a 64-bit long unset) */
+unsigned int
+ntohl(unsigned int n)
 {
-	unsigned long n;
 	unsigned char *p;
+	unsigned int h;
 
-	n = x;
 	p = (unsigned char*)&n;
-	return (unsigned)((p[0]<<24)|(p[1]<<16)|(p[2]<<8)|p[3]);	/* GCC port: through unsigned, as kencc promotes uchar (unsigned): no sign extension into 64 bits */
+	h = p[0];
+	return h<<24|p[1]<<16|p[2]<<8|p[3];
 }
 
-unsigned long
-htonl(unsigned long h)
+unsigned int
+htonl(unsigned int h)
 {
-	unsigned long n;
+	unsigned int n;
 	unsigned char *p;
 
 	p = (unsigned char*)&n;

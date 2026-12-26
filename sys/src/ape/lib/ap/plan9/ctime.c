@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: ../gnu/calendar.c */
 /*
  * This routine converts time as follows.
  * The epoch is 0000 Jan 1 1970 GMT.
@@ -212,7 +213,8 @@ asctime(const struct tm *t)
 static
 dysize(int y)
 {
-	if((y%4) == 0)
+	y += 1900;	/* 9space: Gregorian; 9front takes 1900 and 2100 for leap years */
+	if((y%4) == 0 && ((y%100) != 0 || (y%400) == 0))
 		return 366;
 	return 365;
 }
@@ -319,3 +321,4 @@ rd_long(char **f, long *p)
 	*p = l;
 	return 0;
 }
+#endif

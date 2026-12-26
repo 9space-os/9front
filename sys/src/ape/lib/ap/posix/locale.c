@@ -29,31 +29,96 @@ static struct lconv Clocale = {
 	CHAR_MAX,	/* int_n_sign_posn */
 };
 
-static char *localename[2] = {"C", ""};
-static short catlocale[6] = {0, 0, 0, 0, 0, 0};
-	/* indices into localename  for categories LC_ALL, LC_COLLATE, etc. */
+/*
+ * 9space: the locales' names as musl's: "" (the environment's) is C.UTF-8, as APE's
+ * multibyte functions are UTF-8 whatever the locale; LC_MESSAGES; LC_ALL
+ * of categories that differ is their names with ; between, and is
+ * accepted back.
+ */
+static char *localename[] = {"C", "C.UTF-8"};
+static short catlocale[7] = {0, 0, 0, 0, 0, 0, 0};
+	/* indices into localename  for categories LC_ALL (unused), LC_COLLATE, etc. */
 
 #define ASIZE(a) (sizeof(a)/sizeof(a[0]))
+
+/* the index of the name of n bytes, or -1 */
+static int
+findlocale(const char *s, int n)
+{
+	int c;
+
+	if(n == 0)
+		return 1;
+	if(n == 5 && strncmp(s, "POSIX", 5) == 0)
+		return 0;
+	for(c=0; c<ASIZE(localename); c++)
+		if(strlen(localename[c]) == n && strncmp(s, localename[c], n) == 0)
+			return c;
+	return -1;
+}
+
+static char *
+allname(void)
+{
+	static char buf[ASIZE(catlocale)*8];
+	int i;
+
+	for(i=2; i<ASIZE(catlocale); i++)
+		if(catlocale[i] != catlocale[1])
+			break;
+	if(i == ASIZE(catlocale))
+		return localename[catlocale[1]];
+	buf[0] = 0;
+	for(i=1; i<ASIZE(catlocale); i++){
+		if(i > 1)
+			strcat(buf, ";");
+		strcat(buf, localename[catlocale[i]]);
+	}
+	return buf;
+}
 
 char *
 setlocale(int category, const char *locale)
 {
+	short new[ASIZE(catlocale)];
+	const char *e;
 	int c, i;
 
 	if(category < 0 || category >= ASIZE(catlocale))
 		return 0;
-	if(!locale)
+	if(category != LC_ALL){
+		if(locale){
+			c = findlocale(locale, strlen(locale));
+			if(c < 0)
+				return 0;
+			catlocale[category] = c;
+		}
 		return localename[catlocale[category]];
-	for(c=0; c<ASIZE(localename); c++)
-		if(strcmp(locale, localename[c]) == 0)
-			break;
-	if(c >= ASIZE(localename))
-		return 0;
-	catlocale[category] = c;
-	if(category == LC_ALL)
-		for(i=0; i<ASIZE(catlocale); i++)
-			catlocale[i] = c;
-	return localename[c];
+	}
+	if(locale){
+		if(strchr(locale, ';') == 0){
+			c = findlocale(locale, strlen(locale));
+			if(c < 0)
+				return 0;
+			for(i=1; i<ASIZE(catlocale); i++)
+				new[i] = c;
+		}else
+			for(i=1; i<ASIZE(catlocale); i++){
+				e = strchr(locale, ';');
+				if((e == 0) != (i == ASIZE(catlocale)-1))
+					return 0;
+				if(e == 0)
+					e = locale + strlen(locale);
+				c = findlocale(locale, e-locale);
+				if(c < 0)
+					return 0;
+				new[i] = c;
+				locale = e+1;
+			}
+		for(i=1; i<ASIZE(catlocale); i++)
+			catlocale[i] = new[i];
+	}
+	return allname();
 }
 
 struct lconv *

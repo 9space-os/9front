@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: musl's (../musl) */
 /*
 	asin(arg) and acos(arg) return the arcsin, arccos,
 	respectively of their arguments.
@@ -45,3 +46,4 @@ acos(double arg)
 	}
 	return pio2 - asin(arg);
 }
+#endif

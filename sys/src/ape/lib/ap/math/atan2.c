@@ -1,3 +1,4 @@
+#ifndef __GNUC_MINOR__	/* 9space: gcc's: musl's (../musl) */
 #include <math.h>
 #include <errno.h>
 /*
@@ -28,3 +29,4 @@ atan2(double arg1, double arg2)
 	}
 	return arg1;
 }
+#endif

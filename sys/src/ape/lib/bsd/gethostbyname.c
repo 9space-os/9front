@@ -125,3 +125,25 @@ gethostbyname(const char *name)	/* GCC port: types as in the prototype, kencc ig
 
 	return &h;
 }
+
+/* 9space: netdb.h's, declared but nowhere defined */
+char*
+hstrerror(int e)
+{
+	switch(e){
+	case 0:			return "Resolver Error 0 (no error)";
+	case HOST_NOT_FOUND:	return "Unknown host";
+	case TRY_AGAIN:		return "Host name lookup failure";
+	case NO_RECOVERY:	return "Unknown server error";
+	case NO_DATA:		return "No address associated with name";
+	}
+	return "Unknown resolver error";
+}
+
+void
+herror(const char *s)
+{
+	if(s != 0 && *s != 0)
+		fprintf(stderr, "%s: ", s);
+	fprintf(stderr, "%s\n", hstrerror(h_errno));
+}

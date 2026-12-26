@@ -13,7 +13,7 @@ getlogin_r(char *user, int len)
 	char name[32];
 	Dir *dir;
 
-	snprintf(name, sizeof(name), "/proc/%d/status", getpid());
+	snprintf(name, sizeof(name), "/proc/%d/status", _procpid());
 	if((dir = _dirstat(name)) == nil){
 		_syserrno();
 		return NULL;

@@ -7,8 +7,11 @@
  * SIGCHLD; its default, as POSIX's, is to ignore it, and an ignored one
  * interrupts no system call: no note then). wait4 (plan9/wait.c) takes them from here then, as
  * only one may read the wait messages (await would fail: "in use").
- * Procs other than the one that forked first (a thread that forks) wait
- * as before. The watcher goes with the program (pthread's exit) and before
+ * 9space: a program with threads has the watcher too, from the first wait
+ * on: fork makes its children main's (rfork's RFLEADER), and any thread
+ * may wait for any of them, as POSIX. On 9front's kernel, without
+ * RFLEADER, a thread's children are its own and only it waits for them.
+ * The watcher goes with the program (pthread's exit) and before
  * an exec (plan9/execve.c): the new program's children are its own.
  */
 #define _PLAN9_SOURCE
@@ -26,6 +29,7 @@
 #include "../plan9/sys9.h"
 
 extern Waitmsg *_parsewait(char *);
+extern int __pthread_mainpid(void), __pthread_threaded(void);
 
 typedef struct Msg Msg;
 struct Msg {
@@ -37,7 +41,6 @@ static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
 static int watched;	/* the proc whose children are watched; 0: none */
 static int watcher;	/* the watcher's proc */
 static pthread_cond_t more = PTHREAD_COND_INITIALIZER;	/* a message came */
-static int pending;	/* a SIGCHLD while it was blocked: sent when unblocked */
 
 /*
  * the children each proc forked, whose wait message has not come (the
@@ -107,29 +110,10 @@ dropkid(int parent, int pid)
 	nearly++;
 }
 
-/*
- * the signal masks of the program's procs: POSIX's are per thread, APE's
- * _psigblocked is one for all (a thread that blocks everything, as foot's
- * render threads do, blocked SIGCHLD for main too); sigprocmask tells
- * each proc's here, the watcher asks for the watched proc's
- */
-enum { Nmask = 64 };
-static struct {
-	int	pid;
-	long	mask;
-} masks[Nmask];
+/* the signal masks and what they hold back: sigmask.c */
+extern long __sigmaskof(int);
+extern void __sigpend(int);
 
-/* with lk */
-static long
-maskof(int pid)
-{
-	int i;
-
-	for(i = 0; i < Nmask; i++)
-		if(masks[i].pid == pid)
-			return masks[i].mask;
-	return 0;	/* never changed: none blocked */
-}
 static Msg *msgs, **lastmsg = &msgs;
 
 /* the note "child" to pid (SIGCHLD) */
@@ -144,37 +128,6 @@ post(int pid)
 		write(fd, "child", 5);
 		close(fd);
 	}
-}
-
-/*
- * a proc's signal mask changed (plan9/sigprocmask.c): kept; SIGCHLD no
- * longer blocked in the watched proc: a pending one now, as POSIX's
- * sigprocmask does
- */
-void
-__sigchld_mask(long mask)
-{
-	int i, free, pid, p;
-
-	pid = getpid();
-	pthread_mutex_lock(&lk);
-	free = -1;
-	for(i = 0; i < Nmask; i++){
-		if(masks[i].pid == pid)
-			break;
-		if(masks[i].pid == 0 && free < 0)
-			free = i;
-	}
-	if(i == Nmask)
-		i = free >= 0 ? free : pid % Nmask;
-	masks[i].pid = pid;
-	masks[i].mask = mask;
-	p = pending && watched == pid && !(mask & (2<<SIGCHLD));
-	if(p)
-		pending = 0;
-	pthread_mutex_unlock(&lk);
-	if(p)
-		post(pid);	/* delivered as this write returns */
 }
 
 /* with lk: pid is parent's child (no room: not counted, its wait may say ECHILD early) */
@@ -206,8 +159,15 @@ void
 __sigchld_reaped(int pid)
 {
 	pthread_mutex_lock(&lk);
-	dropkid(getpid(), pid);
+	dropkid(_procpid(), pid);
 	pthread_mutex_unlock(&lk);
+}
+
+/* a signal is not for the watcher (pthread.c) */
+int
+__sigchld_iswatcher(int pid)
+{
+	return watcher == pid;
 }
 
 static void *
@@ -220,15 +180,20 @@ watch(void *a)
 	int pid, fd, n;
 
 	pid = (int)(intptr_t)a;
-	watcher = getpid();
+	watcher = _procpid();
 	snprintf(path, sizeof path, "/proc/%d/wait", pid);
-	if((fd = open(path, O_RDONLY)) < 0)
+	if((fd = open(path, O_RDONLY|O_CLOEXEC)) < 0)
 		return NULL;
 	for(;;){
 		n = read(fd, buf, sizeof buf - 1);
 		if(n <= 0){
 			if(n < 0 && errno == EINTR)
 				continue;
+			_ERRSTR(buf, sizeof buf);
+			if(n < 0 && strstr(buf, "in use") != NULL){	/* main is in an await of before the threads */
+				_SLEEP(10);
+				continue;
+			}
 			break;	/* the proc is gone */
 		}
 		buf[n] = 0;
@@ -244,54 +209,115 @@ watch(void *a)
 		lastmsg = &m->next;
 		pthread_cond_broadcast(&more);
 		pthread_mutex_unlock(&lk);
+		/* blocked: kept for sigprocmask's unblocking or sigwait (a note would interrupt a system call now) */
+		if(__sigmaskof(pid) & (2<<SIGCHLD)){
+			__sigpend(SIGCHLD);
+			continue;
+		}
 		/* the note only for a handler: an ignored signal must not interrupt a system call */
 		h = _sighdlr[SIGCHLD];
 		if(h == SIG_DFL || h == SIG_IGN || h == SIG_ERR)
 			continue;
-		/* blocked (sigprocmask): pending, sent by sigprocmask's unblocking (a note would interrupt a system call now) */
-		pthread_mutex_lock(&lk);
-		if(maskof(pid) & (2<<SIGCHLD)){
-			pending = 1;
-			pthread_mutex_unlock(&lk);
-			continue;
-		}
-		pthread_mutex_unlock(&lk);
 		post(pid);
 	}
 	close(fd);
 	return NULL;
 }
 
-/* fork made child pid (in its parent): the watcher, if SIGCHLD is handled and there is none */
-void
-__sigchld_forked(int pid)
+/* with lk: a watcher for pid's children */
+static void
+startwatch(int pid)
 {
 	pthread_t t;
 	pthread_attr_t a;
-	void (*h)(int, char*, Ureg*);
 
-	pthread_mutex_lock(&lk);
-	addkid(getpid(), pid);
-	h = _sighdlr[SIGCHLD];
-	if(h == SIG_DFL || h == SIG_IGN || h == SIG_ERR || watched != 0){
-		pthread_mutex_unlock(&lk);
-		return;
-	}
-	watched = getpid();
+	watched = pid;
 	pthread_attr_init(&a);
 	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
 	pthread_attr_setstacksize(&a, 64*1024);
 	if(pthread_create(&t, &a, watch, (void*)(intptr_t)watched) != 0)
 		watched = 0;
 	pthread_attr_destroy(&a);
+}
+
+/*
+ * whose child pid is, which this proc forked: with RFLEADER main's, if
+ * the kernel knows it: asked once, of the first child a thread forks
+ */
+static int
+parentof(int pid)
+{
+	static int leader;	/* 0: not known, 1: main's, -1: the thread's */
+	char buf[64];
+	int me, fd, n;
+
+	me = _procpid();
+	if(__pthread_mainpid() == 0 || me == __pthread_mainpid())
+		return me;
+	if(leader == 0){
+		snprintf(buf, sizeof buf, "/proc/%d/ppid", pid);
+		n = -1;
+		if((fd = open(buf, O_RDONLY|O_CLOEXEC)) >= 0){
+			n = read(fd, buf, sizeof buf - 1);
+			close(fd);
+		}
+		if(n <= 0)
+			return __pthread_mainpid();	/* ended already */
+		buf[n] = 0;
+		leader = atoi(buf) == me ? -1 : 1;
+	}
+	return leader > 0 ? __pthread_mainpid() : me;
+}
+
+/* fork made child pid (in its parent): the watcher, if SIGCHLD is handled and there is none */
+void
+__sigchld_forked(int pid)
+{
+	int parent;
+	void (*h)(int, char*, Ureg*);
+
+	pthread_mutex_lock(&lk);
+	parent = parentof(pid);
+	addkid(parent, pid);
+	h = _sighdlr[SIGCHLD];
+	if(h != SIG_DFL && h != SIG_IGN && h != SIG_ERR && watched == 0)
+		startwatch(parent);
 	pthread_mutex_unlock(&lk);
 }
 
-/* 1 if this proc's wait messages are the watcher's */
-int
-__sigchld_watching(void)
+/* fork's child: no children, and no watcher but its parent's */
+void
+__sigchld_forkchild(void)
 {
-	return watched != 0 && watched == getpid();
+	pthread_mutex_init(&lk, NULL);
+	pthread_cond_init(&more, NULL);
+	watched = watcher = 0;
+	nkids = nearly = 0;
+	msgs = NULL;	/* not freed: another thread may have been in malloc */
+	lastmsg = &msgs;
+}
+
+/*
+ * 1 if the wait message of pid (<= 0: any child) comes by the watcher:
+ * main's children, with SIGCHLD or threads
+ */
+int
+__sigchld_watching(int pid)
+{
+	int me, r;
+
+	me = _procpid();
+	pthread_mutex_lock(&lk);
+	if(watched == 0 && __pthread_threaded() && __pthread_mainpid() != 0
+	&& (me == __pthread_mainpid() || !(pid > 0 ? kidat(me, pid) >= 0 : haskids(me))))
+		startwatch(__pthread_mainpid());
+	if(watched == me)
+		r = 1;
+	else
+		r = watched != 0 && watched == __pthread_mainpid()
+			&& !(pid > 0 ? kidat(me, pid) >= 0 : haskids(me));
+	pthread_mutex_unlock(&lk);
+	return r;
 }
 
 /*
@@ -340,7 +366,7 @@ __sigchld_exec(void)
 	char path[64];
 	int fd;
 
-	if(!__sigchld_watching() || watcher == 0)
+	if(watched == 0 || watched != _procpid() || watcher == 0)
 		return;
 	snprintf(path, sizeof path, "/proc/%d/ctl", watcher);
 	if((fd = open(path, O_WRONLY)) >= 0){

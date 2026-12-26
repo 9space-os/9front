@@ -18,7 +18,7 @@ pread(int fd, void *buf, size_t n, off_t off)
 
 	if(fcntl(fd, F_GETFD) < 0)	/* EBADF, as APE's read */
 		return -1;
-	r = _PREAD(fd, buf, n, off);
+	r = _PREAD(fd, buf, n > 0x40000000 ? 0x40000000 : n, off);	/* the kernel's count is 32 bits */
 	if(r < 0)
 		_syserrno();
 	return r;
@@ -31,7 +31,7 @@ pwrite(int fd, const void *buf, size_t n, off_t off)
 
 	if(fcntl(fd, F_GETFD) < 0)
 		return -1;
-	r = _PWRITE(fd, (void *)buf, n, off);
+	r = _PWRITE(fd, (void *)buf, n > 0x40000000 ? 0x40000000 : n, off);
 	if(r < 0)
 		_syserrno();
 	return r;

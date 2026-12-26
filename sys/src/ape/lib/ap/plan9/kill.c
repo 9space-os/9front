@@ -27,6 +27,17 @@ note(int pid, char *msg, char *fmt)
 	return 0;
 }
 
+/* 9space */
+int
+killpg(pid_t pgrp, int sig)
+{
+	if(pgrp < 0 || pgrp == 1){
+		errno = pgrp == 1 ? EPERM : EINVAL;
+		return -1;
+	}
+	return kill(-pgrp, sig);
+}
+
 int
 kill(pid_t pid, int sig)
 {
@@ -45,15 +56,21 @@ kill(pid_t pid, int sig)
 
 	if(pid < 0) {
 		sid = getpgrp();
-		mpid = getpid();
+		mpid = _procpid();
 		if(setpgid(mpid, -pid) == 0) {
 			r = note(mpid, msg, "/proc/%d/notepg");
 			setpgid(mpid, sid);
 		} else {
+			errno = ESRCH;	/* 9space: nobody (of this user) is in it; it was EPERM */
 			r = -1;
 		}
-	} else if(pid == 0)
-		r = note(getpid(), msg, "/proc/%d/notepg");
+		if(r == 0 && sid == -pid && msg != 0)
+			r = note(mpid, msg, "/proc/%d/note");	/* 9space: notepg leaves out its writer */
+	} else if(pid == 0){
+		r = note(_procpid(), msg, "/proc/%d/notepg");
+		if(r == 0 && msg != 0)
+			r = note(_procpid(), msg, "/proc/%d/note");
+	}
 	else
 		r = note(pid, msg, "/proc/%d/note");
 	return r;

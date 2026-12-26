@@ -115,6 +115,7 @@ readdir(DIR *d)
 			strncpy(dr[i].d_name, dir->name, MAXNAMLEN);
 			dr[i].d_name[MAXNAMLEN] = 0;
 			_dirtostat(&dr[i].d_stat, dir, NULL);
+			dr[i].d_ino = dr[i].d_stat.st_ino;
 		}
 		d->dd_loc = 0;
 		d->dd_size = i*sizeof(struct dirent);

@@ -7,6 +7,31 @@
 
 extern char **environ;
 
+void (*_sockexec)(void);	/* 9space: libbsd's (socket.c), if the program has sockets */
+
+/*
+ * 9space: a command to the descriptor's ctl file, dup(3): cloexec: the
+ * kernel closes the descriptor at the exec (dup(3)'s ctl
+ * file), not before: an exec that fails leaves it open, as POSIX, and a
+ * pipe's end says no earlier than the exec that there was one
+ */
+int
+_fdctl(int fd, char *cmd)
+{
+	char name[32];
+	int f, n, r;
+
+	strcpy(name, "#d/");
+	strcpy(_ultoa(name+3, fd), "ctl");
+	f = _OPEN(name, OWRITE|OCEXEC);
+	if(f < 0)
+		return -1;
+	n = strlen(cmd);
+	r = _WRITE(f, cmd, n) == n ? 0 : -1;
+	_CLOSE(f);
+	return r;
+}
+
 int
 execve(const char *name, const char *argv[], const char *envp[])
 {
@@ -36,7 +61,9 @@ execve(const char *name, const char *argv[], const char *envp[])
 		fi = &_fdinfo[i];
 		flags = fi->flags;
 		if(flags&FD_CLOEXEC){
-			_CLOSE(i);
+			if(_fdctl(i, "cloexec") == 0)
+				continue;
+			_CLOSE(i);	/* 9front's kernel */
 			fi->flags = 0;
 			fi->oflags = 0;
 		}else if(flags&FD_ISOPEN){
@@ -89,8 +116,13 @@ execve(const char *name, const char *argv[], const char *envp[])
 			_WRITE(f, buf, ss-buf);
 		_CLOSE(f);
 	}
+	if(_sockexec)
+		_sockexec();	/* 9space: $_sockinfo */
 	if(envp){
 		for(e = (char**)envp; (ss = *e); e++) {
+			/* 9space: not the ones this program got: they were written just now */
+			if(strncmp(ss, "_fdinfo=", 8) == 0 || strncmp(ss, "_sighdlr=", 9) == 0 || strncmp(ss, "_sockinfo=", 10) == 0)
+				continue;
 			if(strncmp(ss, "#()fn ", 6)==0){
 				if((se = strchr(ss+6, '{'))==0)
 					continue;
@@ -141,7 +173,13 @@ execve(const char *name, const char *argv[], const char *envp[])
 
 		__sigchld_exec();
 	}
+	_dotfix();	/* 9space: the new program begins there */
 	n = _EXEC(name, argv);
 	_syserrno();
+	f = errno;
+	for(i = 0; i<OPEN_MAX; i++)	/* a later F_SETFD may keep it */
+		if(_fdinfo[i].flags & FD_CLOEXEC)
+			_fdctl(i, "nocloexec");
+	errno = f;
 	return n;
 }

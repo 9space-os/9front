@@ -1,9 +1,9 @@
 /*
- * APE (GCC port): POSIX's unnamed semaphores (libap, ap/gnu/semaphore.c)
+ * APE (GCC port): POSIX's semaphores (libap, ap/gnu/semaphore.c)
  * on 9front's semacquire(2): a count the kernel decrements, waiting while
  * it is 0, and increments. Shared between the procs of a program (threads,
- * rfork RFMEM) and, in memory they share, between programs; no named ones
- * (sem_open: ENOSYS).
+ * rfork RFMEM) and, in memory they share, between programs; the named ones
+ * (sem_open) are shared memory objects.
  */
 #ifndef __APE_SEMAPHORE_H
 #define __APE_SEMAPHORE_H

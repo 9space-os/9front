@@ -20,6 +20,7 @@ fcntl(int fd, int cmd, ...)
 	err = 0;
 	ans = 0;
 	extern int __shmseals(int, int, int);
+	extern int _fdctl(int, char*);
 
 	va_start(va, cmd);
 	arg = va_arg(va, int);
@@ -96,7 +97,10 @@ fcntl(int fd, int cmd, ...)
 			ans = fi->oflags&OFL;
 			break;
 		case F_SETFL:
-			fi->oflags = (fi->oflags&~OFL)|(arg&OFL);
+			if((fi->oflags^arg) & O_NONBLOCK)	/* 9space: for writes; read(2)'s is APE's */
+				_fdctl(fd, arg&O_NONBLOCK ? "nonblock" : "block");
+			/* 9space: the access mode stays (POSIX; a lock after F_SETFL O_NONBLOCK was EBADF) */
+			fi->oflags = (fi->oflags&~(OFL&~O_ACCMODE))|(arg&OFL&~O_ACCMODE);
 			break;
 		case F_GETLK:
 		case F_SETLK:

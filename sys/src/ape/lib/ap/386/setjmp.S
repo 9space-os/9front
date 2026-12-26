@@ -40,7 +40,12 @@ sigsetjmp:
 	movl	4(%esp), %eax		/* buf */
 	movl	8(%esp), %ecx		/* savemask */
 	movl	%ecx, 0(%eax)
-	movl	$_psigblocked, 4(%eax)
+	subl	$12, %esp		/* 9space: the thread's mask (gnu/sigmask.c); it was _psigblocked's address */
+	call	__sigmask_get
+	addl	$12, %esp
+	movl	%eax, %ecx
+	movl	4(%esp), %eax
+	movl	%ecx, 4(%eax)
 	movl	%esp, 8(%eax)		/* store sp */
 	movl	0(%esp), %ecx		/* store return pc */
 	movl	%ecx, 12(%eax)

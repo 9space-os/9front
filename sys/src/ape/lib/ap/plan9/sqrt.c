@@ -1,3 +1,5 @@
+/* 9space: kencc's; with gcc libap has musl's (../../musl, sys/src/build/gen/genmusl.py), exact to the last bit or nearly */
+#ifndef __GNUC_MINOR__
 /*
 	sqrt returns the square root of its floating
 	point argument. Newton's method.
@@ -54,3 +56,4 @@ sqrt(double arg)
 		temp = 0.5*(temp + arg/temp);
 	return temp;
 }
+#endif

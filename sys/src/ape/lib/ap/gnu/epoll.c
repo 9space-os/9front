@@ -12,12 +12,13 @@
  * pending, so that the descriptor is readable as on Linux; read takes the
  * record and returns their count (FD_TIMERFD: plan9/read.c), and
  * timerfd_settime drops them, as Linux's does (libwayland never reads its
- * timerfd: it relies on that).  A timer is only kept by epoll_wait
- * (libwayland's way); a timerfd polled by itself never fires.  An eventfd
+ * timerfd: it relies on that).  poll and read keep the timers too (__timerfdpoll,
+ * __timerfdwait).  An eventfd
  * is a pipe too, written through eventfd_write.
  */
 #define _POSIX_SOURCE
 #define _BSD_EXTENSION
+#define _PLAN9_SOURCE
 #define _LOCK_EXTENSION
 #define _RESEARCH_SOURCE
 #include <sys/types.h>
@@ -40,6 +41,8 @@ extern unsigned long __fdgen(int);	/* plan9/close.c */
 #include <sys/timerfd.h>
 #include <sys/eventfd.h>
 #include <sys/signalfd.h>
+#include <sys/stat.h>
+#include "../plan9/lib.h"
 
 typedef struct Ep Ep;
 typedef struct Item Item;
@@ -47,6 +50,7 @@ typedef struct Timer Timer;
 
 struct Item {
 	int	fd;
+	unsigned long	gen;	/* 9space: its __fdgen: closed, it leaves the set */
 	uint32_t	events;
 	epoll_data_t	data;
 };
@@ -66,6 +70,8 @@ struct Timer {
 	int	w;	/* its pipe's other end: the expirations go there */
 	long long	deadline;	/* ns on CLOCK_MONOTONIC; 0: disarmed */
 	long long	interval;
+	int	clock;
+	int	semaphore;	/* an eventfd with EFD_SEMAPHORE */
 	uint64_t	pending;	/* a timerfd's expirations not read; > 0: a record in the pipe */
 	unsigned long	gen;	/* fd's __fdgen: another one, fd was closed */
 	Timer	*next;
@@ -215,6 +221,18 @@ epoll_create(int size)
 	return epoll_create1(0);
 }
 
+static void
+dropclosed(Ep *e)
+{
+	int i;
+
+	for(i = 0; i < e->n; )
+		if(e->item[i].gen != __fdgen(e->item[i].fd))
+			e->item[i] = e->item[--e->n];
+		else
+			i++;
+}
+
 int
 epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
 {
@@ -222,12 +240,15 @@ epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
 	Item *it;
 	int i;
 
+	if(fcntl(fd, F_GETFD) < 0)	/* 9space */
+		return -1;
 	lock(&lk);
 	if((e = findep(epfd, 0)) == NULL){
 		unlock(&lk);
 		errno = EBADF;
 		return -1;
 	}
+	dropclosed(e);
 	for(i = 0; i < e->n; i++)
 		if(e->item[i].fd == fd)
 			break;
@@ -249,6 +270,7 @@ epoll_ctl(int epfd, int op, int fd, struct epoll_event *ev)
 			e->max = e->max*2 + 8;
 		}
 		e->item[e->n].fd = fd;
+		e->item[e->n].gen = __fdgen(fd);
 		e->item[e->n].events = ev->events;
 		e->item[e->n].data = ev->data;
 		e->n++;
@@ -296,6 +318,46 @@ fire(Timer *t, long long ns)
 	t->pending += n;
 }
 
+/* timerfd fd: fired if its time has come; ns until it comes, 0: readable, -1: not set */
+long long
+__timerfdnext(int fd)
+{
+	Timer *t;
+	long long ns, r;
+
+	r = -1;
+	lock(&lk);
+	if((t = findtimer(fd, 0)) != NULL){
+		if(t->deadline != 0 && t->deadline <= (ns = now()))
+			fire(t, ns);
+		if(t->pending > 0)
+			r = 0;
+		else if(t->deadline != 0)
+			r = t->deadline - now();
+		if(t->pending == 0 && t->deadline != 0 && r <= 0)
+			r = 1;
+	}
+	unlock(&lk);
+	return r;
+}
+
+/* read of timerfd fd, which waits: until its time has come */
+int
+__timerfdwait(int fd)
+{
+	struct timespec ts;
+	long long ns;
+
+	while((ns = __timerfdnext(fd)) > 0){
+		if(ns > 1000000000)
+			ns = 1000000000;	/* it may be set anew meanwhile */
+		nsts(ns, &ts);
+		if(nanosleep(&ts, NULL) < 0)
+			return -1;
+	}
+	return 0;
+}
+
 /*
  * read(2) of timerfd fd took the record from its pipe into *v (8 bytes):
  * the count of expirations instead, now none pending (plan9/read.c)
@@ -318,9 +380,7 @@ epoll_wait(int epfd, struct epoll_event *evs, int max, int ms)
 {
 	struct pollfd *pf;
 	Ep *e;
-	Timer *t;
 	Item *items;
-	long long ns, wait;
 	int i, n, r, got;
 
 	if(max <= 0){
@@ -333,6 +393,7 @@ epoll_wait(int epfd, struct epoll_event *evs, int max, int ms)
 		errno = EBADF;
 		return -1;
 	}
+	dropclosed(e);
 	n = e->n;
 	items = malloc((n ? n : 1) * sizeof *items);
 	pf = malloc((n ? n : 1) * sizeof *pf);
@@ -344,18 +405,6 @@ epoll_wait(int epfd, struct epoll_event *evs, int max, int ms)
 		return -1;
 	}
 	memcpy(items, e->item, n * sizeof *items);
-	/* the earliest deadline of the set's timers: no longer than that */
-	ns = now();
-	for(i = 0; i < n; i++)
-		if((t = findtimer(items[i].fd, 0)) != NULL && t->deadline != 0){
-			if(t->deadline <= ns)
-				fire(t, ns);
-			else{
-				wait = (t->deadline - ns + 999999) / 1000000;
-				if(ms < 0 || wait < ms)
-					ms = wait;
-			}
-		}
 	unlock(&lk);
 	for(i = 0; i < n; i++){
 		pf[i].fd = items[i].fd;
@@ -368,15 +417,6 @@ epoll_wait(int epfd, struct epoll_event *evs, int max, int ms)
 		free(pf);
 		return -1;
 	}
-	/* timers whose time came while waiting: readable now */
-	lock(&lk);
-	ns = now();
-	for(i = 0; i < n; i++)
-		if((t = findtimer(items[i].fd, 0)) != NULL && t->deadline != 0 && t->deadline <= ns){
-			fire(t, ns);
-			pf[i].revents |= POLLIN;
-		}
-	unlock(&lk);
 	for(i = got = 0; i < n && got < max; i++){
 		if(pf[i].revents == 0)
 			continue;
@@ -449,6 +489,7 @@ timerfd_create(int clock, int flags)
 	t->fd = fd;
 	t->w = w;
 	t->gen = __fdgen(fd);
+	t->clock = clock;
 	lock(&lk);
 	if((old = findtimer(fd, 1)) != NULL)	/* a closed one's */
 		freetimer(old);
@@ -473,6 +514,12 @@ timerfd_settime(int fd, int flags, const struct itimerspec *new, struct itimersp
 		errno = EBADF;
 		return -1;
 	}
+	if(new->it_value.tv_nsec < 0 || new->it_value.tv_nsec >= 1000000000 || new->it_value.tv_sec < 0
+	|| new->it_interval.tv_nsec < 0 || new->it_interval.tv_nsec >= 1000000000 || new->it_interval.tv_sec < 0){
+		unlock(&lk);
+		errno = EINVAL;
+		return -1;
+	}
 	ns = now();
 	if(old != NULL){
 		nsts(t->deadline ? t->deadline - ns : 0, &old->it_value);
@@ -483,7 +530,15 @@ timerfd_settime(int fd, int flags, const struct itimerspec *new, struct itimersp
 	if(v == 0)
 		t->deadline = 0;
 	else if(flags & TFD_TIMER_ABSTIME)
-		t->deadline = v > 0 ? v : 1;	/* CLOCK_MONOTONIC's time, as now() */
+	{	/* the clock's time as now()'s */
+		if(t->clock == CLOCK_REALTIME){
+			struct timespec ts;
+
+			clock_gettime(CLOCK_REALTIME, &ts);
+			v += ns - tsns(&ts);
+		}
+		t->deadline = v > 0 ? v : 1;
+	}
 	else
 		t->deadline = ns + v;
 	/* as Linux: setting a timer drops the expirations not read */
@@ -514,13 +569,50 @@ timerfd_gettime(int fd, struct itimerspec *cur)
 	return 0;
 }
 
+/* another record of eventfd fd, if there is one */
+static int
+eventmore(int fd, uint64_t *n)
+{
+	extern int _readbuf(int, void*, int, int);
+	struct stat st;
+
+	if(_isdirect(fd))
+		return _directread(fd, n, sizeof *n, 1, 0) == sizeof *n;
+	if(_fdinfo[fd].flags&FD_BUFFERED)
+		return _readbuf(fd, n, sizeof *n, 1) == sizeof *n;
+	return fstat(fd, &st) == 0 && st.st_size >= sizeof *n && __readblock(fd, n, sizeof *n) == sizeof *n;
+}
+
 /*
  * an eventfd: the read end of a pipe, its other end kept as a timer's
  * (no deadline): eventfd_write writes there, and so does a plain write on
  * the descriptor (FD_EVENTFD: plan9/write.c), as Linux's (a Plan 9 pipe
- * gives what one end writes to the other).  Each write is read on its
- * own, not added up.
+ * gives what one end writes to the other).  A read takes all the records there are
+ * and gives their sum (__eventfdtake), 1 with EFD_SEMAPHORE: the rest goes back.
  */
+void
+__eventfdtake(int fd, uint64_t *v)
+{
+	Timer *t;
+	uint64_t n;
+	int w, sem;
+
+	lock(&lk);
+	t = findtimer(fd, 0);
+	w = t != NULL ? t->w : -1;
+	sem = t != NULL && t->semaphore;
+	unlock(&lk);
+	if(sem){
+		n = *v - 1;
+		*v = 1;
+		if(n > 0)
+			write(w, &n, sizeof n);
+		return;
+	}
+	while(eventmore(fd, &n))
+		*v += n;
+}
+
 int
 eventfd(unsigned int initval, int flags)
 {
@@ -539,6 +631,7 @@ eventfd(unsigned int initval, int flags)
 	t->fd = fd;
 	t->w = w;
 	t->gen = __fdgen(fd);
+	t->semaphore = (flags & EFD_SEMAPHORE) != 0;
 	lock(&lk);
 	if((old = findtimer(fd, 1)) != NULL)
 		freetimer(old);
@@ -602,6 +695,23 @@ signalfd(int fd, const sigset_t *mask, int flags)
 int
 ppoll(struct pollfd *fds, nfds_t n, const struct timespec *ts, const void *sigmask)
 {
-	(void)sigmask;
-	return poll(fds, n, ts == NULL ? -1 : (int)((tsns(ts) + 999999) / 1000000));
+	extern int _sigdelivered;
+	sigset_t old;
+	int r, e, ms, n0;
+
+	ms = ts == NULL ? -1 : (int)((tsns(ts) + 999999) / 1000000);
+	if(sigmask == NULL)
+		return poll(fds, n, ms);
+	n0 = _sigdelivered;
+	sigprocmask(SIG_SETMASK, (sigset_t *)sigmask, &old);
+	if(_sigdelivered != n0){	/* as epoll_pwait */
+		r = -1;
+		e = EINTR;
+	}else{
+		r = poll(fds, n, ms);
+		e = errno;
+	}
+	sigprocmask(SIG_SETMASK, &old, NULL);
+	errno = e;
+	return r;
 }

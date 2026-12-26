@@ -93,6 +93,10 @@ REGEX = [
 	'src/regex/regcomp.c', 'src/regex/regexec.c', 'src/regex/regerror.c',
 	'src/regex/tre-mem.c', 'ape/lctrans.c',
 ]
+# strftime and strptime, with APE's one locale (ape/strftime.c); the zones and what
+# sets errno are APE's (ap/gnu/calendar.c)
+TIME = ['ape/strftime.c', 'ape/strptime.c']
+
 REGEX_RENAMES = {'mbtowc': '__apecompat_mbtowc'}
 
 # The machines whose long double is binary128: musl 1.2.6 has no binary128
@@ -128,7 +132,7 @@ def manifests(objtype):
 	march, sfx = ARCHES[objtype]
 	srcs = ld128(objtype, open(os.path.join(ROOT, 'sys/src/build/gen/musl/%s.list' % objtype)).read().split())
 	inc = ['arch/' + march, 'arch/generic', 'src/include', 'src/internal',
-		'obj/%s/include' % march, 'include']
+		'obj/%s/include' % march, 'include', 'src/time']
 	flags = TREEFLAGS + ARCHFLAGS[objtype] + CFLAGS
 	base = {
 		'Install': '/$ARCH/lib.gcc/ape/',
@@ -141,7 +145,7 @@ def manifests(objtype):
 	m = dict(base, Name='ape-lib-musl-libap.a',
 		Pre=['bash /sys/src/build/step/gen-musl-bits.sh ' + march],
 		Clean=['obj/%s/include/bits/*.h' % march],
-		Cflags=flags, SourceFiles=srcs)
+		Cflags=flags, SourceFiles=srcs + TIME)
 	r = dict(base, Name='ape-lib-musl-regex-libap.a',
 		Cflags=flags + ['-D%s=%s' % kv for kv in sorted(REGEX_RENAMES.items())],
 		SourceFiles=REGEX)

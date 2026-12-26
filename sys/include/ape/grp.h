@@ -19,6 +19,10 @@ extern "C" {
 
 extern struct group *getgrgid(gid_t);
 extern struct group *getgrnam(const char *);
+/* 9space: the groups of /adm/users in turn (posix/getgrent.c) */
+extern struct group *getgrent(void);
+extern void	setgrent(void);
+extern void	endgrent(void);
 #if defined(__GNUC__) || defined(_APE_GNU)
 /* GCC port: ap/gnu/posix.c */
 extern int	getgrgid_r(gid_t, struct group *, char *, size_t, struct group **);

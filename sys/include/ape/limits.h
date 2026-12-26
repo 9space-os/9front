@@ -80,6 +80,7 @@
 #define PASS_MAX 64
 /*#define PATH_MAX _POSIX_PATH_MAX */
 /*#define PIPE_BUF _POSIX_PIPE_BUF */
+#define IOV_MAX	1024	/* 9space: readv, writev have no limit of their own */
 /*#define RTSIG_MAX _POSIX_RTSIG_MAX */
 /*#define SEM_NSEMS_MAX _POSIX_SEM_NSEMS_MAX */
 /*#define SEM_VALUE_MAX _POSIX_SEM_VALUE_MAX */
@@ -93,6 +94,7 @@
 /* GCC port: POSIX.1-2001's (gethostname: /dev/sysname) */
 #define _POSIX_HOST_NAME_MAX	255
 #define HOST_NAME_MAX	255
+#define TTY_NAME_MAX	32	/* 9space: ttyname_r */
 #endif
 
 

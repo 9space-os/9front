@@ -1,3 +1,5 @@
+/* 9space: kencc's; with gcc libap has musl's (../../musl, sys/src/build/gen/genmusl.py), exact to the last bit or nearly */
+#ifndef __GNUC_MINOR__
 #include <math.h>
 #include <errno.h>
 #define _RESEARCH_SOURCE
@@ -102,3 +104,4 @@ modf(double d, double *ip)
 	*ip = x.d;
 	return d - x.d;
 }
+#endif

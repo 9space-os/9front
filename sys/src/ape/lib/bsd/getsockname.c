@@ -24,7 +24,7 @@ getsockname(int fd, void *addr, int *alen)	/* GCC port: types as in the prototyp
 
 	r = _sock_findrock(fd, 0);
 	if(r == 0){
-		errno = ENOTSOCK;
+		_sock_not(fd);
 		return -1;
 	}
 
@@ -32,9 +32,10 @@ getsockname(int fd, void *addr, int *alen)	/* GCC port: types as in the prototyp
 	switch(r->domain){
 	case PF_INET:
 	case PF_INET6:
-		_sock_ingetaddr(r, &r->addr, &len, "local");
+		len = _sock_inlocal(r);
 		break;
 	case PF_UNIX:
+		r->addr.sa_family = PF_UNIX;	/* 9space: before bind too */
 		lunix = (struct sockaddr_un*)&r->addr;
 		len = &lunix->sun_path[strlen(lunix->sun_path)] - (char*)lunix;
 		break;

@@ -10,19 +10,23 @@
 
 #include "priv.h"
 
+/* 9space: with the address (dgram.c); it was send's connected socket only, and recvfrom gave the socket's own */
 int
 sendto(int fd, void *a, int n, int flags,
 	void *to, int tolen)
 {
-	/* actually, should do connect if not done already */
-	return send(fd, a, n, flags);
+	return _sock_send(fd, a, n, flags, tolen > 0 ? to : 0);
 }
 
 int
 recvfrom(int fd, void *a, int n, int flags,
 	void *from, int *fromlen)
 {
-	if(getsockname(fd, from, fromlen) < 0)
-		return -1;
-	return recv(fd, a, n, flags);
+	struct sockaddr sa;
+	int t;
+
+	n = _sock_recv(fd, a, n, flags, &sa, &t);
+	if(n >= 0)
+		_sock_addrout(&sa, from, fromlen);
+	return n;
 }

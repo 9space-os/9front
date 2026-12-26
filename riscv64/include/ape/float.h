@@ -116,7 +116,12 @@ union FPdbleword
 
 #define FLT_RADIX	__FLT_RADIX__
 /* the current rounding mode (fesetround) */
-#define FLT_ROUNDS	(__builtin_flt_rounds())
+/* 9space: libap's (musl): only clang has __builtin_flt_rounds */
+#ifdef __cplusplus
+extern "C"
+#endif
+int __flt_rounds(void);
+#define FLT_ROUNDS	(__flt_rounds())
 #define FLT_EVAL_METHOD	__FLT_EVAL_METHOD__
 #define DECIMAL_DIG	__DECIMAL_DIG__
 
