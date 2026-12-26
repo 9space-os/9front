@@ -190,6 +190,15 @@ rustcrates(){
 }
 check "sys/src/rust is toolchain/rust's crates and p9win (RUST_DIR; sys/src/build/rust/crates.sh)" rustcrates
 
+# 8a. p9win's order of a key and its character (what winit's programs get):
+#    its tests run on the host
+p9winorder(){
+	command -v rustc >/dev/null || { echo "no rustc on the host"; return 77; }
+	rustc --edition 2021 --test sys/src/rust/plan9/p9win/tests/order.rs -o "$TMPD/p9winorder" &&
+	"$TMPD/p9winorder" --quiet
+}
+check "p9win: a key and its character in order, each key once" p9winorder
+
 # 8b. licences: no GPL or LGPL code 9space brought in (files front has are
 #    9front's; dual-licensed ones, Bison's parsers and the user's
 #    exceptions in sys/src/build/host/check/gpl-allowed.txt pass)

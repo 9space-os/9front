@@ -13,6 +13,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use p9win::draw::{Draw, Rect};
+use p9win::input::{types, Order};
 use p9win::keys as k;
 use p9win::{Input, Inputs};
 use smol_str::SmolStr;
@@ -35,10 +36,6 @@ use super::{
     DeviceId, KeyEventExtra, MonitorHandle, PlatformCustomCursor,
     PlatformSpecificEventLoopAttributes, WindowId,
 };
-
-/// a key press waits this long for the character it types (kbd(3) sends the
-/// key, then the character as a message of its own)
-const CHARWAIT: Duration = Duration::from_millis(30);
 
 /// what the readers and the windows put in for the loop, by window
 #[derive(Default)]
@@ -217,12 +214,6 @@ fn keycode(r: char) -> (PhysicalKey, Option<NamedKey>) {
     (PhysicalKey::Code(code), None)
 }
 
-/// a key that types (its press waits for the character)
-fn types(r: char) -> bool {
-    let n = r as u32;
-    n >= 0x20 && n != k::DEL && !(k::KF..0xF900).contains(&n)
-}
-
 /// a character of kbd(3)'s c that is text: not a control character, not a
 /// key's private rune
 fn text(c: char) -> bool {
@@ -241,7 +232,8 @@ fn element_state(pressed: bool) -> event::ElementState {
 #[derive(Default)]
 struct State {
     keys: Vec<char>,
-    pending: Option<(char, Instant)>, // a key press waiting for its character
+    order: Order,          // a key and its character together
+    pending: Option<char>, // a key press waiting for its character (order says how long)
     held: Option<char>,               // the last key down that types
     buttons: u32,
     last: Option<(i32, i32)>, // the pointer on the screen
@@ -406,7 +398,7 @@ impl<T: 'static> EventLoop<T> {
 
     /// the key press that waited for its character, without one
     fn flush_pending(id: WindowId, st: &mut State, h: &mut Handler<'_, T>) {
-        if let Some((key, _)) = st.pending.take() {
+        if let Some(key) = st.pending.take() {
             key_event(h, id, key, true, None, false);
         }
     }
@@ -505,7 +497,7 @@ impl<T: 'static> EventLoop<T> {
                     st.keys.push(key);
                     if types(key) {
                         Self::flush_pending(win.id, st, h);
-                        st.pending = Some((key, Instant::now()));
+                        st.pending = Some(key);
                         st.held = Some(key);
                     } else {
                         key_event(h, win.id, key, true, None, false);
@@ -518,13 +510,12 @@ impl<T: 'static> EventLoop<T> {
             },
             Input::Char(c) => {
                 if !types(c) && st.keys.contains(&c) {
-                    // the c kbdfs sends after a key's k when it is down (Enter,
-                    // Backspace, the arrows, ...): pressed at its k already (it
-                    // went to the /dev/kbdin branch below and acted twice, or to
-                    // a letter still held as its repeat)
+                    // Enter, Backspace, an arrow, ... held: its repeats are not
+                    // told (they went to the /dev/kbdin branch below, or to a
+                    // letter still held as its repeat; order drops the first)
                     return;
                 }
-                if let Some((key, _)) = st.pending.take() {
+                if let Some(key) = st.pending.take() {
                     key_event(h, win.id, key, true, Some(c), false);
                 } else if let Some(key) = st.held {
                     // a key held down: kbdfs repeats its character
@@ -669,12 +660,21 @@ impl<T: 'static> EventLoop<T> {
         for (id, input) in inputs {
             // (what a window's readers said after it was dropped: nobody's)
             if let (Some(win), Some(ws)) = (lookup(&id), st.get_mut(&id)) {
-                Self::input(&win, ws, input, &mut h, &shared);
+                for input in ws.order.feed(input, Instant::now()) {
+                    Self::input(&win, ws, input, &mut h, &shared);
+                }
             }
         }
         for (id, ws) in st.iter_mut() {
-            if matches!(ws.pending, Some((_, t)) if t.elapsed() >= CHARWAIT) {
+            let now = Instant::now();
+            if ws.order.until().is_some_and(|t| t <= now) {
                 Self::flush_pending(*id, ws, &mut h);
+                let behind = ws.order.expire(now);
+                if let Some(win) = lookup(id) {
+                    for input in behind {
+                        Self::input(&win, ws, input, &mut h, &shared);
+                    }
+                }
             }
         }
         for id in destroyed {
@@ -712,9 +712,9 @@ impl<T: 'static> EventLoop<T> {
             ControlFlow::WaitUntil(instant) => Some(instant),
         };
         // a key press waiting for its character: not longer than that
-        let pending = self.st.values().filter_map(|w| w.pending.map(|(_, t)| t)).min();
+        let pending = self.st.values().filter_map(|w| w.order.until()).min();
         let mut until = match (requested_resume, pending) {
-            (r, Some(t)) => Some(r.map_or(t + CHARWAIT, |r| r.min(t + CHARWAIT))),
+            (r, Some(t)) => Some(r.map_or(t, |r| r.min(t))),
             (r, None) => r,
         };
         if let Some(l) = limit.and_then(|l| start.checked_add(l)) {
