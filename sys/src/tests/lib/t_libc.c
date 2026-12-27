@@ -746,6 +746,12 @@ testkbdin(void)
 	Rune r;
 
 	kbd = open("/dev/kbd", OREAD);
+	if(kbd < 0){
+		rerrstr(buf, sizeof buf);
+		if(strstr(buf, "in use") != nil)	/* a window system reads it */
+			atfskip("%s", buf);
+		werrstr("%s", buf);
+	}
 	kbdin = open("/dev/kbdin", OWRITE);
 	if(kbd < 0 || kbdin < 0){
 		atfcheck("kbdfs: /dev/kbd, /dev/kbdin", 0, "%r");
