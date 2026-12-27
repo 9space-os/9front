@@ -796,7 +796,8 @@ files support the following additional messages:
 .PD
 .TP
 .B hangup
-close down this TCP connection
+close down this TCP connection;
+the other side's next read fails
 .TP
 .B close
 graceful hangup
