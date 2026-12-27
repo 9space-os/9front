@@ -1379,6 +1379,10 @@ tcphangup(Conv *s)
 			panic("tcphangup: version %d", s->ipversion);
 		}
 		qlock(&s->QLock);
+	} else if(tcb->bypass != nil) {
+		/* no segment tells the other side: a reader there would wait forever */
+		if(((Tcpctl*)tcb->bypass->ptcl)->bypass == s)
+			qhangup(tcb->bypass->rq, Econrefused);
 	}
 	localclose(s, nil);
 	return nil;
