@@ -52,7 +52,7 @@ inflatezlibblock(uchar *dst, int dsize, uchar *src, int ssize)
 		return FlateCorrupted;
 
 	bs.pos = src + 2;
-	bs.limit = src + ssize - 6;
+	bs.limit = src + ssize - 4;	/* the adler32 */
 
 	bd.pos = dst;
 	bd.limit = dst + dsize;

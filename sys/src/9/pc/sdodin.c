@@ -2038,7 +2038,7 @@ frmove(char *p, uchar *c, int n)
 	p = op;
 	while(*p == ' ')
 		p++;
-	memmove(op, p, n - (e - p));
+	memmove(op, p, op + n + 1 - p);
 }
 
 static void
