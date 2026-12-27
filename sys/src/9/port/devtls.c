@@ -792,7 +792,9 @@ if(tr->debug)pprint("consumed %d header\n", RecHdrLen);
 	if(waserror()){
 		if(b != nil)
 			freeb(b);
-		tlsError(tr, "channel error");
+		/* a close notify is the end, no error: later reads say hungup too */
+		if((tr->state & (SRClose|SClosed)) == 0)
+			tlsError(tr, "channel error");
 		nexterror();
 	}
 	b = qgrab(&tr->unprocessed, len);
