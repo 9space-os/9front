@@ -409,6 +409,21 @@ def pragmalibs(cf, d):
 					out.append(m.group(1).replace('$O', O))
 	return out
 
+def headerlibs(e, d):
+	"""the libraries of system headers' #pragma lib that LIBS has not: ui.h's libui.a"""
+	out = []
+	for c in e.get('src', []):
+		p = os.path.join(SRC, d, c) if not c.startswith('/') else SRC + c[len('/sys/src'):]
+		if not c.endswith('.c') or not os.path.isfile(p):
+			continue
+		for h in re.findall(r'^#include\s+<([^>]+)>', open(p, errors='replace').read(), re.M):
+			h = os.path.join(SRC, '../include', h)
+			if os.path.isfile(h):
+				for l in re.findall(r'^#pragma\s+lib\s+"(lib\w+)\.a"', open(h, errors='replace').read(), re.M):
+					if l not in LIBS and '/$ARCH/lib.gcc/%s.a' % l not in out:
+						out.append('/$ARCH/lib.gcc/%s.a' % l)
+	return out
+
 def libobjs(v):
 	return [l for l in v.get('LIB', []) if not l.startswith('/') and l.endswith('.' + O)]
 
@@ -787,7 +802,8 @@ def buildentry(e, name):
 	syslibs = ['/$ARCH/lib.gcc/ape/%s.a' % l for l in APELIBS] if e.get('ape') else \
 		['/$ARCH/lib.gcc/%s.a' % l for l in LIBS]
 	# a library the mkfile names (LIB) and a header's #pragma lib names too: once
-	own = list(dict.fromkeys(l.replace('$O', O) for l in e.get('Libs', [])))
+	own = list(dict.fromkeys(l.replace('$O', O) for l in e.get('Libs', []) +
+		([] if e.get('ape') else headerlibs(e, os.path.dirname(name)))))
 	m['Libs'] = ['--start-group'] + own + syslibs + ['--end-group']
 	if 'single' in e:
 		m['SourceFilesCmd'] = [e['single']]
