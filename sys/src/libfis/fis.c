@@ -361,7 +361,7 @@ idmove(char *p, ushort *u, int n)
 	p = op;
 	while(*p == ' ')
 		p++;
-	memmove(op, p, n - (e - p));
+	memmove(op, p, op + n + 1 - p);
 }
 
 char*
