@@ -729,7 +729,11 @@ rwrite(Req *r)
 	a = r->fid->aux;
 	if(a->type == Afile){
 		filesize(a->file);	/* GCC port branch */
-		if(ext4_fsize(a->file) < r->ifcall.offset && extend(a->p, a->file, r->ifcall.offset) != 0)
+		/* DMAPPEND: at the end as it is now, another fid may have written */
+		if((a->file->flags & O_APPEND) != 0){
+			if(ext4_fseek(a->file, 0, 2) < 0)
+				goto error;
+		}else if(ext4_fsize(a->file) < r->ifcall.offset && extend(a->p, a->file, r->ifcall.offset) != 0)
 			goto error;
 		if((a->file->flags & O_APPEND) == 0){
 			if(ext4_fseek(a->file, r->ifcall.offset, 0) < 0)
