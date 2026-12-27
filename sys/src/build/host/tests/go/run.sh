@@ -1,7 +1,7 @@
 #!/bin/bash
 # go: Go on the install CD (/$objtype/go, from toolchain/go (GO_DIR in paths.env) via
 # sys/src/build/host/guest/boot/goproto, GO_OUT=$GO_DIR/out/$objtype for mkiso.sh):
-# go version, GOROOT, go run and go build, cgo with the CD's gcc, a module from
+# go version, GOROOT, go run and go build, no cgo (CGO_ENABLED 0), a module from
 # the proxy over https, Go's ELF test data not stripped
 # (sys/src/build/host/tests/go/go.py). Skips a CD without Go.
 # Uses ISO, else the last CD sys/src/build/host/guest/mkiso.sh made; INSTANCE=1: the

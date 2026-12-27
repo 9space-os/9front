@@ -2576,3 +2576,6 @@ Anlass: dune, ocamlfind, lwt und andere Pakete von opam.ocaml.org im Gast gebaut
 - **LinuxKPI:** `alloc_pages` löscht Seiten eines neuen Blocks nicht noch einmal (`had`): der Kernel gibt sie gelöscht, und das zweite Löschen kostete einen Seitenfehler je Seite.
 - **Klick bis Bild ~46 ms auf dem X1** (QEMU 6,6): drei Bilder (Druck, Loslassen, Antwort), jedes wartet auf den Bildwechsel (AutoVsync); keine Rechenzeit.
 - **Uhr des X1 eine Stunde nach:** termrcs `timesync -rL` nimmt die Hardware-Uhr als Ortszeit, sie läuft auf UTC (Linux auf der anderen Platte); `/cfg/cirno/termrc` setzt `TIMESYNCARGS=(-ra1000000)`.
+
+## 2026-12-27: Go ohne cgo
+Entscheidung des Nutzers: Go auf 9space ist Standard-Go, ohne cgo (wie Go es für plan9 selbst hat). In toolchain/go die drei cgo-Patches (amd64, 386, arm64 vom 3.11.) aus dem Zweig `plan9` genommen, die übrigen auf go1.27.5 neu aufgesetzt (16 Patches; NOTES.md dort). Hier dafür: APEs `__pthread_killothers` entfernt (nur Gos cgo rief es; `killothers` ohne den Fall „main auch“), der CD-Test `tests/go` prüft statt cgo mit gcc jetzt `go env CGO_ENABLED` = 0. Was cgo im gcc-Zweig sonst brachte, bleibt, weil es allgemein richtig ist: plan9.ld nimmt `.noptrbss` in `.bss`, neue pthreads bekommen leere `_privates`, das ENOENT von lib9p (Patch 0022).
