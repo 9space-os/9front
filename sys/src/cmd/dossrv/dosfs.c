@@ -236,7 +236,7 @@ ropen(void)
 		/* fall through */
 	case OWRITE:
 		omode |= Owrite;
-		if(attr & DRONLY){
+		if(attr & (DRONLY|DDIR)){	/* no directory is written: open(5) */
 			errno = Eperm;
 			goto out;
 		}
@@ -548,6 +548,14 @@ error:
 void
 rclunk(void)
 {
+	Xfile *f;
+
+	f = xfile(req->fid, Asis);
+	if(f != nil && (f->flags & Orclose)){
+		rremove();
+		errno = 0;	/* the clunk is done, removed or not */
+		return;
+	}
 	xfile(req->fid, Clunk);
 	sync();
 }
@@ -774,6 +782,10 @@ rwstat(void)
 	 * requires setting DMEXCL (system file).
 	 */
 	if(wdir.mode != ~0){
+		if((dir.mode^wdir.mode) & DMDIR){
+			errno = Eperm;
+			goto out;
+		}
 		if((wdir.mode & 7) != ((wdir.mode >> 3) & 7)
 		|| (wdir.mode & 7) != ((wdir.mode >> 6) & 7)){
 			errno = Eperm;
