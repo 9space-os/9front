@@ -214,6 +214,9 @@ impl VelloRendererState {
             &device,
             vello::RendererOptions {
                 pipeline_cache,
+                // 9space: only the antialiasing render_to_view asks for; the default
+                // compiles the fine stage for all three at each start without a cache
+                antialiasing_support: vello::AaSupport::area_only(),
                 ..vello::RendererOptions::default()
             },
         )
