@@ -55,6 +55,9 @@ fn case_clean {
 		cat /tmp/out
 	}
 }
+fn case_env {
+	atfcheck -o 'match:^atfrun: 2 passed' atfrun -k /dev/null /$cputype/tests/atf/h_rc:leaks /$cputype/tests/atf/h_rc:sees
+}
 fn case_var {
 	atfcheck -o 'match:^ok ' atfrun -k /dev/null -v 'fs=ramfs' $h:var
 }
@@ -89,5 +92,5 @@ fn case_none {
 	atfcheck -s fail -o 'match:^FAIL .*no such case' atfrun -k /dev/null $h:nocase
 	atfcheck -s fail -o 'match:^FAIL .*no such program' atfrun -k /dev/null no/t_such
 }
-atfcases=(pass fail require skip xfail dies timeout leftover child namespace clean var unmet known after none)
+atfcases=(pass fail require skip xfail dies timeout leftover child namespace clean env var unmet known after none)
 atfmain $*

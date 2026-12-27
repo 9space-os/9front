@@ -509,6 +509,54 @@ showlog(char *log)
 }
 
 /*
+ * The environment as atfrun found it, for each case anew: a copy of the one
+ * before would have what the last case left in it, an rc's variables and
+ * functions. The case and atfrun share it, the result is in it.
+ */
+void
+newenv(void)
+{
+	static struct { char *name; char *s; long n; } *env;
+	static int nenv = -1;
+	char file[256];
+	int fd, i;
+	Dir *d;
+
+	if(nenv < 0){
+		fd = open("#e", OREAD);
+		if(fd < 0)
+			sysfatal("#e: %r");
+		nenv = dirreadall(fd, &d);
+		close(fd);
+		if(nenv < 0)
+			nenv = 0;
+		env = emalloc((nenv+1)*sizeof *env);
+		for(i = 0; i < nenv; i++){
+			env[i].name = estrdup(d[i].name);
+			env[i].s = emalloc(d[i].length+1);
+			snprint(file, sizeof file, "#e/%s", d[i].name);
+			fd = open(file, OREAD);
+			env[i].n = fd < 0 ? 0 : readn(fd, env[i].s, d[i].length);
+			if(fd >= 0)
+				close(fd);
+		}
+		if(nenv > 0)
+			free(d);
+	}
+	if(rfork(RFCENVG) < 0)
+		sysfatal("rfork: %r");
+	for(i = 0; i < nenv; i++){
+		snprint(file, sizeof file, "#e/%s", env[i].name);
+		fd = create(file, OWRITE, 0666);
+		if(fd < 0)
+			sysfatal("%s: %r", file);
+		if(env[i].n > 0)
+			write(fd, env[i].s, env[i].n);
+		close(fd);
+	}
+}
+
+/*
  * one case, in a process of its own (its environment group is the case's):
  * prints the outcome, exits with "outcome checks"
  */
@@ -523,7 +571,8 @@ runcase(char *prog, char *path, Case *c)
 	Known *k;
 	char *word[Noutcome] = {"ok", "FAIL", "skip", "xfail"};
 
-	rfork(RFENVG|RFNOTEG);
+	rfork(RFNOTEG);
+	newenv();
 	notify(onnote);
 	snprint(work, sizeof work, "%s/%d", base, ncase);
 	snprint(log, sizeof log, "%s/%d.log", base, ncase);

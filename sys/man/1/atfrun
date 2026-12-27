@@ -158,6 +158,14 @@ A process that a case leaves behind is known by the case's directory in
 its name space; one that makes itself a new name space
 .RB ( RFCNAMEG )
 is not found.
+.PP
+A case's result goes through its environment group: a case that makes itself
+a new one (in
+.IR rc (1),
+.B "rfork e"
+outside of
+.BR @{} )
+ends without a result.
 .SH HISTORY
 Modelled on NetBSD's
 .I atf

@@ -16,10 +16,22 @@ fn case_subshell { @{ atfis in a b } }
 fn case_skip { atfskip not today }
 fn case_ends { atffail this is all; atffailed not reached }
 fn case_dies { exit early }
+fn case_leaks {
+	left=here
+	fn leftfn { echo here }
+	rc -c exit
+	atfok
+}
+fn case_sees {
+	atfis 'the variable' $#left 0
+	if(test -e '/env/fn#leftfn')
+		atffailed the function
+	status=()
+}
 fn case_clean { touch made }
 fn cleanup_clean { echo cleaned }
 descr_pass='it passes'
 timeout_pass=7
 require_pass=('arch=386 amd64 arm64 riscv64' 'progs=cat ls')
-atfcases=(pass output errors status statusok fail match subshell skip ends dies clean)
+atfcases=(pass output errors status statusok fail match subshell skip ends dies leaks sees clean)
 atfmain $*
