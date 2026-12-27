@@ -114,7 +114,7 @@ s_rdinstack(Sinstack *sp, String *to)
 			p += 8;
 
 			/* sanity (and looping) */
-			if(sp->depth >= nelem(sp->fp))
+			if(sp->depth+1 >= nelem(sp->fp))
 				sysfatal("s_recgetline: includes too deep");
 
 			/* skip white */
