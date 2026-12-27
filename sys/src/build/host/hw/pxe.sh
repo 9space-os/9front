@@ -154,7 +154,7 @@ X=$P/extra
 rm -rf "$X"
 mkdir -p "$X/amd64/bin" "$X/sys/lib/mcp" "$X/usr/glenda/lib"
 GO=$GO_DIR/go/bin/go
-GOOS=plan9 GOARCH=amd64 CGO_ENABLED=0 GOCACHE=$P/gocache \
+GOOS=plan9 GOARCH=amd64 CGO_ENABLED=0 GOCACHE=$GO_DIR/build/gocache \
 	"$GO" build -C "$MCP_DIR" -o "$X/amd64/bin/9front-mcp" . || die "9front-mcp did not build"
 cp "$MCP_DIR/deny.example" "$X/sys/lib/mcp/deny"
 # sys/src/build/host/tests/hw's categories, run over MCP (rc /sys/lib/hwtest/cat/<step>.rc);

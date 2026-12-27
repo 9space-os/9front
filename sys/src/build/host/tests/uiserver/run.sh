@@ -31,13 +31,13 @@ mkdir -p "$HERE/root/tests" "$HERE/root/lib/font/ttf"
 for p in ui uitodo uitick uicount uiwidgets; do
 	"$CROSS/$TRIPLE-strip" -o "$HERE/root/tests/$p" "$BUILD/cargo/rust/$T/release/$p"
 done
-# the clients in Go, with toolchain/go (GO_DIR) when it is there (a build cache of its
-# own: the toolchain is rebuilt under the same version)
+# the clients in Go, with toolchain/go (GO_DIR) when it is there (and its build
+# cache, which its scripts/build.sh empties: the toolchain is rebuilt under the same version)
 GO=${GO:-$GO_DIR/go/bin/go}
 rm -f "$HERE/root/tests/gocount" "$HERE/root/tests/gowidgets"
 if [ -x "$GO" ]; then
 	for c in gocount gowidgets; do
-		(cd "$ROOT/sys/src/libui/go" && GOOS=plan9 GOARCH=amd64 CGO_ENABLED=0 GOCACHE="$BUILD/gocache" \
+		(cd "$ROOT/sys/src/libui/go" && GOOS=plan9 GOARCH=amd64 CGO_ENABLED=0 GOCACHE="$GO_DIR/build/gocache" \
 			"$GO" build -o "$HERE/root/tests/$c" ./cmd/$c)
 	done
 fi

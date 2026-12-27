@@ -77,7 +77,8 @@ else
 fi
 # the host's go where it has plan9/$A, else toolchain/go's (plan9/riscv64 is the port's)
 GO=go
-go tool dist list 2>/dev/null | grep -qx "plan9/$A" || GO=$GO_DIR/go/bin/go
+go tool dist list 2>/dev/null | grep -qx "plan9/$A" ||
+	{ GO=$GO_DIR/go/bin/go; export GOCACHE=$GO_DIR/build/gocache; }	# the cache its build.sh empties
 [ -x "$(command -v "$GO")" ] || die "no go for plan9/$A ($GO; GO_DIR: toolchain/go)"
 (cd "$ROOT/sys/src/cmd/build" && GOOS=plan9 GOARCH=$A GO111MODULE=off "$GO" build -o "$S/sys/src/cmd/build/build.exe" .)
 # and as /$objtype/bin/build, the installed tool an installed system has:

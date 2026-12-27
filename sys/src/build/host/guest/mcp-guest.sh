@@ -30,7 +30,7 @@ rm -rf "$X"
 mkdir -p "$X/tests"
 # hard links where they can be (the same file system: GBs of test programs), else a copy
 [ -z "$UFS_EXTRA" ] || cp -al "$UFS_EXTRA"/. "$X/" 2>/dev/null || cp -r "$UFS_EXTRA"/. "$X/"
-GOOS=plan9 GOARCH=$A CGO_ENABLED=0 GOCACHE=$CLI_DIR/mcp/gocache \
+GOOS=plan9 GOARCH=$A CGO_ENABLED=0 GOCACHE=$GO_DIR/build/gocache \
 	"$GO" build -C "$MCP_SRC" -o "$X/tests/9front-mcp" .
 rm -f "$CLI_DIR/mcp.sid.127.0.0.1_$PORT"	# mcp.py's session with this server (its file per host and port)
 
