@@ -1697,7 +1697,8 @@ fswstat(Fmsg *m, Amsg **ao)
 	}
 	if(d.mtime != ~0){
 		nulldir = 0;
-		n.mtime = d.mtime*Nsec;
+		/* GCC port: Nsec is an int for gcc before 13 (the enum's type since then, 6c's vlong): the product of two 32-bit numbers */
+		n.mtime = (vlong)d.mtime*Nsec;
 		if(n.mtime != de->mtime){
 			op |= Owmtime;
 			PACK64(p, n.mtime);
