@@ -103,7 +103,7 @@ lex(Lex *l)
 		t = l->buf;
 		for(;;){
 			t += runetochar(t, &r);
-			if(t >= l->buf + l->slen){
+			if(t > l->buf + l->slen){
 				werrstr("json: literal too long");
 				return -1;
 			}
@@ -125,7 +125,11 @@ lex(Lex *l)
 		}
 		return 0;
 	}
-	if(isdigit(r) || r == '-'){
+	if(r < 0x80 && isdigit(r) || r == '-'){
+		if(r == '-' && !isdigit(l->s[0])){
+			werrstr("json: invalid number");
+			return -1;
+		}
 		l->n = strtod(l->s-1, &l->s);
 		l->t = TNUM;
 		return 0;
@@ -153,8 +157,10 @@ lex(Lex *l)
 				case 'u':
 					r = 0;
 					for(i = 0; i < 4; i++){
-						if(!isxdigit(peekch(l)))
-							break;
+						if(peekch(l) >= 0x80 || !isxdigit(peekch(l))){
+							werrstr("json: invalid escape sequence \\u");
+							return -1;
+						}
 
 						c = getch(l);
 						r *= 16;
@@ -188,7 +194,7 @@ lex(Lex *l)
 			}
 			r2 = 0;
 			t += runetochar(t, &r);
-			if(t >= l->buf + l->slen){
+			if(t > l->buf + l->slen){
 				werrstr("json: string too long");
 				return -1;
 			}
@@ -272,11 +278,13 @@ error:
 					goto abort;
 				e->name = strdup(l->buf);
 				if(e->name == nil || lex(l) < 0){
+					free(e->name);
 					free(e);
 					goto abort;
 				}
 				if(l->t != ':'){
 					werrstr("json: syntax error, not colon");
+					free(e->name);
 					free(e);
 					goto abort;
 				}
@@ -286,6 +294,7 @@ error:
 			}
 			e->val = jsonobj(l);
 			if(e->val == nil){
+				free(e->name);
 				free(e);
 				goto abort;
 			}
@@ -328,6 +337,8 @@ jsonparse(char *s)
 
 	j = jsonobj(&l);
 	free(l.buf);
+	if(j == nil)
+		return nil;
 
 	if(peeknonspace(&l) != 0){
 		jsonfree(j);
