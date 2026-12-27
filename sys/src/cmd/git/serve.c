@@ -7,6 +7,7 @@
 
 char	*pathpfx = nil;
 int	allowwrite;
+int	dohttp;
 
 _Noreturn static void
 fail(Conn *c, char *fmt, ...)
@@ -53,6 +54,8 @@ showrefs(Conn *c)
 	refs = nil;
 	names = nil;
 
+	if(dohttp)
+		return 0;
 	if((s = gethead(&head,  buf, sizeof(buf))) == nil)
 		memset(&head, 0, sizeof(Hash));
 	if(fmtpkt(c, "%H HEAD%csymref=HEAD:%s no-thin object-format=%s\n", head, 0, s, hashfmt) == -1)
@@ -547,7 +550,7 @@ parsecmd(char *buf, char *cmd, int ncmd)
 void
 usage(void)
 {
-	fprint(2, "usage: %s [-dw] [-r rel]\n", argv0);
+	fprint(2, "usage: %s [-dw] [-r rel] [-h op repo]\n", argv0);
 	exits("usage");
 }
 
@@ -557,6 +560,7 @@ main(int argc, char **argv)
 	char *repo, cmd[32], buf[512];
 	Conn c;
 
+	repo = nil;
 	ARGBEGIN{
 	case 'd':
 		chattygit++;
@@ -568,6 +572,11 @@ main(int argc, char **argv)
 		break;
 	case 'w':
 		allowwrite++;
+		break;
+	case 'h':
+		dohttp++;
+		snprint(cmd, sizeof(cmd), EARGF(usage()));
+		repo = EARGF(usage());
 		break;
 	default:
 		usage();
@@ -585,9 +594,11 @@ main(int argc, char **argv)
 		sysfatal("rfork: %r");
 
 	initconn(&c, 0, 1);
-	if(readpkt(&c, buf, sizeof(buf)) == -1)
-		sysfatal("readpkt: %r");
-	repo = parsecmd(buf, cmd, sizeof(cmd));
+	if(!dohttp){
+		if(readpkt(&c, buf, sizeof(buf)) == -1)
+			sysfatal("readpkt: %r");
+		repo = parsecmd(buf, cmd, sizeof(cmd));
+	}
 	cleanname(repo);
 	if(strncmp(repo, "../", 3) == 0)
 		fail(&c, "invalid path %s\n", repo);
