@@ -59,6 +59,9 @@ if(arg.srv->chatty) fprint(2, "%.8ux...", n);
 			tot = 0;
 		}
 	}
+	free(p);
+	/* the connection is over: sunFdWrite writes what is left and closes it */
+	chanclose(arg.creply);
 }
 
 static void
@@ -80,9 +83,9 @@ sunFdWrite(void *v)
 		if(write(arg.fd, buf, 4) != 4
 		|| write(arg.fd, msg->msg.data, msg->msg.count) != msg->msg.count)
 			fprint(2, "sunFdWrite: %r\n");
-		free(msg->msg.data);
-		free(msg);
+		sunMsgDrop(&msg->msg);
 	}
+	close(arg.fd);
 }
 
 int

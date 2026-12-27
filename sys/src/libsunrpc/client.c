@@ -85,6 +85,7 @@ netThread(void *v)
 			break;
 		tot += n;
 		if(done){
+			tot -= 4;
 			p[0] = tot>>24;
 			p[1] = tot>>16;
 			p[2] = tot>>8;
@@ -97,6 +98,7 @@ netThread(void *v)
 	}
 	free(p);
 	closeioproc(io);
+	sendp(cli->readchan, nil);	/* no more answers */
 	while(send(cli->dying, 0) == -1)
 		;
 }
@@ -150,7 +152,7 @@ static void
 rpcMuxThread(void *v)
 {
 	uchar *buf, *p, *ep;
-	int i, n, nout, mout;
+	int i, n, nout, mout, hungup;
 	ulong t, xidgen, tag;
 	Alt a[5];
 	Out *o, **out;
@@ -160,6 +162,7 @@ rpcMuxThread(void *v)
 	cli = v;
 	mout = 16;
 	nout = 0;
+	hungup = 0;
 	out = emalloc(mout*sizeof(out[0]));
 	xidgen = truerand();
 
@@ -182,6 +185,13 @@ rpcMuxThread(void *v)
 		case 0:	/* o = <-rpcchan */
 			if(o == nil)
 				goto Done;
+			if(hungup){
+				free(o->p);
+				o->p = nil;
+				strcpy(o->err, "connection closed");
+				sendp(o->creply, 0);
+				break;
+			}
 			cli->nsend++;
 			/* set xid */
 			o->xid = ++xidgen;
@@ -258,6 +268,19 @@ if(cli->chatty) fprint(2, "resend %lux %lud %lud\n", o->xid, t, o->t);
 			break;
 
 		case 3:	/* buf = <-readchan */
+			if(buf == nil){
+				/* the connection is gone, and with it the calls */
+				hungup = 1;
+				a[3].op = CHANNOP;
+				while(nout > 0){
+					o = out[--nout];
+					free(o->p);
+					o->p = nil;
+					strcpy(o->err, "connection closed");
+					sendp(o->creply, 0);
+				}
+				break;
+			}
 			p = buf;
 			n = (p[0]<<24)|(p[1]<<16)|(p[2]<<8)|p[3];
 			p += 4;

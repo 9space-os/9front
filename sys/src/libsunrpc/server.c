@@ -181,7 +181,8 @@ sunRpcReplyThread(void *v)
 
 	while((m = recvp(srv->creply)) != nil){
 		/* could record in cache here? */
-		sendp(m->creply, m);
+		if(sendp(m->creply, m) < 0)	/* the connection is closed */
+			sunMsgDrop(m);
 	}	
 }
 

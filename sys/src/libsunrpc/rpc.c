@@ -471,10 +471,10 @@ sunVarOpaqueUnpack(uchar *a, uchar *ea, uchar **pa, uchar **dat, u32int *ndat, u
 	if(sunUint32Unpack(a, ea, &a, ndat) < 0
 	|| *ndat > max)
 		goto Err;
+	if(*ndat > ea-a || ((*ndat+3)&~3) > ea-a)	/* the first: no overflow in the second */
+		goto Err;
 	*dat = a;
 	a += (*ndat+3)&~3;
-	if(a > ea)
-		goto Err;
 	*pa = a;
 	return 0;
 
@@ -495,7 +495,7 @@ sunFixedOpaquePack(uchar *a, uchar *ea, uchar **pa, uchar *dat, u32int n)
 	uint nn;
 
 	nn = (n+3)&~3;
-	if(a+nn > ea)
+	if(n > ea-a || nn > ea-a)
 		goto Err;
 	memmove(a, dat, n);
 	if(nn > n)
@@ -515,7 +515,7 @@ sunFixedOpaqueUnpack(uchar *a, uchar *ea, uchar **pa, uchar *dat, u32int n)
 	uint nn;
 
 	nn = (n+3)&~3;
-	if(a+nn > ea)
+	if(n > ea-a || nn > ea-a)
 		goto Err;
 	memmove(dat, a, n);
 	a += nn;
