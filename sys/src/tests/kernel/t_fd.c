@@ -156,7 +156,7 @@ badargs(void)
 	bad = (char*)8;
 	fd = open("/dev/zero", OREAD);
 	REQUIRE(fd >= 0, "open: %r");
-#define	BAD(e)	do{ got[0] = 0; if((e) >= 0) atfcheckat(__FILE__, __LINE__, 0, "succeeded with a bad argument"); else atfcheck(nil, 1, nil); }while(0)
+#define	BAD(e)	do{ got[0] = 0; if((e) >= 0) atfcheckat(ATFLINE, 0, "succeeded with a bad argument"); else atfcheck(nil, 1, nil); }while(0)
 	BAD(read(fd, bad, 100));
 	BAD(read(fd, buf, -1));
 	BAD(read(99, buf, 1));

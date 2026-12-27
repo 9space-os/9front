@@ -350,7 +350,7 @@ semas(void)
 		CHECK(w != nil && w->msg[0] == 0, "%s", w != nil ? w->msg : "none");
 	}
 	CHECK(counter == 20000, "counted %ld of 20000", counter);
-	CHECK(sem == 1, "the semaphore is %ld", sem);
+	CHECK(sem == 1, "the semaphore is %d", sem);
 	CHECK(semacquire(&sem, 0) == 1 && semacquire(&sem, 0) == 0, "without blocking");
 	CHECK(tsemacquire(&sem, 100) == 0, "tsemacquire of none left");
 	CHECK(semrelease(&sem, 3) == 3, "semrelease's value");
