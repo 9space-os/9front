@@ -14,7 +14,7 @@ extern char *
 s_getline(Biobuf *fp, String *to)
 {
 	int c;
-	int len=0;
+	long start;
 
 	s_terminate(to);
 
@@ -46,12 +46,12 @@ s_getline(Biobuf *fp, String *to)
 	}
 
 	/* gather up a line */
+	start = to->ptr - to->base;	/* s_putc may move the string */
 	for(;;) {
-		len++;
 		switch(c) {
 		case -1:
 			s_terminate(to);
-			return len ? to->ptr-len : 0;
+			return to->base + start;
 		case '\\':
 			c = Bgetc(fp);
 			if (c != '\n') {
@@ -61,7 +61,7 @@ s_getline(Biobuf *fp, String *to)
 			break;
 		case '\n':
 			s_terminate(to);
-			return len ? to->ptr-len : 0;
+			return to->base + start;
 		default:
 			s_putc(to, c);
 			break;
