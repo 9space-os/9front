@@ -1,0 +1,668 @@
+#!/bin/rc
+# rc(1), after its man page: quoting, lists, substitutions, redirections,
+# compound commands, functions, the environment, built-in commands, flags
+. /rc/lib/atf.rc
+nl='
+'
+# there are no programs of these names; the rc run here gets them by /env
+fn true { status='' }
+fn false { status=false }
+# n name want: the list $name has n elements and is want
+fn islist {
+	atfis '$#'^$2 $#$2 $1
+	atfis '$'^$2 $"$2 $3
+}
+# out what want: the output of the commands on standard input, in an rc of its own
+fn out {
+	atfgot=`''{rfork e; rc /fd/0 >[2=1]}
+	atfis $1 $"atfgot $2
+}
+
+# stat want: $status, without the "rc 123: " before each
+fn stat {
+	atfgot=`{echo $"status | sed 's/[^ |][^ |]* [0-9][0-9]*: //g'}
+	atfis '$status' $"atfgot $1
+}
+
+descr_quote='quoted words, comments, continued lines'
+fn case_quote {
+	atfis quote 'it''s' `{echo 'it''s'}
+	atfis 'a backslash' 'a\b\\' `{echo a\b\\}
+	x='*?[$^#;&|<>(){}`=~!@'
+	atfis specials `{echo -n '*?[$^#;&|<>(){}`=~!@'} $x
+	x=''
+	islist 1 x ''
+	x=()
+	islist 0 x ''
+	atfis 'a line break' 'a
+b' a^$nl^b
+	# a comment 'with a quote
+	atfis '# in a word' a`{echo '#'}^b 'a#b'
+	x=(a \
+		b)
+	islist 2 x 'a b'
+	atfis 'utf' äöü☺ `{echo äöü☺}
+	x=(for in while if not switch fn '~' '!' '@')
+	islist 10 x 'for in while if not switch fn ~ ! @'
+}
+
+descr_list='lists, subscripts, concatenation, free carets'
+fn case_list {
+	x=(a (b c) ((d)) ())
+	islist 4 x 'a b c d'
+	y=$x(2)
+	islist 1 y b
+	y=$x(4 1 1)
+	islist 3 y 'd a a'
+	y=$x(2-3)
+	islist 2 y 'b c'
+	y=$x(3-)
+	islist 2 y 'c d'
+	y=$x(5)
+	islist 0 y ''
+	y=$x(3-9)
+	islist 2 y 'c d'
+	i=2
+	y=$x($i)
+	islist 1 y b
+	y=x$x
+	islist 4 y 'xa xb xc xd'
+	y=(1 2)^(a b)
+	islist 2 y '1a 2b'
+	y=-^(a b)^.c
+	islist 2 y '-a.c -b.c'
+	y=$x(1)^.^$x(2)
+	islist 1 y a.b
+	y='q'$i
+	islist 1 y q2
+	name=x
+	y=$$name
+	islist 4 y 'a b c d'
+	atfis '$"' $"x 'a b c d'
+	y=$"x
+	islist 1 y 'a b c d'
+	atfis 'an undefined one' $#nothing 0
+	atfis '$" of it' $"nothing ''
+	atfcheck -s fail -e ignore rc -c 'y=(1 2)^(a b c)'
+	atfcheck -s fail -e ignore rc -c 'y=a^()'
+}
+
+descr_glob='patterns for file names'
+fn case_glob {
+	mkdir g g/d1 g/d2 g/e
+	touch g/a.c g/b.c g/c.h g/.dot g/d1/x g/d2/x g/e/y 'g/[x]' 'g/ä.c'
+	x=g/*.c
+	islist 3 x 'g/a.c g/b.c g/ä.c'
+	x=g/?.c
+	islist 3 x 'g/a.c g/b.c g/ä.c'
+	x=g/[a-b].c
+	islist 2 x 'g/a.c g/b.c'
+	x=g/[~a].?
+	islist 3 x 'g/b.c g/c.h g/ä.c'
+	x=g/d*/*
+	islist 2 x 'g/d1/x g/d2/x'
+	x=*/*/y
+	islist 1 x g/e/y
+	x=g/none*
+	islist 1 x 'g/none*'
+	x='g/*'
+	islist 1 x 'g/*'
+	x=g/'*'
+	islist 1 x 'g/*'
+	x=g/.d*
+	islist 1 x g/.dot
+	# only . and .. need their dot in the pattern
+	x=g/*dot
+	islist 1 x g/.dot
+	p='*.c'
+	x=g/$p
+	islist 1 x 'g/*.c'
+	x=`{cd g; echo *}
+	atfis 'all of g' $#x 9
+	d=g
+	x=$d/*.h
+	islist 1 x g/c.h
+	cd g
+	x=(*.c *.h)
+	islist 4 x 'a.c b.c ä.c c.h'
+}
+
+descr_match='~: subject and patterns'
+fn case_match {
+	~ abc a*c; atfis '~ abc a*c' $status ''
+	~ abc b*; atfis '~ abc b*' $status 'no match'
+	~ abc x abc; atfis 'a second pattern' $status ''
+	~ a/b *; atfis 'a slash' $status ''
+	~ .x *; atfis 'a dot' $status ''
+	~ '' ''; atfis 'empty strings' $status ''
+	~ '*' '*'; atfis 'quoted' $status ''
+	~ x '*'; atfis 'a quoted *' $status 'no match'
+	~ b [a-c]; atfis '[a-c]' $status ''
+	~ b [~a-c]; atfis '[~a-c]' $status 'no match'
+	~ ä ?; atfis 'one letter of two bytes' $status ''
+	~ aaaaaaaaaaaaaaaaaaaab *a*a*b; atfis 'three stars' $status ''
+	! ~ a b; atfis '!' $status ''
+}
+
+descr_backquote='`{} and $ifs'
+fn case_backquote {
+	x=`{echo a  b; echo '	c'}
+	islist 3 x 'a b c'
+	x=`{true}
+	islist 0 x ''
+	x=`$nl{echo a b; echo c d}
+	atfis 'split at line breaks' $#x^/^$x(1)^/^$x(2) '2/a b/c d'
+	x=`:{echo -n a:b::c}
+	atfis 'split at :' $#x^/^$"x '3/a b c'
+	x=`''{echo ' a b '}
+	atfis 'not split' $#x^/^$x '1/ a b '^$nl
+	ifs=, { x=`{echo -n '1,2 3,4'} }
+	atfis '$ifs' $#x^/^$x(2) '3/2 3'
+	x=`{echo `{echo in} side}
+	islist 2 x 'in side'
+	x=`{seq 20000}
+	atfis 'many words' $#x^/^$x(1)^/^$x(20000) 20000/1/20000
+	x=`''{dd -if /dev/zero -bs 1024 -count 200 -quiet 1 | tr '\000' x}
+	echo $x >f
+	atfis 'a long word' `{wc -c <f} 204801
+}
+
+descr_redirect='files, descriptors, their order'
+fn both { echo out; echo err >[1=2] }
+fn case_redirect {
+	echo one >f
+	echo two >>f
+	x=`{cat f}
+	islist 2 x 'one two'
+	x=`{cat <f}
+	islist 2 x 'one two'
+	>empty
+	atfis 'an empty file' `{wc -c <empty} 0
+	both >o >[2]e
+	atfis 'out' `{cat o} out
+	atfis 'err' `{cat e} err
+	both >o >[2=1]
+	x=`{cat o}
+	islist 2 x 'out err'
+	# the other order: 2 is where 1 was before
+	x=`{both >[2=1] >o}
+	islist 1 x err
+	x=`{cat o}
+	islist 1 x out
+	x=`{ { echo three >[1=3] } >[3=1] }
+	islist 1 x three
+	x=`{ { cat <[0=4] } <[4]f }
+	islist 2 x 'one two'
+	echo 0123456789 >rw
+	{ echo -n ab; read -m >rest } <>rw >[1=0]
+	atfis '<> writes' `{sed 1q rw} ab23456789
+	atfis '<> reads on' `{cat rest} 23456789
+	x=1
+	{ x=2; echo $x } >o
+	atfis 'a block is no subshell' $x 2
+	x=`{ >o echo first }
+	atfis 'before the command' `{cat o} first
+	atfcheck -s fail -e ignore rc -c 'echo x >none/f'
+	atfcheck -s fail -e ignore rc -c 'cat <none'
+	test -e none && atffail none was made
+	n=target
+	echo by name >$n
+	atfis 'a variable names it' `''{cat target} 'by name'^$nl
+	{ echo a; echo b } | { read >p; read >>p }
+	x=`{cat p}
+	islist 2 x 'a b'
+}
+
+descr_heredoc='here documents'
+fn case_heredoc {
+	v=value
+	l=(1 2)
+	x=`''{cat <<!}
+v is $v, l is $l; $v^s 'quoted' \ `{no}
+!
+	atfis unquoted $x 'v is value, l is 1 2; values ''quoted'' \ `{no}'^$nl
+	x=`''{cat <<'!'}
+v is $v
+	tab
+!
+	atfis quoted $x 'v is $v'^$nl^'	tab'^$nl
+	x=`''{cat <<!; echo after}
+!
+	atfis empty $x after^$nl
+	x=`''{cat /fd/0 /fd/3 <<A <<[3]B}
+a
+A
+b
+B
+	atfis two $x a^$nl^b^$nl
+	fn h {
+		cat <<!
+arg $1
+!
+	}
+	x=`''{h one; h two}
+	atfis 'in a function' $x 'arg one'^$nl^'arg two'^$nl
+	x=()
+	for(i in 1 2 3)
+		x=($x `{cat <<!})
+i$i
+!
+	islist 3 x 'i1 i2 i3'
+}
+
+descr_pipe='pipelines and their descriptors'
+fn case_pipe {
+	x=`{echo c b a | tr ' ' '\012' | sort}
+	islist 3 x 'a b c'
+	x=`{both |[2] sed 's/^/2:/' }
+	atfis '|[2]' `{for(i in $x) echo $i | grep 2:} 2:err
+	x=`{ { echo in >[1=5] } |[0=5] sed 's/^/r:/' }
+	islist 1 x r:in
+	x=`{ echo four | sed 's/^/r:/' <[4=0] /fd/4 }
+	islist 1 x r:four
+	x=`{ echo four |[4=1] sed 's/^/r:/' /fd/4 }
+	islist 1 x r:four
+	x=`{ { echo none; echo six >[1=6] } |[7=6] sed 's/^/r:/' /fd/7 }
+	islist 2 x 'none r:six'
+	x=no
+	true | true | true && x=yes
+	atfis 'three that succeed' $x yes
+	@{exit a} | @{exit b} | @{exit c}
+	stat 'a|b|c'
+	true | @{exit b}
+	stat b
+	@{exit a} | true
+	if(~ $status '') atffailed 'a|'' is taken as true'
+	# a reader that goes ends the writer
+	seq 1000000 | sed 1q >o
+	atfis 'the first of many' `{cat o} 1
+	x=`{echo 1 | {read; echo 2 | cat; echo 3} | cat}
+	islist 3 x '1 2 3'
+}
+
+descr_status='$status, &&, ||, !, exit'
+fn case_status {
+	true; atfis true $status ''
+	@{exit why}; stat why
+	x=()
+	true && x=($x 1)
+	false && x=($x 2)
+	true || x=($x 3)
+	false || x=($x 4)
+	false && x=($x 5) || x=($x 6)
+	true || x=($x 7) && x=($x 8)
+	islist 4 x '1 4 6 8'
+	! true; if(~ $status '') atffailed '! true'
+	! false; atfis '! false' $status ''
+	x=()
+	! false && x=1
+	islist 1 x 1
+	atfcheck -s bad rc -c 'exit bad'
+	atfcheck -s bad rc -c 'rc -c ''exit bad''; exit'
+	atfcheck -s 'no match' rc -c '~ a b'
+	atfcheck -s '' rc -c 'false; true'
+	nonesuch >[2]/dev/null
+	if(~ $status '') atffailed 'a command that is not there: no status'
+	x=`{echo go; nonesuch >[2]/dev/null; echo on}
+	islist 2 x 'go on'
+}
+
+descr_if='if, if not, while, for, switch'
+fn case_if {
+	x=()
+	if(true) x=($x a)
+	if not x=($x b)
+	if(false) x=($x c)
+	if not x=($x d)
+	if(~ 1 2){ x=($x e) }
+	if not if(~ 1 1) x=($x f)
+	if(false; true) x=($x g)
+	islist 4 x 'a d f g'
+
+	x=()
+	for(i in 1 '2 3' (4 5)) x=($x $i.)
+	islist 4 x '1. 2 3. 4. 5.'
+	x=()
+	for(i in ()) x=no
+	islist 0 x ''
+	fn args { for(i) echo $i }
+	x=`{args p q r}
+	islist 3 x 'p q r'
+
+	i=()
+	while(! ~ $#i 5) i=($i x)
+	islist 5 i 'x x x x x'
+	# an empty list is true
+	x=`{while() { echo once; exit }}
+	islist 1 x once
+
+	x=()
+	for(i in a.c b.h c.x '' '*' 'q r'){
+		switch($i){
+		case *.c
+			x=($x c)
+			x=($x C)
+		case *.h *.x
+			x=($x hx)
+		case ''
+			x=($x empty)
+		case '*'
+			x=($x star)
+		case *
+			x=($x other)
+		}
+	}
+	islist 7 x 'c C hx hx empty star other'
+	x=none
+	switch(z){
+	case a
+		x=a
+	}
+	atfis 'no case' $x none
+	switch(a){
+	case a
+		switch(b){
+		case a
+			x=wrong
+		case b
+			x=nested
+		}
+		x=($x on)
+	case b
+		x=wrong
+	}
+	islist 2 x 'nested on'
+	switch(a/b){
+	case a*
+		x=slash
+	case *
+		x=none
+	}
+	atfis 'a slash and *' $x slash
+}
+
+descr_fn='functions: arguments, recursion, removal, signals'
+fn case_fn {
+	fn f { echo $#* $1 $* }
+	x=`''{f a 'b c'}
+	atfis arguments $x '2 a a b c'^$nl
+	set=(1 2)
+	fn g { shift; echo $#* $*; shift 2; echo $#* $* }
+	x=`''{g a b c d}
+	atfis shift $x '3 b c d'^$nl^'1 d'^$nl
+	fn outer { inner x y; echo $* }
+	fn inner { echo $* }
+	x=`''{outer 1 2}
+	atfis '$* of each' $x 'x y'^$nl^'1 2'^$nl
+	fn down { if(! ~ $#* 0){ echo $1; shift; down $* } }
+	x=`{down 5 4 3 2 1}
+	islist 5 x '5 4 3 2 1'
+	fn setit { x=set }
+	setit
+	atfis 'a function sets a variable' $x set
+	fn st { ~ a b }
+	st
+	atfis 'its status' $status 'no match'
+	fn echo { /bin/echo wrapped $* }
+	x=`{echo plain}
+	fn echo
+	islist 2 x 'wrapped plain'
+	x=`{echo plain}
+	islist 1 x plain
+	fn f
+	f >[2]/dev/null
+	if(~ $status '') atffailed 'a removed function runs'
+	fn a1 a2 { echo both }
+	x=`{a1; a2}
+	atfis 'two names' $"x 'both both'
+	fn 'odd name' { echo odd }
+	x=`{'odd name'}
+	islist 1 x odd
+	fn ls { echo mine }
+	x=`{builtin ls >[2]/dev/null; ls}
+	atfis 'before a program' $x($#x) mine
+	fn ls
+
+	out sigexit one^$nl^bye^$nl <<'!'
+fn sigexit { echo bye }
+echo one
+!
+	out 'a note' got^$nl^on^$nl <<'!'
+fn sigint { echo got }
+echo -n interrupt >/proc/$pid/note
+echo on
+!
+	out 'a note that is not handled' '' <<'!'
+echo -n interrupt >/proc/$pid/note
+sleep 1
+echo on
+!
+}
+
+descr_local='assignments before a command, subshells'
+fn case_local {
+	x=out
+	fn show { echo $x }
+	y=`{x=in show; show}
+	islist 2 y 'in out'
+	x=in { y=$x }
+	atfis 'in a block' $y in
+	atfis 'after it' $x out
+	a=1 b=(2 3) { y=($a $b) }
+	islist 3 y '1 2 3'
+	y=`{x=sub rc -c 'echo $x'}
+	islist 1 y sub
+	x=in { x=changed }
+	atfis 'changed inside' $x out
+	wd=`{pwd}
+	@{ x=lost; cd / }
+	atfis '@ keeps' $x out
+	atfis '@ and cd' `{pwd} $wd
+	{ x=kept }
+	atfis '{}' $x kept
+	a=1
+	y=`{a=() rc -c 'echo $#a'}
+	atfis 'emptied for a command' $y 0
+	atfis 'and as before' $a 1
+}
+
+descr_env='variables and functions in the environment'
+fn case_env {
+	x=(a 'b c' '' d)
+	y=`''{rc -c 'echo $#x; for(i in $x) echo -$i-'}
+	atfis 'a list' $y '4
+-a-
+-b c-
+--
+-d-
+'
+	x=(a b)
+	y=`{tr '\000' : </env/x}
+	atfis 'the elements end with a nul' $"y a:b:
+	fn f { echo from $1 }
+	y=`{rc -c 'f there'}
+	islist 2 y 'from there'
+	test -e '/env/fn#f' || atffailed '/env/fn#f is not there'
+	fn f
+	rc -c f >[2]/dev/null
+	if(~ $status '') atffailed 'a removed function is in the environment'
+	# a child without RFENVG shares it, but rc reads it only at its start
+	x=mine
+	rc -c 'x=child'
+	atfis 'after a child' $x mine
+	x=()
+	y=`{rc -c 'echo $#x'}
+	atfis 'an empty list' $"y 0
+	fn g { for(i in 1 2) { if(~ $i 1) echo 'it''s' $i; if not cat <<'!'
+here
+!
+	} }
+	y=`''{rc -c g}
+	atfis 'a function with all that' $y 'it''s 1
+here
+'
+	# of its own: the result of the case goes through this one
+	y=`{rfork e; z=new; rc -c 'echo $z'}
+	atfis 'after rfork e' $"y new
+	y=`{rc -c 'echo $#z'}
+	atfis 'and not here' $"y 0
+}
+
+descr_builtin='eval, ., exec, flag, shift, whatis, wait, cd'
+fn case_builtin {
+	v=x
+	eval $v^'=(1 2)'
+	islist 2 x '1 2'
+	eval echo a '>o;' echo b '>>o'
+	x=`{cat o}
+	islist 2 x 'a b'
+	echo 'dot=$1; n=$#*; y=(set by it)' >lib
+	n=()
+	. ./lib one two
+	atfis '. and its arguments' $dot^/^$n one/2
+	islist 3 y 'set by it'
+	fn callit { . ./lib $2; echo $1 }
+	x=`{callit p q}
+	atfis '$* after .' $x p
+	atfcheck -s fail -e ignore rc -c '. ./none'
+
+	x=`{rc -c 'exec echo replaced; echo not reached'}
+	islist 1 x replaced
+
+	*=(a b c d)
+	shift
+	atfis shift $"* 'b c d'
+	shift 2
+	atfis 'shift 2' $"* d
+
+	x=(1 'a b')
+	w=`''{whatis x}
+	atfis 'whatis a variable' $w 'x=(1 ''a b'')'^$nl
+	fn f { echo f | cat }
+	w=`''{whatis f}
+	fn f
+	eval $w
+	x=`{f}
+	atfis 'whatis a function, read again' $x f
+	atfis 'whatis a program' `{whatis cat} /bin/cat
+	atfis 'whatis a built-in' `''{whatis cd} 'builtin cd'^$nl
+	atfcheck -s fail -e ignore whatis nonesuch
+
+	@{ sleep 1; echo done >w1 } &
+	p=$apid
+	wait $p
+	atfis 'wait pid' `{cat w1} done
+	@{ exit one } &
+	wait $apid
+	stat one
+	@{ sleep 1; echo x >w2 } &
+	@{ echo x >w3 } &
+	wait
+	x=(w[23])
+	islist 2 x 'w2 w3'
+
+	mkdir d d/e
+	@{ cd d/e && pwd >/tmp/o }
+	~ `{cat o} */d/e || atffailed cd: `{cat o}
+	@{ cdpath=(. d); cd e >/dev/null && pwd >/tmp/o }
+	~ `{cat o} */d/e || atffailed cdpath: `{cat o}
+	atfcheck -s fail -e ignore rc -c 'cd none'
+	atfcheck -s fail -e ignore rc -c 'cd lib'
+	atfcheck -o 'inline:on'^$nl^'off'^$nl rc -c 'flag e && echo set; flag e +; flag e && echo on; flag e -; flag e || echo off'
+}
+
+descr_procfile='<{} and >{}'
+fn case_procfile {
+	x=`{cat <{echo a} <{echo b; echo c}}
+	islist 3 x 'a b c'
+	cmp <{echo same} <{echo same}
+	atfis 'cmp of the same' $status ''
+	cmp -s <{echo same} <{echo not}
+	if(~ $status '') atffailed 'cmp of others'
+	echo in | tee >{sed 's/^/1/' >o1} >{sed 's/^/2/' >o2} >/dev/null
+	for(i in 1 2 3 4 5 6 7 8 9 10) if(! test -s o1 -a -s o2) sleep 1
+	atfis '>{}' `{cat o1}^/^`{cat o2} 1in/2in
+	~ <{true} /* || atffailed 'it is no file name'
+	status=()
+}
+
+descr_flags='the flags of rc'
+fn case_flags {
+	atfcheck -o 'inline:a b'^$nl rc -c 'echo $*' a b
+	echo 'echo $#* $1 $0' >s
+	atfcheck -o 'inline:2 x ./s'^$nl rc ./s x y
+	atfcheck -o 'inline:0'^$nl rc -c 'echo $#*'
+	echo 'echo $* from stdin' >s
+	atfis 'standard input' `''{rc <s} 'from stdin'^$nl
+	atfcheck -s fail -o 'inline:1'^$nl rc -e -c 'echo 1; false; echo 2'
+	# -e: not in a condition
+	atfcheck -o 'inline:1'^$nl rc -e -c 'if(false) echo 0; false || echo 1'
+	atfcheck -o 'inline:x'^$nl -e 'match:^echo x$' rc -x -c 'echo x'
+	atfcheck -o 'inline:1'^$nl -e 'match:echo 1' rc -v <{echo echo 1}
+	echo '@{exit bad}
+echo x' >s
+	atfcheck -o ignore -e 'match:status=.*bad' rc -s ./s
+	# a line is run before the next is read, unless -b
+	echo 'echo first
+for(' >s
+	atfcheck -s fail -o 'inline:first'^$nl -e ignore rc ./s
+	atfcheck -s fail -e ignore rc -b ./s
+	echo '#!/bin/rc
+echo script $0 $*' >s
+	chmod +x s
+	atfcheck -o 'match:script .*s 1 2' ./s 1 2
+	mkdir lib
+	echo 'prof=yes' >lib/profile
+	atfcheck -o 'inline:yes'^$nl rc -c 'home=/tmp rc -l -c ''echo $prof'''
+	atfcheck -s fail -e ignore rc none
+	atfcheck -s fail -e ignore rc -Z
+}
+
+descr_syntax='what is no program: an error, a status, no crash'
+fn case_syntax {
+	for(s in 'for(' 'echo )' '{' '}' 'if' 'x=(a' 'echo ''open' 'echo >' \
+		'echo <<' 'switch(x)' 'while' 'echo $' 'echo `' '>[x] echo' 'echo $x(' '((((' 'fn f {'){
+		rc -c $s >o >[2]e </dev/null
+		if(~ $status '')
+			atffailed 'no status: '^$s
+		test -s e || atffailed 'no message: '^$s
+		grep -s 'sys: ' o e && atffailed 'a crash: '^$s
+		atfok
+	}
+	out 'if not without if' 'sure'^$nl <<'!'
+rc -c 'if not echo x' >/dev/null >[2]/dev/null || echo sure
+!
+	x='('
+	for(i in 1 2 3 4 5 6 7 8 9 10) x=$x$x
+	rc -c 'echo '^$x >o >[2]e
+	if(~ $status '')
+		atffailed '1024 open parentheses'
+	grep -s 'sys: ' o e && atffailed 'a crash: 1024 open parentheses'
+	status=()
+}
+
+descr_large='long lists, words, scripts and nesting'
+fn case_large {
+	x=`{seq 5000}
+	y=(-$x)
+	atfis 'a list of 5000' $#y^/^$y(5000) 5000/-5000
+	fn count { echo $#* $5000 }
+	atfis 'as arguments' `''{count $x} '5000 5000'^$nl
+	atfis 'of a program' `{echo $x | wc -w} 5000
+	atfis 'in the environment' `{rc -c 'echo $#x'} 5000
+	seq 3000 | sed 's/.*/x=($x(2-) &)/' >s
+	{ echo 'x=(0 0 0)'; cat s; echo 'echo $x' } >t
+	atfis 'a script of 3000 lines' `''{rc t} '2998 2999 3000'^$nl
+	fn deep {
+		if(~ $#* 300)
+			echo $#*
+		if not
+			deep $* x
+	}
+	atfis '300 calls deep' `{deep} 300
+	s='echo bottom'
+	for(i in 1 2 3 4 5 6 7 8) s='{ '^$s^' }'
+	atfis blocks `{eval $s} bottom
+}
+atfcases=(quote list glob match backquote redirect heredoc pipe status if fn local env builtin procfile flags syntax large)
+atfmain $*

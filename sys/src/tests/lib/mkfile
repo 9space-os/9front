@@ -1,11 +1,13 @@
 </$objtype/mkfile
 
 TARG=\
+	t_9p\
 	t_auth\
 	t_libc\
 	t_mp\
 	t_pak\
 	t_thread\
+	t_tlshand\
 	t_wpa\
 
 LIB=/$objtype/lib/libatf.a

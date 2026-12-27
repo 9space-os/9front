@@ -2,6 +2,7 @@
 
 TARG=\
 	t_fd\
+	t_ip\
 	t_ns\
 	t_proc\
 	t_reserve\
@@ -10,6 +11,7 @@ TARG=\
 	t_segpager\
 	t_segprot\
 	t_segshared\
+	t_tls\
 	t_tod\
 
 LIB=/$objtype/lib/libatf.a

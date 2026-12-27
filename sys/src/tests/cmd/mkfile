@@ -1,7 +1,9 @@
 </$objtype/mkfile
 
 RC=\
+	t_rc\
 	t_tar\
+	t_tls\
 
 BIN=/$objtype/tests/cmd
 

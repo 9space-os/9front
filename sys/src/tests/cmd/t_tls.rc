@@ -1,0 +1,149 @@
+#!/bin/rc
+# TLS over TCP as services use it: tlssrv(8) behind listen1 with a key in a
+# factotum of the test's own, tlsclient(8) at the other end
+. /rc/lib/atf.rc
+nl='
+'
+# a certificate and its key, a factotum on /mnt with them
+fn setup {
+	test -e /net/tls/clone || bind -a '#a' /net
+	auth/factotum -n || atffail factotum: $"status
+	auth/rsagen -b 2048 -t 'service=tls role=client owner=*' >key || atffail rsagen: $"status
+	auth/rsa2x509 'C=NZ O=atf CN=test.example' key | auth/pemencode CERTIFICATE >cert ||
+		atffail rsa2x509: $"status
+	cat key >/mnt/factotum/ctl || atffail the key: $"status
+	port=`{echo '20000 + '$pid' % 20000' | hoc}
+	addr=tcp!127.0.0.1!$port
+	# the service answers a line, the client asks with one
+	echo '#!/bin/rc
+x=`{read}
+echo tls: $x' >answer
+	echo '#!/bin/rc
+echo hello
+cat >/tmp/out >[2]/tmp/end' >ask
+	chmod +x answer ask
+}
+# serve n cmd ...: n calls, each cmd behind tlssrv; what tlssrv says is in log
+fn serve {
+	n=$1
+	shift
+	{
+		for(i in `{seq $n})
+			aux/listen1 -1 -t $addr /bin/tlssrv -D -c /tmp/cert $* >>[2]log
+	} &
+}
+# call [flag ...]: ask at the other end, again until the server listens. The end
+# of the answer is the close notify, an error for a read (tls(3)), in the file end
+fn call {
+	rm -f out end
+	>out
+	>end
+	again=x
+	for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15) if(~ $again x){
+		again=()
+		if(! tlsclient $* $addr /tmp/ask >[2]err && grep -s refused err){
+			again=x
+			sleep 1
+		}
+	}
+	test ! -s err
+}
+
+descr_echo='a line there, a line back'
+timeout_echo=120
+require_echo=('net=loopback')
+fn case_echo {
+	setup
+	serve 3 /tmp/answer
+	for(i in 1 2 3){
+		call || atffailed $i `{cat err}
+		atfis 'the answer' `''{cat out} 'tls: hello'^$nl
+		atfcheck -o 'match:tls hungup' cat end
+	}
+	wait
+}
+
+descr_big='a megabyte and the end'
+timeout_big=120
+require_big=('net=loopback')
+fn case_big {
+	setup
+	dd -if /dev/random -bs 1024 -count 1024 -quiet 1 >sent
+	serve 1 /bin/cat /tmp/sent
+	call || atffailed `{cat err}
+	atfcheck -o 'match:tls hungup' cat end
+	cmp sent out || atffailed 'other bytes'
+	atfis size `{wc -c <out} 1048576
+	wait
+}
+
+descr_cert='the certificate the client gets, and trusts or not'
+timeout_cert=180
+require_cert=('net=loopback')
+fn case_cert {
+	setup
+	serve 7 /tmp/answer
+	call -d got || atffailed `{cat err}
+	auth/pemdecode CERTIFICATE cert >want
+	cmp got want || atffailed 'another certificate'
+	auth/x5092pub want >pub
+	atfcheck -o 'match:test\.example' cat pub
+	atfis 'the key in it' `{auth/x5092pub want | auth/rsa2asn1 | sha1sum} `{auth/rsa2asn1 key | sha1sum}
+	# thumbprint(6): the hash of the certificate
+	echo 'x509 sha256='^`{sha1sum -2 256 <want | sed 's/ .*//'} 'cn=test.example' >good
+	echo 'x509 sha1='^`{sha1sum <want | sed 's/ .*//'} >good1
+	echo 'x509 sha256='^`{sha1sum -2 256 <cert | sed 's/ .*//'} >bad
+	call -t good || atffailed its sha256: `{cat err}
+	atfis 'over it' `''{cat out} 'tls: hello'^$nl
+	call -t good1 || atffailed its sha1: `{cat err}
+	call -t bad && atffailed 'one that is not in the list was taken'
+	atfcheck -o match:recogni cat err
+	atfis 'and nothing was read' `{wc -c <out} 0
+	call -t good -x good && atffailed 'an excluded one was taken'
+	atfis 'and nothing was read' `{wc -c <out} 0
+	call -t none && atffailed 'without its list it was taken'
+	atfis 'and nothing was read' `{wc -c <out} 0
+	call || atffailed the last: `{cat err}
+	wait
+	status=()
+}
+
+descr_nokey='a server whose factotum has no key'
+timeout_nokey=120
+require_nokey=('net=loopback')
+fn case_nokey {
+	setup
+	echo 'delkey proto=rsa' >/mnt/factotum/ctl
+	serve 1 /bin/touch /tmp/ran
+	call && atffailed 'a connection without a key'
+	wait
+	test -e ran && atffailed 'the service ran'
+	atfok
+	status=()
+}
+
+descr_plain='a client that does not speak TLS'
+timeout_plain=120
+require_plain=('net=loopback')
+fn case_plain {
+	setup
+	serve 1 /bin/touch /tmp/ran
+	echo '#!/bin/rc
+echo ''GET / HTTP/1.0''
+echo
+cat >/tmp/out' >ask
+	again=x
+	for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15) if(~ $again x){
+		again=()
+		if(! aux/dial $addr /tmp/ask >[2]err && grep -s refused err){
+			again=x
+			sleep 1
+		}
+	}
+	wait
+	test -e ran && atffailed 'the service ran without TLS'
+	atfcheck -o match:'tls reports' cat log
+	status=()
+}
+atfcases=(echo big cert nokey plain)
+atfmain $*
