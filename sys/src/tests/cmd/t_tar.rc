@@ -1,0 +1,54 @@
+#!/bin/rc
+# tar(1): what it makes and reads again, a checksum field without a
+# terminator, and compressed archives whose names have no extension
+. /rc/lib/atf.rc
+fn archive {
+	mkdir dir
+	echo hello tar >dir/hello
+	chmod 755 dir/hello
+	tar cf plain dir/hello
+}
+# extract flags archive
+fn extract {
+	rm -rf out
+	mkdir out
+	@{ cd out && tar $1 ../$2 } || atffailed tar $1 $2: $"status
+	atfis $2 `''{cat out/dir/hello} 'hello tar
+'
+	atfis $2^', the mode' `{test -x out/dir/hello && echo yes} yes
+}
+fn case_plain {
+	archive
+	extract xf plain
+	atfis list `{tar tf plain} dir/hello
+}
+fn case_checksum {
+	archive
+	# as ocaml-tar: 8 digits, and linkflag '0' right after them
+	sum=`{dd -if plain -bs 1 -skip 148 -count 8 -quiet 1 | tr -cd 0-7}
+	# where tar leaves the linkflag 0, the '0' counts too
+	if(~ `{dd -if plain -bs 1 -skip 156 -count 1 -quiet 1 | tr -d '\000' | wc -c} 0)
+		sum=`{echo 'obase=8;ibase=8;'^$sum^'+60' | bc}
+	{
+		dd -if plain -bs 1 -count 148 -quiet 1
+		echo -n 00000000^$sum | sed 's/.*(........)$/\1/' | tr -d '\012'
+		echo -n 0
+		dd -if plain -bs 1 -skip 157 -quiet 1
+	} >full
+	atfis size `{ls -l full | awk '{print $6}'} `{ls -l plain | awk '{print $6}'}
+	extract xf full
+}
+fn case_compressed {
+	archive
+	gzip -c plain >gz.tgz
+	bzip2 -c plain >bz.tbz
+	cp gz.tgz gzhash
+	cp bz.tbz bzhash
+	for(t in gz.tgz bz.tbz gzhash bzhash)
+		extract xzf $t
+}
+descr_plain='make, list, extract'
+descr_checksum='a checksum of 8 digits'
+descr_compressed='gzip and bzip2, by name and by content'
+atfcases=(plain checksum compressed)
+atfmain $*

@@ -4,6 +4,7 @@ LIBS=\
 	lib9p\
 	libString\
 	libaml\
+	libatf\
 	libauth\
 	libauthsrv\
 	libavl\
@@ -48,6 +49,7 @@ CMDS=cmd\
 
 SUBSYS=ape\
 	/acme\
+	tests\
 
 none:VQ:
 	echo mk all, install, clean, nuke, release, kernels, or libs

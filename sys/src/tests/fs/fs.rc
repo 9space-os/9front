@@ -1,0 +1,47 @@
+# the cases of h_fs on one file server: a t_* script defines
+#	fn serve { start it, its root (writable) on /n/t }
+# (and fn halt, which ends it after the unmount), sets needs=(programs) and
+# ends with
+#	. /$cputype/tests/fs/fs.rc
+#	atfmain $*
+. /rc/lib/atf.rc
+here=/$cputype/tests/fs
+if(~ $#perms 0)
+	perms=yes	# no: the server does not look at them
+# after the unmount: a server that does not end by itself
+if(! test -e '#e/fn#halt')
+	fn halt { status=() }
+atfcases=`{$here/h_fs -l | sed -n 's/^ident: //p'}
+for(c in $atfcases){
+	eval 'fn case_'^$c^' { onserver '^$c^' }'
+	eval require_^$c^'=''progs='^$"needs^''''
+	eval timeout_^$c^'=180'
+}
+# an image file of n megabytes, in a file system of its own
+fn image {
+	mkdir /tmp/img
+	ramfs -m /tmp/img
+	dd -if /dev/zero -of /tmp/img/disk -bs 1024k -count 1 -oseek `{echo $1 - 1 | hoc} -quiet 1
+}
+# mounted srvname [mount's arguments]
+fn mounted {
+	for(i in 1 2 3 4 5 6 7 8 9 10)
+		if(! test -e /srv/$1)
+			sleep 1
+	mount -c /srv/$1 /n/t $*(2-)
+	st=$status
+	rm -f /srv/$1
+	if(! ~ $st '')
+		atffail mount: $st
+	status=()
+}
+fn onserver {
+	serve || atffail 'the server did not start: '^$"status
+	mkdir /n/t/work || atffail 'mkdir on it'
+	$here/h_fs -r $atfres -v 'dir=/n/t/work' -v 'perms='^$perms $1
+	st=$status
+	# the result is h_fs'
+	unmount /n/t
+	halt
+	exit $st
+}

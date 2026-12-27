@@ -1,0 +1,60 @@
+#!/bin/rc
+# awk's own tests (sys/src/cmd/awk/test: the book's programs p.*, t.*, the scripts T.*)
+. /rc/lib/atf.rc
+src=/sys/src/cmd/awk/test
+fn setup {
+	mkdir t
+	dircp $src t
+	cd t
+	awk=awk
+}
+fn compare {
+	if(cmp -s $1 $2)
+		atfok
+	if not {
+		atffailed $3^': other output than '^$1
+		diff $1 $2 | sed 10q
+	}
+	status=()
+}
+fn case_book {
+	setup
+	for(i in p.*){
+		awk -f $i test.countries test.countries >foo.$i >[2=1]
+		compare expected.$i foo.$i $i
+		if(~ $i p.47){
+			compare expected.$i.tempsmall foo.tempsmall $i
+			compare expected.$i.tempbig foo.tempbig $i
+		}
+	}
+}
+fn case_general {
+	setup
+	for(i in t.*)
+		if(! ~ $i *.broken){
+			awk -f $i test.data >foo.$i >[2=1]
+			compare expected.$i foo.$i $i
+		}
+}
+# a script says BAD: and goes on
+fn case_scripts {
+	setup
+	for(i in T.*)
+		if(! ~ $i *.broken){
+			./$i >out >[2=1]
+			if(grep -s BAD out)
+				atffailed $i^': '^`{grep BAD out | sed 3q}
+			if not
+				atfok
+			cat out
+		}
+}
+descr_book='the programs of the awk book'
+descr_general='single features'
+descr_scripts='options, errors, redirections'
+require_book=files^'='^$src/awk.rc
+require_general=$require_book
+require_scripts=$require_book
+timeout_scripts=180
+atfcases=(book general scripts)
+atfmain $*

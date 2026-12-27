@@ -23,7 +23,7 @@ The stick is written on another machine with dd (`HOWTO.txt`):
   base `plan9.ini`, `README.txt`, the logs);
 - hjfs `fs`: the distribution, `/rc/bin/hwtest` (`hwtest.rc`),
   `/cfg/hwtest/termrc`, the categories in `/sys/lib/hwtest`, the guest
-  test programs in `/tests` (sys/src/build/host/tests/guest, and sys/src/build/host/tests/*/root of dirs with a
+  test programs in `/tests` (sys/src/build/host/tests/*/root of dirs with a
   `hwstick` file).
 
 `plan9.ini` boots without questions: `bootpart=fs` (bootrc takes the `fs`
@@ -94,7 +94,7 @@ never run there).
 |---|---|
 | sysinfo | kmesg, PCI, cpuid, archctl, sysstat, memory, disks, USB, ether, IRQs |
 | boot | the system came up: processors, /bin, RTC, ps, sysname, root from USB, no panic |
-| guest | sys/src/build/host/tests/guest's unit tests (libc, libthread, auth, mp, pak, APE): `/tests/run` |
+| guest | the system's tests, sys/src/tests: `atfrun` (atfrun(1)) |
 | disk | internal disks, only read: inquiry, size, partition tables (`fdisk -r`, `edisk -r` for GPT, `prep -r`), 64 MB read at start, middle, end, timed |
 | usb | controllers and devices (`usbtree`), the stick as storage, 64 MB read from it |
 | net | ethernet interfaces listed (not configured), ping and TCP over loopback |

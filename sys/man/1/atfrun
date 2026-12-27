@@ -1,0 +1,165 @@
+.TH ATFRUN 1
+.SH NAME
+atfrun \- run the system's tests
+.SH SYNOPSIS
+.B atfrun
+[
+.B -lsV
+]
+[
+.B -a
+.IB prog : case
+]
+[
+.B -d
+.I dir
+]
+[
+.B -k
+.I known
+]
+[
+.B -o
+.I file
+]
+[
+.B -t
+.I seconds
+]
+[
+.B -v
+.IB name = value
+]
+[
+.IR prog [\fL:\fIcase\fR]
+|
+.I dir ...
+]
+.SH DESCRIPTION
+.I Atfrun
+runs the cases of test programs written with
+.IR atf (2)
+and prints a line for each:
+.L ok
+with the number of checks and the time,
+.LR FAIL ,
+.LR skip ,
+or
+.L xfail
+(it failed as expected), and the reason.
+After a failure come the checks that failed and the end of the case's output.
+The last line counts the cases and the checks.
+.PP
+The arguments name programs, one case of a program, or directories,
+whose programs
+.B t_*
+are all run, also those of the directories below.
+Names are relative to
+.BR /$cputype/tests ;
+without arguments all of it is run.
+.PP
+Each case runs in a process of its own, with its own note group,
+environment and name space, in an empty directory that is bound to
+.BR /tmp .
+A case that takes longer than its time limit is killed and fails.
+So does a case that leaves processes behind, even in another note group;
+they are killed.
+Only the program that the case's
+.B leaves
+.RB ( atf (2))
+names may stay: it is ended without a failure.
+A case whose requirements
+.RB ( require ,
+.IR atf (2))
+are not met here is skipped.
+.PP
+The options are:
+.TP
+.BI -a " prog\fL:\fPcase"
+Go on after this case (of a run that did not get to its end).
+.TP
+.BI -d " dir"
+Names are relative to
+.I dir
+instead.
+.TP
+.BI -k " known"
+The list of known failures; default
+.B known
+in the tests' directory.
+.TP
+.B -l
+List the cases, run none.
+.TP
+.BI -o " file"
+Write a line for each case into
+.IR file ,
+with tabs between the outcome, the case, the number of checks,
+the milliseconds and the reason.
+.TP
+.B -s
+Print a line
+.B run
+.IB prog : case
+before each case.
+.TP
+.BI -t " seconds"
+The time limit of cases that have none of their own; default 60.
+.TP
+.B -V
+Print the output of every case, whole.
+.TP
+.BI -v " name\fL=\fPvalue"
+Give the tests a variable
+.RB ( atfvar ,
+.IR atf (2)).
+.PP
+A line of the list of known failures is
+.IP
+.IB prog : case
+.BR xfail | skip
+.IR objtype |\fL*\fP
+.I reason
+.PP
+The case
+.B *
+stands for all of the program.
+A case marked
+.B xfail
+is run, and fails if it passes: the line is then out of date.
+.SH EXAMPLES
+Run the kernel's tests, then one case with all of its output:
+.IP
+.EX
+atfrun kernel
+atfrun -V lib/t_libc:regexp
+.EE
+.SH FILES
+.TF /$objtype/tests/known
+.TP
+.B /$objtype/tests
+the tests
+.TP
+.B /$objtype/tests/known
+the known failures
+.TP
+.BI /tmp/atf. pid
+the cases' directories and output, removed at the end
+.SH SOURCE
+.B /sys/src/cmd/atfrun.c
+.br
+.B /sys/src/tests
+.SH SEE ALSO
+.IR atf (2)
+.SH DIAGNOSTICS
+The exit status is empty when no case failed.
+.SH BUGS
+A process that a case leaves behind is known by the case's directory in
+its name space; one that makes itself a new name space
+.RB ( RFCNAMEG )
+is not found.
+.SH HISTORY
+Modelled on NetBSD's
+.I atf
+and
+.IR kyua .

@@ -15,6 +15,11 @@ mkvar() {	# words of mkfile variable $1
 }
 
 case $1 in
+tests/9front)
+	# gen.tab.c: rc ../../libmp/test/testgen.rc
+	p9 rc ../../libmp/test/testgen.rc >gen.tab.c.new
+	if cmp -s gen.tab.c.new gen.tab.c; then rm gen.tab.c.new; else mv gen.tab.c.new gen.tab.c; fi
+	;;
 cmd/ip/snoopy)
 	# protos.h, protos.c: from $PROTOS
 	PROTOS=$(mkvar PROTOS)

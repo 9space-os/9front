@@ -1,0 +1,283 @@
+.TH ATF 2
+.SH NAME
+atfmain, atfcheck, atfrequire, CHECK, REQUIRE, atffail, atfpass, atfskip, atfxfail, atfvar, atfexits \- tests for atfrun
+.SH SYNOPSIS
+.ta 0.7i +0.7i +0.7i
+.B #include <u.h>
+.br
+.B #include <libc.h>
+.br
+.B #include <atf.h>
+.PP
+.B
+void	atfmain(int argc, char **argv, Atfcase *cases)
+.PP
+.B
+void	atfcheck(char *what, int ok, char *fmt, ...)
+.PP
+.B
+void	atfrequire(char *what, int ok, char *fmt, ...)
+.PP
+.B
+CHECK(cond, fmt, ...)
+.PP
+.B
+REQUIRE(cond, fmt, ...)
+.PP
+.B
+void	atffail(char *fmt, ...)
+.PP
+.B
+void	atfpass(void)
+.PP
+.B
+void	atfskip(char *fmt, ...)
+.PP
+.B
+void	atfxfail(char *fmt, ...)
+.PP
+.B
+char*	atfvar(char *name, char *def)
+.PP
+.B
+extern	void (*atfexits)(char*);
+.PP
+.B . /rc/lib/atf.rc
+.PP
+.B #include <atf-c.h>
+.SH DESCRIPTION
+A test program holds a number of cases, which
+.IR atfrun (1)
+runs, each in a process of its own.
+.I Atfmain
+is called from
+.B main
+or
+.B threadmain
+with the table of the cases, whose last entry has no name:
+.IP
+.EX
+.ta 6n +\w'\fLchar *require;   \fP'u
+typedef struct Atfcase {
+	char *name;	/* letters, digits, _ and - */
+	char *descr;
+	void (*fn)(void);
+	int timeout;	/* seconds; 0: atfrun's */
+	char *require;	/* "name=value;name=value" */
+	void (*cleanup)(void);
+} Atfcase;
+.EE
+.PP
+A case passes when its function returns and all of its checks held.
+.I Atfcheck
+counts a check named
+.I what
+(or nil);
+if
+.I ok
+is zero it has failed, and
+.I fmt
+(see
+.IR print (2),
+or nil) says how.
+The case goes on; after a failed
+.I atfrequire
+it ends.
+.B CHECK
+and
+.B REQUIRE
+are the same with the line of the source as the name;
+they evaluate the message's arguments after the condition and only when it is false,
+so that
+.B %r
+and values the condition sets are right.
+.I Atffail
+is a requirement that has failed.
+A check in a forked child counts for the case.
+.PP
+.I Atfpass
+ends the case,
+.I atfskip
+too: it could not be tested here, for the reason given.
+After
+.I atfxfail
+checks are expected to fail, for the reason given, a known bug;
+the case fails if none does.
+.B atfxfail(nil)
+ends that.
+.PP
+.I Atfvar
+returns the value of
+.IR atfrun 's
+option
+.BR -v ,
+or
+.IR def .
+.PP
+.I Atfexits
+ends the process, and is
+.IR exits (2);
+a program of
+.IR thread (2)
+sets it to
+.I threadexitsall
+before it calls
+.IR atfmain .
+.PP
+The requirements, for which
+.I atfrun
+skips a case when they are not met:
+.TP
+.B arch
+the
+.BR $objtype s
+it can run on
+.PD 0
+.TP
+.B files
+files that must exist
+.TP
+.B net
+.BR loopback :
+the address 127.0.0.1
+.TP
+.B ncpu
+the number of processors
+.TP
+.B progs
+programs in
+.B /bin
+.TP
+.B user
+.BR root :
+the host owner
+.PD
+.PP
+.I Cleanup
+runs after the case, in a process of its own, whatever happened to it.
+Files in
+.B /tmp
+and processes need none.
+.SS Tests in rc
+A script sources
+.BR /rc/lib/atf.rc ,
+defines a function
+.BI case_ name
+for each case, and ends with
+.IP
+.EX
+atfcases=(\fIname ...\fP)
+atfmain $*
+.EE
+.PP
+Optional are the variables
+.BI descr_ name\f1,
+.BI timeout_ name
+and
+.BI require_ name
+(a list of
+.IB name = value\f1)
+and the function
+.BI cleanup_ name\f1.
+In a case
+.TP
+.B atfcheck \fR[\fP-s \fIstatus\fP\fR] [\fP-o \fIhow\fP\fR] [\fP-e \fIhow\fP\fR]\fP \fIcmd arg ...\fP
+runs a command and compares its exit status (default empty;
+.B ok
+and
+.B fail
+stand for any such), its output and its errors, of which
+.I how
+is
+.B empty
+(the default),
+.BR ignore ,
+.BI inline: text\f1,
+.BI file: name
+or
+.BI match: regexp\f1.
+.TP
+.B atfis \fIwhat got want\fP
+compares two strings.
+.TP
+.B atffailed \fImessage\fP
+is a check that failed;
+.B atffail
+ends the case too, as does
+.BR atfskip .
+.B Atfok
+counts a check that held.
+.PD
+.PP
+A variable of
+.I atfrun -v
+is
+.BI $var_ name\f1.
+.SS Tests under APE
+.B <atf-c.h>
+has the interface of NetBSD's
+.IR atf-c (3)
+.RB ( ATF_TC ,
+.BR ATF_CHECK ,
+.B ATF_TP_ADD_TCS
+and so on) for programs built with gcc or clang.
+.SS Protocol
+.IB prog " -l"
+lists the cases in the format of
+.IR atf-test-program (1),
+with
+.BI "leaves: " program
+for a server that the system's libraries start for the case and that stays
+.RI ( ptyfs );
+.IB prog " -r " "file case"
+runs one and appends to
+.I file
+a line
+.BI "check: " what
+for each check that failed, then the result:
+.BI "passed: " checks\f1,
+.BI "failed: " reason\f1,
+.BI "skipped: " reason
+or
+.BI "expected_failure: " reason\f1.
+.IB prog " " case :cleanup
+cleans up.
+Without
+.B -r
+the result is printed, for running a case by hand or under a debugger.
+.SH EXAMPLE
+.EX
+.ta 6n +6n
+#include <u.h>
+#include <libc.h>
+#include <atf.h>
+
+static void
+dupfd(void)
+{
+	int fd;
+
+	fd = dup(0, -1);
+	REQUIRE(fd >= 0, "dup: %r");
+	CHECK(dup(99, -1) < 0, "dup of a closed descriptor");
+}
+
+static Atfcase cases[] = {
+	{"dup", "dup(2) and its error", dupfd},
+	{nil},
+};
+
+void
+main(int argc, char **argv)
+{
+	atfmain(argc, argv, cases);
+}
+.EE
+.SH SOURCE
+.B /sys/src/libatf
+.br
+.B /rc/lib/atf.rc
+.br
+.B /sys/src/ape/lib/atf
+.SH SEE ALSO
+.IR atfrun (1)

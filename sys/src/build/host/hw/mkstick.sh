@@ -28,12 +28,10 @@ for f in mbr pbs 9bootfat; do
 done
 [ -f "$CONFIGS" ] || die "no $CONFIGS"
 
-echo "build the guest test programs"
-(cd "$ROOT/sys/src/build/host/tests/guest" && env PLAN9="$ROOT" ARCH=amd64 CC=gcc "$ROOT/sys/src/cmd/build/build.exe" build.json) \
-	> "$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log"; die "sys/src/build/host/tests/guest build failed"; }
-install -m 755 "$ROOT/sys/src/build/host/tests/guest/run.rc" "$ROOT/sys/src/build/host/tests/guest/root/tests/run"
+[ -d "$ROOT/amd64/tests" ] || die "no amd64/tests (sys/src/tests), build the tree"
+
+echo "build the test programs"
 for t in "$ROOT"/sys/src/build/host/tests/*/build.json; do
-	case $t in */guest/*) continue ;; esac
 	[ -f "$(dirname "$t")/hwstick" ] || continue	# a test dir that wants its programs on the stick
 	(cd "$(dirname "$t")" && env PLAN9="$ROOT" ARCH=amd64 CC=gcc "$ROOT/sys/src/cmd/build/build.exe" build.json) \
 		> "$TMP/build.log" 2>&1 || { tail -20 "$TMP/build.log"; die "$t build failed"; }
@@ -47,9 +45,7 @@ mkdir -p "$H/cat" "$H/tests"
 cp "$ROOT/sys/src/build/host/tests/hw/hwtest.rc" "$ROOT/sys/src/build/host/tests/hw/termrc" "$ROOT/sys/src/build/host/tests/hw/README.txt" "$H/"
 cp "$CONFIGS" "$H/configs"
 cp "$ROOT"/sys/src/build/host/tests/hw/cat/* "$H/cat/"
-cp -r "$ROOT"/sys/src/build/host/tests/guest/root/tests/. "$H/tests/"
 for d in "$ROOT"/sys/src/build/host/tests/*/root/tests; do
-	case $d in */guest/*) continue ;; esac
 	[ -d "$d" ] && cp -r "$d"/. "$H/tests/"
 done
 [ "${CONSOLE:-0}" = 1 ] && echo 'console=0' > "$H/console"

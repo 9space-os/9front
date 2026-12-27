@@ -1,0 +1,40 @@
+</$objtype/mkfile
+
+# The system's tests, for atfrun(1): the programs t_* go into
+# /$objtype/tests, in directories as here
+DIRS=\
+	9front\
+	ape\
+	atf\
+	cmd\
+	fs\
+	kernel\
+	lib\
+
+# APE's tests need gcc or clang (APEGNU, set by ccmk's /$objtype/mkfile)
+GCCONLY=ape
+
+none:V:
+	echo mk all, install, clean, nuke or test
+
+all clean nuke:V:
+	for(i in $DIRS) @{
+		if(~ $i $GCCONLY && ~ $#APEGNU 0) exit
+		cd $i
+		mk $MKFLAGS $target
+	}
+
+install:V:	/$objtype/tests/known
+	for(i in $DIRS) @{
+		if(~ $i $GCCONLY && ~ $#APEGNU 0) exit
+		mkdir -p /$objtype/tests/$i
+		cd $i
+		mk $MKFLAGS $target
+	}
+
+/$objtype/tests/known:	known
+	mkdir -p /$objtype/tests
+	cp known /$objtype/tests/known
+
+test:V:	install
+	atfrun

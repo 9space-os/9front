@@ -1,0 +1,43 @@
+#!/bin/rc
+# git/fs's own tests (sys/src/cmd/git/test), one script a case
+. /rc/lib/atf.rc
+fn script {
+	mkdir t
+	dircp /sys/src/cmd/git/test t
+	cd t
+	# its util.rc binds this one over /bin/git
+	mkdir $cputype.git
+	dircp /bin/git $cputype.git
+	home=/tmp
+	user=glenda
+	mkdir -p /tmp/lib/git
+	{
+		echo '[user]'
+		echo '	name = Test'
+		echo '	email = test@example.com'
+	} >/tmp/lib/git/config
+	rc ./$1.rc >out >[2=1]
+	st=$"status
+	cat out
+	if(~ $st '')
+		atfok
+	if not
+		atffailed $1^': '^$st
+	status=()
+}
+fn case_add { script add }
+fn case_basic { script basic }
+fn case_diff { script diff }
+fn case_export { script export }
+fn case_ftype { script ftype }
+fn case_lca { script lca }
+fn case_merge { script merge }
+fn case_noam { script noam }
+fn case_range { script range }
+fn case_rebase { script rebase }
+atfcases=(add basic diff export ftype lca merge noam range rebase)
+for(c in $atfcases){
+	eval require_^$c^'=(''progs=git/fs'' ''files=/sys/src/cmd/git/test/util.rc'')'
+	eval timeout_^$c^'=300'
+}
+atfmain $*

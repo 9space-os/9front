@@ -28,7 +28,7 @@
 # clang and lld of toolchain/clang (CLANG_DIR; its out/$objtype from build.sh
 # native and runtimes; only if CLANG_OUT is set), and sys/src/build/host/guest/boot/ocamlproto
 # /amd64/ocaml, OCaml of toolchain/ocaml (OCAML_DIR; its out/$objtype from scripts/install.sh;
-# only if OCAML_OUT is set); uiproto, vkproto, wlproto the ui and gpu groups' files;
+# only if OCAML_OUT is set); uiproto, vkproto, wlproto, testsproto the ui, gpu and tests groups' files;
 # sys/src/build/host/guest/proto.py expands the protos. Our
 # binaries carry DWARF (8l writes none) and are stripped. The guest's install script
 # (sys/src/build/host/guest/boot/mkdisk.rc; mkiso.rc, mkstick.rc) reads the result as /n/src9.
@@ -173,6 +173,7 @@ apefresh(){
 PROTOS=()
 lang gcc && PROTOS+=("$ROOT/sys/src/build/host/guest/boot/gccproto") || omit+=("$A/lib.gcc")
 has ui && PROTOS+=("$ROOT/sys/src/build/host/guest/boot/uiproto")
+has tests && [ -d "$ROOT/$A/tests" ] && PROTOS+=("$ROOT/sys/src/build/host/guest/boot/testsproto")
 if ! lang gcc; then
 	:
 elif [ -d "$GCC_OUT/$A/gnu" ]; then

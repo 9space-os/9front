@@ -1,0 +1,17 @@
+</$objtype/mkfile
+
+TARG=\
+	t_fd\
+	t_ns\
+	t_proc\
+	t_reserve\
+	t_seg\
+	t_segmgrp\
+	t_segpager\
+	t_segprot\
+	t_segshared\
+	t_tod\
+
+LIB=/$objtype/lib/libatf.a
+BIN=/$objtype/tests/kernel
+</sys/src/cmd/mkmany

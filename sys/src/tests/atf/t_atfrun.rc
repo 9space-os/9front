@@ -1,0 +1,93 @@
+#!/bin/rc
+# atfrun(1) itself: h_cases ends in each way it tells apart
+. /rc/lib/atf.rc
+
+h=/$cputype/tests/atf/h_cases
+# run case regexp...: atfrun's output for the case matches each
+fn run {
+	c=$1
+	shift
+	atfrun -k /dev/null $h:$c >/tmp/out >[2=1]
+	for(r){
+		if(grep -s -e $r /tmp/out)
+			atfok
+		if not {
+			atffailed $c: no $r
+			cat /tmp/out
+		}
+	}
+	# no directory stays; atfrun itself looks for processes left
+	if(! ~ `{ls -d /tmp/atf.[0-9]* >[2]/dev/null | wc -l} 0)
+		atffailed $c: a work directory is left
+	status=()
+}
+fn case_pass { run pass '^ok .*:pass \(2 checks' '^atfrun: 1 passed, 0 failed, 0 skipped, 0 failed as expected; 2 checks' }
+fn case_fail { run twofail '^FAIL .*failed: 2 of 3 checks' '^	first: got 1$' '^	third$' 'said before' '1 failed' }
+fn case_require { run require 'needed: is not there' 'failed: 1 of 1' }
+fn case_skip { run skip '^skip .*no such thing here' '1 skipped' }
+fn case_xfail {
+	run xfail '^xfail .*known bug' '1 failed as expected'
+	run xfailpasses '^FAIL .*expected to fail, but did not'
+}
+fn case_dies {
+	run crash '^FAIL .*died: .*sys: trap'
+	run early '^FAIL .*exited without a result'
+}
+fn case_timeout {
+	run hang '^FAIL .*timeout after 1 s$'
+	run deaf '^FAIL .*timeout after 1 s$'
+	run hangsapart '^FAIL .*timeout after 1 s$'
+}
+timeout_timeout=120
+fn case_leftover {
+	run leaves '^FAIL .*left processes behind: h_cases\([0-9]+\)$'
+	run leavesapart '^FAIL .*left processes behind: h_cases\([0-9]+\) h_cases\([0-9]+\)$'
+	if(ps | grep h_cases)
+		atffailed processes of h_cases are there still
+	run slowchild '^ok '
+}
+fn case_child { run childfails '^FAIL .*1 checks failed in its processes' '^	in the child$' }
+fn case_namespace { run nons '^FAIL ' 'fails without a name space' }
+fn case_clean {
+	atfrun -k /dev/null $h:clean $h:clean >/tmp/out
+	if(! grep -s '^atfrun: 2 passed' /tmp/out){
+		atffailed the second run saw the first
+		cat /tmp/out
+	}
+}
+fn case_var {
+	atfcheck -o 'match:^ok ' atfrun -k /dev/null -v 'fs=ramfs' $h:var
+}
+fn case_unmet {
+	run otherarch '^skip .*require.arch: pdp11 vax'
+	run noprog '^skip .*require.progs: no-such-program'
+}
+fn case_known {
+	{
+		echo $h:known xfail '*' a reason
+		echo $h:knownpasses xfail '*' another reason
+		echo $h:knownskip skip '*' too bad
+		echo $h:pass xfail pdp11 not here
+	} >/tmp/known
+	atfrun -k /tmp/known $h:known $h:knownpasses $h:knownskip $h:pass >/tmp/out
+	for(r in '^xfail .*:known: a reason' '^FAIL .*:knownpasses: passed, but .*another reason' '^skip .*:knownskip: too bad' '^ok .*:pass ')
+		if(! grep -s -e $r /tmp/out){
+			atffailed no $r
+			cat /tmp/out
+		}
+	status=()
+}
+# -a: goes on after a case; -o: a line for each; -l lists
+fn case_after {
+	atfrun -k /dev/null -a $h:twofail -o /tmp/res $h:pass $h:twofail $h:skip >/tmp/out
+	r=`{awk '{print $1, $2}' /tmp/res}
+	atfis 'cases run' $"r skip' '^$h:skip
+	r=`{atfrun -l $h | sed 3q}
+	atfis listed $"r $h^':pass '^$h^':twofail '^$h^':require'
+}
+fn case_none {
+	atfcheck -s fail -o 'match:^FAIL .*no such case' atfrun -k /dev/null $h:nocase
+	atfcheck -s fail -o 'match:^FAIL .*no such program' atfrun -k /dev/null no/t_such
+}
+atfcases=(pass fail require skip xfail dies timeout leftover child namespace clean var unmet known after none)
+atfmain $*

@@ -1,0 +1,8 @@
+# What fails or cannot run, and why: atfrun(1) takes a case listed as
+# xfail as failed when it passes, so that the list stays true.
+#	program:case	xfail|skip	objtype|*	reason
+fs/t_dossrv:append	xfail	*	FAT has no append-only files: DMAPPEND marks a contiguous one, dossrv(4)
+fs/t_dossrv:excl	xfail	*	FAT has no exclusive-use files: DMEXCL marks a system file, dossrv(4)
+fs/t_dossrv:version	xfail	*	FAT keeps no version; the qid.path is the directory entry's place
+fs/t_dossrv:names	xfail	*	a short name's case is not kept
+fs/t_ext4srv:version	xfail	*	the qid.path is the inode's number, which a new file may get again

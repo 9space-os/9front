@@ -1,0 +1,120 @@
+#!/bin/rc
+# APE's commands, as packages' configure and Makefiles use them: sed -i, make, cut, tr, install, ls
+. /rc/lib/atf.rc
+bind -b /$cputype/bin/ape /bin	# make's shell is /bin/sh, as in ape/psh
+bind -b /rc/bin/ape /bin
+nl='
+'
+# fails what cmd ...
+fn fails {
+	what=$1
+	shift
+	if($* >[2]/dev/null)
+		atffailed $what^': it did not fail'
+	if not
+		atfok
+	status=()
+}
+fn case_sed {
+	echo 'a 1
+b 1' >f
+	echo 'a 1
+c 1' >g
+	chmod 755 f
+	ape/sed -i -e 's/1/2/' -e '$s/$/ end/' f g
+	atfis 'sed -i: two files, $ in each' `''{cat f g} 'a 2'$nl^'b 2 end'$nl^'a 2'$nl^'c 2 end'$nl
+	atfis 'sed -i: the mode stays' `{test -x f && echo yes} yes
+	ape/sed -i.bak 1d f
+	atfis 'sed -i.bak: the file' `''{cat f} 'b 2 end'$nl
+	atfis 'sed -i.bak: the old one' `''{cat f.bak} 'a 2'$nl^'b 2 end'$nl
+	ape/sed -i 1q g
+	atfis 'sed -i: q keeps the rest' `''{cat g} 'a 2'$nl^'c 2 end'$nl
+	atfis 'sed -i: no file left over' `{ls -p | grep '\.sed' | wc -l} 0
+	fails 'sed -i: a missing file' ape/sed -i s/a/b/ none
+}
+fn case_make {
+	echo 'V = none
+-include none.mk
+-include there.mk
+all:
+	@echo $(V)' >Makefile
+	atfis 'make: -include of no file' `{ape/make} none
+	echo 'V = there' >there.mk
+	atfis 'make: -include' `{ape/make} there
+
+	mkdir d
+	echo 'O = a.o dir/b.o c.x
+S = .c
+all: first second
+	@echo $(O:.o=$(S)) $(NO:.o=.c)
+first second: Makefile gen
+	@echo $@ $<
+include gen
+gen:
+	@echo ''X = made'' >gen' >d/Makefile
+	atfis 'make: -C -j, include by a rule, $<, $(X:.o=.c)' `''{ape/make -j4 -C d} 'first Makefile'$nl^'second Makefile'$nl^'a.c dir/b.c c.x'$nl
+	echo -n 'X = last' >d/x.mk
+	echo -n 'include x.mk
+all:
+	@echo $(X)' >d/Makefile
+	atfis 'make: a last line without newline' `{ape/make -C d} last
+	echo 'all:
+	@echo $(X)
+include nix' >d/Makefile
+	fails 'make: include of no file, no rule' ape/make -C d
+}
+fn case_cut {
+	echo '5.5.2
+a.b.c.d
+none' >c
+	atfis 'cut -f1 -d.' `''{ape/cut -f1 -d. c} '5'$nl^'a'$nl^'none'$nl
+	atfis 'cut -f2- -s' `''{ape/cut -f 2- -d . -s c} '5.2'$nl^'b.c.d'$nl
+	atfis 'cut -c' `''{echo äbcdef | ape/cut -c 1,3-4} 'äcd'$nl
+	atfis 'cut -b' `''{echo abcdef | ape/cut -b -2,5} 'abe'$nl
+	fails 'cut -f 0' ape/cut -f 0 c
+}
+fn case_tr {
+	atfis 'tr: \n' `''{echo 'n1
+n2' | ape/tr '\n' ' '} 'n1 n2 '
+	atfis 'tr: classes, -s, -cd' `''{echo aab1 | ape/tr '[:lower:]' '[:upper:]' | ape/tr -s A | ape/tr -cd 'A-Z\n'} 'AB'$nl
+}
+fn case_install {
+	mkdir i
+	install -d i/x/y i/z
+	atfis 'install -d' `{test -d i/x/y && test -d i/z && echo yes} yes
+	echo one >i/one; echo two >i/two
+	install -c -m 0644 i/one i/x/uno
+	x=`{cat i/x/uno; ls -l i/x/uno | sed 's/ .*//'}
+	atfis 'install: a file and its mode' $"x 'one -rw-r--r--'
+	install -m 755 i/one i/x/uno
+	atfis 'install: the mode of an equal file' `{ls -l i/x/uno | sed 's/ .*//'} -rwxr-xr-x
+	install i/one i/two i/z
+	x=`{cat i/z/one i/z/two}
+	atfis 'install: into a directory' $"x 'one two'
+	fails 'install: a missing file' install i/none i/z
+}
+fn case_ls {
+	mkdir i; mkdir i/x; mkdir i/x/y; mkdir i/z
+	echo one >i/one; echo two >i/two; cp i/one i/two i/z
+	atfis 'ls: a directory' `''{ls i/z} 'one'$nl^'two'$nl
+	atfis 'ls: files' `''{ls i/one i/two} 'i/one'$nl^'i/two'$nl
+	atfis 'ls: two directories' `''{ls i/z i/x/y i/one} 'i/one'$nl^$nl^'i/z:'$nl^'one'$nl^'two'$nl^$nl^'i/x/y:'$nl
+	atfis 'ls -l: total for a directory only' `{ls -l i/one i/z | grep -c '^total'} 1
+	atfis 'ls -d' `''{ls -d i/z} 'i/z'$nl
+	fails 'ls: a missing file' ls i/none
+}
+# the user lookups without /adm/users, as on gefs
+fn case_noadm {
+	mkdir noadm
+	bind noadm /adm
+	atfcheck -o 'match:^passed: [1-9]' /$cputype/tests/ape/t_pwd getpw
+}
+descr_sed='sed -i'
+descr_make='-include, -C, -j, $(X:a=b)'
+descr_cut='-f, -s, -c, -b'
+descr_tr='escapes, classes, -s, -cd'
+descr_install='-d, -m, into a directory'
+descr_noadm='getpwuid without /adm/users'
+descr_ls='files, directories, -l, -d'
+atfcases=(sed make cut tr install ls noadm)
+atfmain $*

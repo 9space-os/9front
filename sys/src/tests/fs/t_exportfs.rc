@@ -1,0 +1,11 @@
+#!/bin/rc
+# exportfs(4) of a ramfs directory
+needs=(exportfs ramfs srvfs)
+fn serve {
+	mkdir /tmp/x
+	ramfs -m /tmp/x
+	srvfs atfexp.$pid /tmp/x
+	mounted atfexp.$pid
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

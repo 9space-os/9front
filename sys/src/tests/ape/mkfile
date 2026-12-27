@@ -1,0 +1,43 @@
+APE=/sys/src/ape
+<$APE/config
+
+# APE's tests, over atf-c.h: gcc and clang only (../mkfile)
+TARG=\
+	h_ape\
+	t_ansi\
+	t_ape9\
+	t_fd\
+	t_ldbl\
+	t_lock\
+	t_malloc\
+	t_mman\
+	t_poll\
+	t_posix\
+	t_pthread\
+	t_pty\
+	t_pwd\
+	t_shm\
+	t_signal\
+	t_socket\
+	t_stdio\
+	t_time\
+	t_trap\
+
+RC=\
+	t_cmd\
+
+HFILES=\
+	apetest.h\
+
+LIB=/$objtype/lib/ape/libatf.a
+BIN=/$objtype/tests/ape
+</sys/src/cmd/mkmany
+
+# LIMITS: OPEN_MAX and its kin
+CFLAGS=-c -D_POSIX_SOURCE -D_LIMITS_EXTENSION $APEGNU -I/sys/src/ape/lib/9
+
+install:V:	${RC:%=$BIN/%}
+
+$BIN/%:	%.rc
+	cp $stem.rc $BIN/$stem
+	chmod +x $BIN/$stem

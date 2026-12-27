@@ -39,7 +39,7 @@ the guest: Harvey's, without TCP keepalive, built from `sys/src/build/host/hw/uf
 | `hid` | `sys/src/cmd/nusb/kb/hid.c` (nusb/kb's and aux/i2chid's HID code) compiled on the host (`inc/`: Plan 9's types) and fed a precision touchpad's reports: the Input Mode feature report, one finger's motion (speed-dependent), taps with one to three fingers, two fingers' scrolling (also natural), the pad's button by the fingers on it, a drag, a palm, hybrid reports | the host's cc | seconds |
 | `syscall` | the generated amd64 system call stubs (`sys/src/build/step/gen-9syscall.sh`), whatever objtype | gcc | seconds |
 | `build` | the build's results: libraries, programs, kernel; kernel without endless busy-waits (`sys/src/build/host/check/find-spinloops.sh`) | a build | seconds |
-| `guest` | unit tests built with the port and run inside 9front: libc, libthread, libmp, auth, pak, APE, and on arm64 and riscv64 the long double functions against MPFR (`ldbltest.c`; its table made on the host by `ldblgen.c`) (`sys/src/build/host/tests/guest/*.c`) | a build, QEMU | ~1 min |
+| `guest` | the system's own tests, `sys/src/tests` (installed in `/$objtype/tests`), by atfrun(1) inside 9front: the kernel, the file servers, the libraries, commands, 9front's `mk test` programs and APE, on arm64 and riscv64 with the long double functions against MPFR (the table is made on the host by `ldblgen.c`); `ONLY="kernel fs/t_gefs:frename"` runs some; known failures are in `sys/src/tests/known` | a build, QEMU | ~1 min |
 | `boot` | boot to the console rc (cpu service), run commands | a build, QEMU | ~1 min |
 | `pmc` | performance counters (`#ε`, pmc(3), pmc(2)): `sys/src/build/host/tests/pmc/pmctest.c` wired to cpu1 on 4 CPUs (counts over a loop, user/os filters, RDPMC or `PMEVCNTR0_EL0` in user mode, another core's counter, two readers at once, `#ε/core`); x86 boots with `PMU=1` (KVM's virtual counters), then without (no counters); arm64 (TCG) has PMUv3 (`cycles` only) | a build, QEMU | ~2 min |
 | `acpi` | ACPI's events: the kernel's `#P/acpiev` (the SCI, GPE and PM1 blocks) and aux/acpi's `acpievents` in QEMU (i440fx): the power button (QMP `system_powerdown`, PM1), a PCI device hot-plugged (QMP `device_add`: GPE 1, `\_GPE._E01`, its `Notify`), an SSDT of our own (`sys/src/build/host/tests/acpi/ssdt.py`, `-acpitable`): a display output's `Notify` 0x86 as `key brightnessup`, a lid's as `lid open`, aux/acpi's `backlight` through `_BCL`, `_BCM`, `_BQC`, and aux/acpikeys moving it on the key (no GPU driver) | a build, QEMU | ~1 min |
@@ -86,7 +86,7 @@ Options (environment):
 		sys/src/build/host/guest/boot-cli.sh                 # interactive, Ctrl-A x quits
 		sys/src/build/host/guest/boot-cli.sh 'ls /bin' 'ps'  # type the lines, print the console
 
-- The guest unit tests in a running system: `/tests/run [test...]`.
+- The system's tests in a running system: `atfrun [test[:case]...]` (atfrun(1)), e.g. `atfrun kernel fs/t_gefs:frename`.
 - `sys/src/build/host/tests/vm.py`: the Python module `rio`, `usb`, `workflow`, `gcc`, `go`, `rust`, `clang` and `mcp` use — boots a CD to rio, keys and mouse through QMP, an rc on the serial line; a base for new guest tests.
 - Boot a CD in QEMU like `iso` does and see where it stops: `sys/src/build/host/tests/iso/drive.py`
   (`python3 sys/src/build/host/tests/iso/drive.py file.iso cd bios workdir`; the screen dumps

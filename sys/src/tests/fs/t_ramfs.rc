@@ -1,0 +1,6 @@
+#!/bin/rc
+# ramfs(4)
+needs=(ramfs)
+fn serve { ramfs -m /n/t }
+. /$cputype/tests/fs/fs.rc
+atfmain $*

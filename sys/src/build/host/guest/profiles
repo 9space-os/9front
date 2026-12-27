@@ -12,7 +12,10 @@
 profile	minimal
 profile	gpu	gpu
 profile	ui	ui
-profile	full	gpu ui
+profile	full	gpu ui tests
+
+# tests: the system's tests (sys/src/tests), for atfrun(1)
+tests	$objtype/tests
 
 # gpu: the GPU stack: gpu(4)'s drivers (the LinuxKPI with Linux's DRM drivers),
 # Mesa's Vulkan, the Vulkan programs. Without it the screen is VESA's

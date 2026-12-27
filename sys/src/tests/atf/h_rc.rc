@@ -1,0 +1,25 @@
+#!/bin/rc
+# cases in rc for t_atfrc
+. /rc/lib/atf.rc
+fn case_pass {
+	atfcheck -o 'inline:a b
+' echo a b
+	atfis same 'a b' 'a b'
+}
+fn case_output { atfcheck -o inline:x echo y }
+fn case_errors { atfcheck -s ok cat /no/such/file }
+fn case_status { atfcheck -s wrong rc -c 'exit other' }
+fn case_statusok { atfcheck -s other rc -c 'exit other' }
+fn case_fail { atfcheck -s fail cat /dev/null }
+fn case_match { atfcheck -o 'match:^l.ne$' echo line }
+fn case_subshell { @{ atfis in a b } }
+fn case_skip { atfskip not today }
+fn case_ends { atffail this is all; atffailed not reached }
+fn case_dies { exit early }
+fn case_clean { touch made }
+fn cleanup_clean { echo cleaned }
+descr_pass='it passes'
+timeout_pass=7
+require_pass=('arch=386 amd64 arm64 riscv64' 'progs=cat ls')
+atfcases=(pass output errors status statusok fail match subshell skip ends dies clean)
+atfmain $*

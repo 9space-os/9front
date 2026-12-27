@@ -1,0 +1,15 @@
+#!/bin/rc
+# hjfs(4), a new file system
+needs=(hjfs)
+perms=no
+fn serve {
+	image 96
+	hjfs -r -S -m 8 -n atfhj.$pid -f /tmp/img/disk
+	mounted atfhj.$pid
+}
+fn halt {
+	echo halt >>/srv/atfhj.$pid.cmd
+	rm -f /srv/atfhj.$pid.cmd
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

@@ -1,0 +1,11 @@
+#!/bin/rc
+# dossrv(4), a new FAT
+needs=(dossrv disk/format)
+fn serve {
+	image 40
+	disk/format -d -t hard /tmp/img/disk >[2=1] || disk/format -d /tmp/img/disk
+	dossrv -f /tmp/img/disk atfdos.$pid
+	mounted atfdos.$pid
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

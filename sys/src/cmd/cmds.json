@@ -57,6 +57,7 @@
 			"ar.c",
 			"archfs.c",
 			"ascii.c",
+			"atfrun.c",
 			"bar.c",
 			"basename.c",
 			"bind.c",

@@ -1,0 +1,11 @@
+</$objtype/mkfile
+
+LIB=/$objtype/lib/libatf.a
+
+OFILES=\
+	atf.$O\
+
+HFILES=\
+	/sys/include/atf.h\
+
+</sys/src/cmd/mksyslib

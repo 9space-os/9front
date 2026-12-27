@@ -1,0 +1,10 @@
+#!/bin/rc
+# ext4srv(4), a new ext4
+needs=(ext4srv)
+fn serve {
+	image 64
+	ext4srv -r 4 -S -f /tmp/img/disk -n atfext.$pid
+	mounted atfext.$pid
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

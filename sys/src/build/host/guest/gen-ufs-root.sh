@@ -54,7 +54,7 @@ put "$ROOT"/lib/. "$OUT"/lib/	# namespace, vgadb, fonts, keyboard, ...
 mkdir -p "$OUT"/lib/ndb	# like the dist install: /lib/ndb from sys/lib/dist/ndb
 put "$ROOT"/sys/lib/dist/ndb/* "$OUT"/lib/ndb/ && rm -f "$OUT"/lib/ndb/mkfile
 put "$ROOT"/adm/timezone/GMT "$OUT"/adm/timezone/local
-put "$ROOT"/adm/timezone/US_Eastern "$OUT"/adm/timezone/	# apegnutest: TZ=US/Eastern
+put "$ROOT"/adm/timezone/{GMT,US_*} "$OUT"/adm/timezone/	# the tests of dates, sys/src/tests
 # like the dist install: the user's home from sys/lib/dist/usr/glenda
 put "$ROOT"/sys/lib/dist/usr/glenda/. "$OUT"/usr/glenda/
 mkdir -p "$OUT"/usr/glenda/bin/$A
@@ -62,8 +62,13 @@ mkdir -p "$OUT"/usr/glenda/bin/$A
 mkdir -p "$OUT"/sys
 put "$ROOT"/sys/lib "$OUT"/sys/
 
-# guest tests (sys/src/build/host/tests/guest), if built: /tests/run [test...]
-[ ! -d "$ROOT"/sys/src/build/host/tests/guest/root ] || put "$ROOT"/sys/src/build/host/tests/guest/root/. "$OUT"/
+# the system's tests (sys/src/tests), for atfrun(1)
+[ ! -d "$ROOT"/$A/tests ] || { mkdir -p "$OUT"/$A/tests; put "$ROOT"/$A/tests/. "$OUT"/$A/tests/; }
+# tests/9front runs 9front's own tests in copies of its source directories
+for d in libregexp cmd/awk cmd/cpp cmd/diff cmd/disk cmd/git; do
+	mkdir -p "$OUT"/sys/src/$d
+	put "$ROOT"/sys/src/$d/test "$OUT"/sys/src/$d/
+done
 # performance counter tests (sys/src/build/host/tests/pmc), if built
 [ ! -d "$ROOT"/sys/src/build/host/tests/pmc/root ] || put "$ROOT"/sys/src/build/host/tests/pmc/root/. "$OUT"/
 

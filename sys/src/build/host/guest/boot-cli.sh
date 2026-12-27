@@ -61,7 +61,7 @@
 #                     $objtype/bin/$KNAME; e.g. one built with kencc);
 #                     on arm64 its u-boot image (default arm64/9qemu.u)
 #         UFS_EXTRA   directory whose contents are added to the root
-#                     (sys/src/build/host/tests/guest puts its test programs in /tests)
+#                     (sys/src/build/host/tests/replica puts its programs in /tests)
 #         BOOTWAIT    seconds at most for the boot: until rc prompts (300;
 #                     with SERVICE=cpu no prompt by then is a failure: exit 1,
 #                     the logs kept in $CLI_DIR/noprompt.TIME);

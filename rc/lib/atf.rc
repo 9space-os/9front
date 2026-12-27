@@ -1,0 +1,162 @@
+# atf.rc: a test program in rc for atfrun(1), see atf(2). A test sources it,
+# defines a function case_NAME for each case and ends with
+#	atfcases=(NAME ...)
+#	atfmain $*
+# optional: descr_NAME, timeout_NAME, require_NAME (a list of name=value),
+# a function cleanup_NAME.
+#
+#	atfcheck [-s status] [-o how] [-e how] cmd arg ...
+# runs the command and compares its status ('' unless -s; ok and fail: any
+# such), its output and its errors: empty (the default), ignore,
+# inline:TEXT, file:NAME or match:REGEXP. The output stays in
+# /tmp/atf.out, the errors in /tmp/atf.err.
+# The programs used here are named by /$cputype/bin: a test may bind on /bin.
+
+atfres=/fd/1
+atfcwd=`{pwd}
+
+fn atffailed {
+	echo 'check: '^$"* >>$atfres
+}
+# what is wrong, and the case ends
+fn atffail {
+	atffailed $*
+	exit failed
+}
+fn atfskip {
+	echo 'skipped: '^$"* >>$atfres
+	exit
+}
+fn atfok {
+	atfnok=($atfnok x)
+}
+# atfis what got want: strings; a list as $"list
+fn atfis {
+	if(~ $#* 3 && ~ $2 $3)
+		atfok
+	if not
+		atffailed $1^': got '''^$"2^''', want '''^$"3^''''
+	status=()
+}
+fn atfcmp {
+	# atfcmp what file how
+	switch($3){
+	case ignore
+		status=()
+	case empty
+		if(test -s $2){
+			atffailed $1^' is not empty: '^`''{/$cputype/bin/sed 3q $2 | /$cputype/bin/tr '\012' ' '}
+			cat $2
+		}
+	case inline:*
+		echo -n $3 | /$cputype/bin/sed '1s/^inline://' >/tmp/atf.want
+		if(! /$cputype/bin/cmp -s $2 /tmp/atf.want){
+			atffailed $1 differs
+			/$cputype/bin/diff /tmp/atf.want $2
+		}
+	case file:*
+		atfw=`{echo $3 | /$cputype/bin/sed 's/^file://'}
+		if(! /$cputype/bin/cmp -s $2 $atfw){
+			atffailed $1 differs from $atfw
+			/$cputype/bin/diff $atfw $2
+		}
+	case match:*
+		atfw=`''{echo -n $3 | /$cputype/bin/sed '1s/^match://'}
+		if(! /$cputype/bin/grep -s -e $atfw $2){
+			atffailed $1 does not match $atfw
+			cat $2
+		}
+	case *
+		atffail 'atfcheck: '^$3
+	}
+	status=()
+}
+fn atfcheck {
+	atfs='' atfo=empty atfe=empty
+	while(~ $1 -s -o -e){
+		switch($1){
+		case -s
+			atfs=$2
+		case -o
+			atfo=$2
+		case -e
+			atfe=$2
+		}
+		shift 2
+	}
+	@{$*} >/tmp/atf.out >[2]/tmp/atf.err
+	# without the "cat 123: " before each program's
+	atfst=`{echo $"status | /$cputype/bin/sed 's/[^ |][^ |]* [0-9][0-9]*: //g'}
+	atfst=$"atfst
+	atfw=$"*
+	switch($atfs){
+	case ok
+		if(! ~ $atfst '' '|*')
+			atffailed $atfw^': status '''^$atfst^''''
+	case fail
+		if(~ $atfst '')
+			atffailed $atfw^': did not fail'
+	case *
+		if(! ~ $atfst $atfs)
+			atffailed $atfw^': status '''^$atfst^''', want '''^$atfs^''''
+	}
+	atfcmp $atfw^': output' /tmp/atf.out $atfo
+	atfcmp $atfw^': errors' /tmp/atf.err $atfe
+	atfok
+	status=()
+}
+
+fn atflist {
+	echo 'Content-Type: application/X-atf-tp; version="1"'
+	for(c in $atfcases){
+		echo
+		echo ident: $c
+		v=descr_^$c
+		if(! ~ $#$v 0)
+			echo descr: $$v
+		v=timeout_^$c
+		if(! ~ $#$v 0)
+			echo timeout: $$v
+		v='fn#cleanup_'^$c
+		if(test -e '#e/'^$v)
+			echo has.cleanup: true
+		v=require_^$c
+		for(r in $$v)
+			echo $r | /$cputype/bin/sed 's/^/require./; s/=/: /'
+	}
+	status=()
+}
+fn atfmain {
+	while(~ $1 -*){
+		switch($1){
+		case -l
+			atflist
+			exit
+		case -r
+			atfres=$2
+		case -v
+			# name=value: $var_name
+			atfn=`{echo $2 | /$cputype/bin/sed 's/=.*//'}
+			atfval=`''{echo -n $2 | /$cputype/bin/sed '1s/^[^=]*=//'}
+			eval var_^$atfn^'=$atfval'
+		case *
+			echo usage: $0 -l '|' '[-r resultfile] [-v name=value]' 'case[:cleanup]' >[1=2]
+			exit usage
+		}
+		shift 2
+	}
+	switch($1){
+	case *:cleanup
+		cleanup_^`{echo $1 | /$cputype/bin/sed 's/:cleanup$//'}
+		exit
+	case $atfcases
+		;
+	case *
+		echo $0: no case $1 >[1=2]
+		exit 'no case'
+	}
+	case_^$1
+	# checks failed in this process or one of its own: atfrun counts the lines
+	echo 'passed: '^$#atfnok >>$atfres
+	exit
+}

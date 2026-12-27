@@ -72,7 +72,8 @@ ARCHS = [a for a in ['386', '68000', '68020', 'amd64', 'arm', 'arm64', 'mips', '
 
 # APE's libraries, linked as one group like LIBS (pcc: -lX is
 # /$objtype/lib/ape/libX.a, libap always; the rest via #pragma lib)
-APELIBS = ['libdraw', 'libplumb', 'libauth', 'libsec', 'libmp', 'libnet', 'libbsd',
+# libbsd's accept and listen before libnet's, which only cmd/lp uses (dial)
+APELIBS = ['libdraw', 'libplumb', 'libauth', 'libsec', 'libmp', 'libbsd', 'libnet',
 	'libl', 'libv', 'libz', 'libbz2', 'libbio', 'lib9', 'libfmt', 'libutf', 'libap']
 
 # libap: ape/lib/ap/mkfile builds `$DIRS $objtype' into one archive; the
@@ -96,7 +97,7 @@ PRE = {
 	'cmd/upas/ml':		['gen-upas-yacc.sh'],
 }
 # directories whose mkfile rules gen-src.sh replicates
-for d in ('cmd/ip/snoopy', 'cmd/syscall', 'cmd/tcs', 'cmd/nusb/disk', 'games/blabs', 'cmd/gs'):
+for d in ('cmd/ip/snoopy', 'cmd/syscall', 'cmd/tcs', 'cmd/nusb/disk', 'tests/9front', 'games/blabs', 'cmd/gs'):
 	PRE[d] = ['gen-src.sh ' + d]
 # the compilers' and loaders' enam.c (cc/mkfile.port, ?l/mkfile). A compiler
 # names its target in the mkfile (T=, what mkenam reads); cc, the compilers'
@@ -383,8 +384,16 @@ def recipetimeflags(text, v, d):
 def locallibs(v, d):
 	# LIB may also name plain objects (vac's error.$O ...): those are sources
 	# and archives of other source dirs (bzfs: /sys/src/cmd/bzip2/lib/libbzip2.a$O)
-	return [os.path.normpath(os.path.join('/sys/src', d, l)) for l in v.get('LIB', [])
-		if (not l.startswith('/') or l.startswith('/sys/src/')) and not l.endswith('.' + O)]
+	# and a library of the system that not every program links (sys/src/tests: libatf)
+	own = re.compile(r'^/%s/lib/((?:ape/)?(lib\w+))\.a$' % OBJTYPE)
+	out = []
+	for l in v.get('LIB', []):
+		m = own.match(l)
+		if m and m.group(2) not in LIBS + APELIBS:
+			out.append('/$ARCH/lib.gcc/%s.a' % m.group(1))
+		elif (not l.startswith('/') or l.startswith('/sys/src/')) and not l.endswith('.' + O):
+			out.append(os.path.normpath(os.path.join('/sys/src', d, l)))
+	return out
 
 def pragmalibs(cf, d):
 	"""#pragma lib of local headers (map.h: /sys/src/cmd/map/libmap/libmap.a$O);

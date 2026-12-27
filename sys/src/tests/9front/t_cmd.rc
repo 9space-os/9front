@@ -1,0 +1,44 @@
+#!/bin/rc
+# the tests of cpp, diff, merge3 and disk/qcowfs in 9front's source directories,
+# which run ../$O.program there
+. /rc/lib/atf.rc
+O=x
+# setup dir program ...: a copy of dir/test at its place (cpp's names itself
+# in the output), the programs beside it
+fn setup {
+	mkdir t o
+	dircp /sys/src/$1/test t
+	d=/sys/src/$1
+	shift
+	for(i)
+		cp /bin/$i o/x.^`{basename $i}
+	bind -a /tmp/o $d
+	bind -c /tmp/t $d/test
+	cd $d/test
+}
+fn script {
+	rc ./$1 >out >[2=1]
+	st=$"status
+	cat out
+	if(! ~ $st '')
+		atffailed $1^': '^$st
+	for(l in `''{grep -e 'differ|EOF|mismatch' out})
+		atffailed $1^': '^$l
+	atfok
+	status=()
+}
+fn case_cpp {
+	setup cmd/cpp cpp
+	cp /bin/cpp /tmp/o/x.out
+	script edges.rc
+}
+fn case_diff { setup cmd/diff diff; script diff.rc }
+fn case_merge3 { setup cmd/diff merge3; script merge.rc }
+fn case_qcowfs { setup cmd/disk disk/qcowfs; script basic.rc }
+require_cpp=('progs=cpp' files^'='^/sys/src/cmd/cpp/test/edges.rc)
+require_diff=(files^'='^/sys/src/cmd/diff/test/diff.rc)
+require_merge3=('progs=merge3' files^'='^/sys/src/cmd/diff/test/merge.rc)
+require_qcowfs=('progs=disk/qcowfs' files^'='^/sys/src/cmd/disk/test/basic.rc)
+timeout_qcowfs=180
+atfcases=(cpp diff merge3 qcowfs)
+atfmain $*

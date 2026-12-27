@@ -21,6 +21,8 @@ for f in $objtype/bin/replica/httpfs $objtype/bin/webfs $KBIN; do
 done
 command -v openssl >/dev/null || { skip "replica" "no openssl"; done_tests; exit; }
 PUB="python3 $ROOT/sys/src/build/host/replica/publish.py"
+buildtests(){ (cd "$HERE" && env PLAN9="$ROOT" ARCH=$objtype CC="${CC:-gcc}" "$BUILDEXE" build.json); }
+check "build renametest" buildtests || { done_tests; exit; }
 W=$TMPD/w
 X=$TMPD/extra/tests/replica
 mkdir -p "$W" "$X"
@@ -79,7 +81,7 @@ check "an unchanged file keeps the db's time in the stage (the CD's times are th
 
 sed "1a u=http://10.0.2.2:$port" "$HERE/guest.rc" > "$X/guest.rc"
 cp "$HERE/cfg" "$X/cfg"
-cp "$HERE/../guest/root/tests/renametest" "$X/renametest"
+cp "$HERE/root/tests/renametest" "$X/renametest"
 python3 -m http.server --bind 127.0.0.1 --directory "$W" "$port" > "$TMPD/http.log" 2>&1 &
 httpd=$!
 atexit 'kill $httpd 2>/dev/null'

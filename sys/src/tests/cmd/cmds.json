@@ -1,0 +1,9 @@
+[
+	{
+		"Name": "tests-cmd-install",
+		"Install": "",
+		"Post": [
+			"python3 /sys/src/build/step/mkinstall.py tests/cmd -- /amd64/tests/cmd/t_tar"
+		]
+	}
+]

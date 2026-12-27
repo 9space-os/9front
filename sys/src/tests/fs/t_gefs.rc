@@ -1,0 +1,16 @@
+#!/bin/rc
+# gefs(4), a new file system
+needs=(gefs)
+perms=no
+fn serve {
+	image 1024
+	gefs -r $user -f /tmp/img/disk
+	gefs -S -A -m 32 -n atfge.$pid -f /tmp/img/disk
+	mounted atfge.$pid %main
+}
+fn halt {
+	echo halt >>/srv/atfge.$pid.cmd
+	rm -f /srv/atfge.$pid.cmd
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

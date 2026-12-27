@@ -1,0 +1,61 @@
+#!/bin/rc
+# the test programs of 9front's libraries (libc/test, libsec/test, ...)
+. /rc/lib/atf.rc
+here=/$cputype/tests/9front
+# they print what is wrong, not all of them exit with it
+fn prog {
+	p=$1
+	shift
+	$here/$p $* >out >[2=1]
+	st=$"status
+	cat out
+	why=`{grep -e 'FAIL|fail|bad|wrong|mismatch' out | sed 3q}
+	if(! ~ $st '' || grep -s -e 'FAIL|failed|fail |^bad |wrong|mismatch' out)
+		atffailed $"p^' '^$"*^': '^$st^': '^$"why
+	if not
+		atfok
+	status=()
+}
+fn case_atomic { prog atomic }
+fn case_date { prog date }
+fn case_lock { prog lock }
+fn case_pow { prog pow }
+fn case_strchr { prog strchr }
+fn case_runebreak { prog runebreak }
+fn case_runenorm { prog runenorm }
+fn case_aesgcm { prog aesgcm }
+fn case_bf { prog bf }
+fn case_blake2s { prog blake2s }
+fn case_chacha { prog chacha }
+fn case_eg { prog eg }
+fn case_hmac { prog hmac }
+fn case_md4 { prog md4 }
+fn case_mlkem { prog mlkem }
+fn case_prime { prog prime }
+fn case_rsa { prog rsa }
+fn case_sha2 { prog sha2 }
+fn case_sha3 { prog sha3 }
+fn case_x25519 { prog x25519 }
+fn case_mp { prog mp }
+fn case_machq { prog machq }
+fn case_memdraw {
+	for(dst in r8g8b8 x8r8g8b8 r5g6b5 k8 k1){
+		prog memdraw -s 1 $dst r8g8b8 k8
+		prog memdraw -s 2 $dst a8r8g8b8 k1
+	}
+}
+fn case_regexp {
+	cp /sys/src/libregexp/test/basic.rc .
+	cp $here/regexec x.regexec
+	cp $here/rregexec x.rregexec
+	O=x
+	atfcheck rc ./basic.rc
+}
+require_runebreak=('files=/lib/ucd/GraphemeBreakTest.txt /lib/ucd/WordBreakTest.txt')
+require_runenorm=('files=/lib/ucd/NormalizationTest.txt')
+require_regexp=('files=/sys/src/libregexp/test/basic.rc')
+timeout_mp=300
+timeout_memdraw=300
+timeout_mlkem=180
+atfcases=(atomic date lock pow strchr runebreak runenorm aesgcm bf blake2s chacha eg hmac md4 mlkem prime rsa sha2 sha3 x25519 mp machq memdraw regexp)
+atfmain $*

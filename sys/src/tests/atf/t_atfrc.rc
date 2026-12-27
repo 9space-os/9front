@@ -1,0 +1,42 @@
+#!/bin/rc
+# /rc/lib/atf.rc itself: h_rc's cases
+. /rc/lib/atf.rc
+h=/$cputype/tests/atf/h_rc
+fn run {
+	c=$1
+	atfrun -k /dev/null $h:$c >/tmp/out >[2=1]
+	if(grep -s -e $2 /tmp/out)
+		atfok
+	if not {
+		atffailed $c: no $2
+		cat /tmp/out
+	}
+	status=()
+}
+fn case_checks {
+	run pass '^ok .*\(2 checks'
+	run output 'output differs'
+	run errors 'errors is not empty'
+	run status 'status ''other'', want ''wrong'''
+	run statusok '^ok '
+	run fail 'did not fail'
+	run match '^ok '
+}
+fn case_ends {
+	run subshell 'in: got ''a'', want ''b'''
+	run skip '^skip .*not today'
+	run ends 'this is all'
+	if(grep -s 'not reached' /tmp/out)
+		atffailed atffail does not end the case
+	run dies 'died: '
+	run clean '^ok '
+}
+fn case_list {
+	atfcheck -o ignore $h -l
+	for(r in '^ident: pass$' '^descr: it passes$' '^timeout: 7$' '^require.arch: 386 amd64 arm64 riscv64$' '^require.progs: cat ls$' '^has.cleanup: true$')
+		if(! grep -s -e $r /tmp/atf.out)
+			atffailed no $r
+	status=()
+}
+atfcases=(checks ends list)
+atfmain $*

@@ -1,0 +1,16 @@
+</$objtype/mkfile
+
+RC=\
+	t_tar\
+
+BIN=/$objtype/tests/cmd
+
+all:V:
+
+install:V:	${RC:%=$BIN/%}
+
+clean nuke:V:
+
+$BIN/%:	%.rc
+	cp $stem.rc $BIN/$stem
+	chmod +x $BIN/$stem

@@ -1,0 +1,21 @@
+[
+	{
+		"Name": "ape-lib-atf-libatf.a",
+		"Include": [
+			"/$ARCH/cflags.json",
+			"/$ARCH/ape.json"
+		],
+		"Install": "/$ARCH/lib.gcc/ape/",
+		"Cflags": [
+			"-D_POSIX_SOURCE",
+			"-D_BSD_EXTENSION",
+			"-D_APE_GNU"
+		],
+		"Ape": true,
+		"Library": "libatf.a",
+		"SourceFiles": [
+			"atf-c.c",
+			"utils.c"
+		]
+	}
+]

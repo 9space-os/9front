@@ -1,0 +1,18 @@
+</$objtype/mkfile
+
+TARG=h_cases\
+
+RC=\
+	t_atfrun\
+	t_atfrc\
+	h_rc\
+
+LIB=/$objtype/lib/libatf.a
+BIN=/$objtype/tests/atf
+</sys/src/cmd/mkmany
+
+install:V:	${RC:%=$BIN/%}
+
+$BIN/%:	%.rc
+	cp $stem.rc $BIN/$stem
+	chmod +x $BIN/$stem

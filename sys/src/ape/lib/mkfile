@@ -3,9 +3,9 @@
 # GCC port: only directories with a mkfile (musl has none: the tree's build
 # makes it from its manifest), as cmd/mkfile picks them
 DIRS=`{echo */mkfile | sed 's,mkfile *,\n,g'}
-# GCC port: devdraw (drawfs' core, gcc's builtins) only where gcc builds the
+# GCC port: atf (GNU C's macros) and devdraw (drawfs' core, gcc's builtins) only where gcc builds the
 # mkfiles (APEGNU, set by ccmk's /$objtype/mkfile and the tree's build)
-GCCONLY=devdraw/
+GCCONLY=atf/ devdraw/
 
 none:V:
 	echo mk all, install, installall, clean, or nuke

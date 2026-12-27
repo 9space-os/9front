@@ -1,0 +1,13 @@
+[
+	{
+		"Name": "Atf",
+		"Include": [
+			"../lib.json"
+		],
+		"Install": "/$ARCH/lib.gcc/",
+		"Library": "libatf.a",
+		"SourceFiles": [
+			"atf.c"
+		]
+	}
+]

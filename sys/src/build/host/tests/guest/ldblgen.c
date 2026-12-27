@@ -1,11 +1,11 @@
 /*
- * ldblgen.c: the reference table for ldbltest.c, made on the host (run.sh): the
- * inputs as __float128 (binary128, the long double of arm64 and riscv64),
- * the results by MPFR, correctly rounded to binary128 (113 bits, its
- * exponent range and subnormals).  Writes a C header: per function its
- * name, arity and N cases {x, y, expected} as pairs of 64-bit words (low, high).
+ * ldblgen.c: the reference for sys/src/tests/ape/t_ldbl.c, made on the host
+ * (run.sh): the inputs as __float128 (binary128, the long double of arm64
+ * and riscv64), the results by MPFR, correctly rounded to binary128 (113
+ * bits, its exponent range and subnormals).  A line per case: the function,
+ * x, y and the result as pairs of 64-bit words (low, high).
  *
- *	gcc -O2 -o ldblgen ldblgen.c -lmpfr -lgmp -lquadmath && ./ldblgen > ldbltable.h
+ *	gcc -O2 -o ldblgen ldblgen.c -lmpfr -lgmp -lquadmath && ./ldblgen > ldbl.tab
  */
 #include <quadmath.h>
 #define MPFR_WANT_FLOAT128
@@ -53,11 +53,11 @@ words(Q x, uint64_t w[2])
 }
 
 static void
-emit(Q x, Q y, Q r)
+emit(const char *name, Q x, Q y, Q r)
 {
 	uint64_t a[2], b[2], c[2];
 	words(x, a); words(y, b); words(r, c);
-	printf("\t{{0x%016llxULL,0x%016llxULL},{0x%016llxULL,0x%016llxULL},{0x%016llxULL,0x%016llxULL}},\n",
+	printf("%s %llx %llx %llx %llx %llx %llx\n", name,
 		(unsigned long long)a[0], (unsigned long long)a[1],
 		(unsigned long long)b[0], (unsigned long long)b[1],
 		(unsigned long long)c[0], (unsigned long long)c[1]);
@@ -155,9 +155,7 @@ main(void)
 
 	mpfr_set_emin(-16493);
 	mpfr_set_emax(16384);
-	printf("/* made by ldblgen.c with MPFR: do not edit */\n");
 	for (k = 0; k < (int)(sizeof fs / sizeof fs[0]); k++) {
-		printf("static const Case t_%s[] = {\n", fs[k].name);
 		for (i = 0; i < N; i++) {
 			x = fs[k].draw(i);
 			y = 0;
@@ -171,13 +169,8 @@ main(void)
 					y = uni(-1, 1) * 16000 / (fabsq(logq(x)) / logq(2) + 1);
 			}
 			r = ref(fs[k].f1, fs[k].f2, x, y);
-			emit(x, y, r);
+			emit(fs[k].name, x, y, r);
 		}
-		printf("};\n");
 	}
-	printf("static const Func funcs[] = {\n");
-	for (k = 0; k < (int)(sizeof fs / sizeof fs[0]); k++)
-		printf("\t{\"%s\", %d, t_%s, %d},\n", fs[k].name, fs[k].arity, fs[k].name, N);
-	printf("};\n");
 	return 0;
 }

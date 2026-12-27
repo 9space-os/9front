@@ -1,0 +1,9 @@
+[
+	{
+		"Name": "tests-install",
+		"Install": "",
+		"Post": [
+			"python3 /sys/src/build/step/mkinstall.py tests -- /riscv64/tests/known"
+		]
+	}
+]

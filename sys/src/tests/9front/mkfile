@@ -1,0 +1,55 @@
+</$objtype/mkfile
+
+# 9front's own tests (its directories test/, mk test) as cases: the programs
+# are built from its sources, the scripts run in copies of its directories
+# under /sys/src
+TARG=\
+	aesgcm\
+	atomic\
+	bf\
+	blake2s\
+	chacha\
+	date\
+	eg\
+	hmac\
+	lock\
+	machq\
+	md4\
+	memdraw\
+	mlkem\
+	mp\
+	pow\
+	prime\
+	regexec\
+	rregexec\
+	rsa\
+	runebreak\
+	runenorm\
+	sha2\
+	sha3\
+	strchr\
+	x25519\
+
+RC=\
+	t_awk\
+	t_cmd\
+	t_git\
+	t_lib\
+
+BIN=/$objtype/tests/9front
+CLEANFILES=gen.tab.c
+</sys/src/cmd/mkmany
+
+CFLAGS=$CFLAGS -I../../libmp/test -I../../libmp/port -I../../libsec/test
+
+$O.mp:	mp.$O mpld.$O mpconv.$O gen.tab.$O
+	$LD $LDFLAGS -o $target $prereq
+
+gen.tab.c:D:	../../libmp/test/testgen.rc
+	rc ../../libmp/test/testgen.rc >gen.tab.c
+
+install:V:	${RC:%=$BIN/%}
+
+$BIN/%:	%.rc
+	cp $stem.rc $BIN/$stem
+	chmod +x $BIN/$stem

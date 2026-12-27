@@ -1,0 +1,15 @@
+APE=/sys/src/ape
+<$APE/config
+
+# atf-c.h's library (gcc and clang only: ../mkfile)
+LIB=/$objtype/lib/ape/libatf.a
+OFILES=\
+	atf-c.$O\
+	utils.$O\
+
+HFILES=\
+	/sys/include/ape/atf-c.h\
+
+</sys/src/cmd/mksyslib
+
+CFLAGS=-c -D_POSIX_SOURCE -D_BSD_EXTENSION $APEGNU

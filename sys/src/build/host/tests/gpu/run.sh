@@ -608,8 +608,8 @@ if [ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] &&
 	fi
 	# Mesa 0037: a waiter found a venus ring idle with commands in it and
 	# no notify for 50 ms (a lost wake-up; the cause was the kernel's clock
-	# standing still when timesync set its frequency, port/tod.c, tests/guest
-	# todtest): it says so
+	# standing still when timesync set its frequency, port/tod.c, sys/src/tests
+	# kernel/t_tod): it says so
 	check "venus: no lost ring notify" bash -c "! cat '$TMPD'/console* '$TMPD'/log* '${riolog:-/dev/null}' 2>/dev/null | grep 'venus: ring .* notified again'"
 else
 	skip "3d tests" "no render node or no virtio-gpu-gl-pci in $QEMU"

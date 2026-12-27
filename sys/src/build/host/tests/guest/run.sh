@@ -1,60 +1,77 @@
 #!/bin/bash
-# guest: unit tests (sys/src/build/host/tests/guest/*.c: libc, libthread, libmp, auth, pak,
-# segments, APE) built with the port toolchain (CC, as the system was: gcc,
-# or a clang such as x86_64-unknown-plan9-clang), run inside 9front under
-# QEMU via sys/src/build/host/guest/boot-cli.sh. The same tests can
-# be started by hand in a running system: /tests/run [test...]
+# guest: the system's tests (sys/src/tests, built and installed with the rest
+# of the system in /$objtype/tests) by atfrun(1) in 9front under QEMU via
+# sys/src/build/host/guest/boot-cli.sh; the same runs by hand in a running
+# system: atfrun [test[:case] ...].  A guest that dies is a failure of the case
+# that ran; the next one goes on after it.
+#	ONLY="kernel/t_seg:many ape"	some of them
 . "$(dirname "$0")/../lib.sh"
 HERE=$(cd "$(dirname "$0")" && pwd)
+TESTS=$ROOT/$objtype/tests
 [ -x "$BUILDEXE" ] || { skip "guest tests" "no build tool $BUILDEXE"; done_tests; exit; }
 
-# ldbltest's reference: MPFR on the host, correctly rounded to binary128
-# (ldblgen.c); where long double is not binary128, or the host has no
-# MPFR, a table that makes ldbltest say why it is skipped
+# t_ldbl's reference: MPFR on the host, correctly rounded to binary128
+# (ldblgen.c), where long double is; without it the test says so
 ldbltable(){
-	local skip=
-	case $objtype in
-	arm64|riscv64)
-		gcc -O2 -o "$TMPD/ldblgen" "$HERE/ldblgen.c" -lmpfr -lgmp -lquadmath 2>"$TMPD/ldblgen.err" &&
-			"$TMPD/ldblgen" > "$HERE/ldbltable.h.new" ||
-			skip="no reference: the host's gcc with MPFR, GMP, libquadmath failed ($(head -1 "$TMPD/ldblgen.err"))" ;;
-	*)	skip="long double is not binary128 on $objtype" ;;
-	esac
-	if [ -n "$skip" ]; then
-		printf '#define LDBL_SKIP "%s"\nstatic const Func funcs[] = {{"none", 1, 0, 0}};\n' "${skip//\"/}" > "$HERE/ldbltable.h.new"
-	fi
-	# the same table keeps its time: build.exe -D then does not rebuild ldbltest
-	cmp -s "$HERE/ldbltable.h.new" "$HERE/ldbltable.h" && rm "$HERE/ldbltable.h.new" ||
-		mv "$HERE/ldbltable.h.new" "$HERE/ldbltable.h"
+	rm -f "$TESTS/ape/ldbl.tab"
+	case $objtype in arm64|riscv64) ;; *) return 0 ;; esac
+	gcc -O2 -o "$TMPD/ldblgen" "$HERE/ldblgen.c" -lmpfr -lgmp -lquadmath &&
+		"$TMPD/ldblgen" > "$TESTS/ape/ldbl.tab"
 }
-
 buildtests(){
-	ldbltable &&
-	(cd "$HERE" && env PLAN9="$ROOT" ARCH=$objtype CC="${CC:-gcc}" "$BUILDEXE" build.json) &&
-	install -m 755 "$HERE/run.rc" "$HERE/root/tests/run" &&
-	install -m 755 "$HERE/tartest.rc" "$HERE/root/tests/tartest" &&
-	install -m 755 "$HERE/apecmdtest.rc" "$HERE/root/tests/apecmdtest" &&
-	python3 "$HERE/tartest.py" "$HERE/root/tests/tar"
+	(cd "$ROOT/sys/src" && for m in libatf/libatf {ape/lib/atf,cmd,tests,tests/{9front,ape,atf,cmd,fs,kernel,lib}}/cmds; do
+		(cd "${m%/*}" && env PLAN9="$ROOT" ARCH=$objtype CC="${CC:-gcc}" "$BUILDEXE" -D "${m##*/}$SUFFIX.json") || exit 1
+	done)
 }
-check "build sys/src/build/host/tests/guest with the port toolchain" buildtests || { done_tests; exit; }
+check "build sys/src/tests with the port toolchain" buildtests || { done_tests; exit; }
+check "the reference of APE's long double functions" ldbltable
 
 # qemu's icicle and sifive_u (riscv64 MACHINE=pf, um) have no rtc: the time starts at 0
-run=/tests/run
-case $objtype/$MACHINE in riscv64/pf|riscv64/um) run="nortc=1 /tests/run" ;; esac
-# on failure the console's end (check shows boot's output; the console goes with TMPD).
-# /tests/run is one line for boot-cli: its wait (CMDWAIT) is the whole suite's, minutes
-# on an emulated arm64 or riscv64 (ldbltest), more than boot-cli's default of 60 s
-boot(){ CMDWAIT=${CMDWAIT:-900} "$ROOT/sys/src/build/host/guest/boot-cli.sh" "$run" > "$TMPD/console" 2>&1 || { tr -d '\r' < "$TMPD/console" | tail -15; return 1; }; }
-check "boot and run /tests/run" boot || { done_tests; exit; }
-tr -d '\r' < "$TMPD/console" | sed -n '/^== /,/^tests: /p' > "$TMPD/log"
+nortc=
+case $objtype/$MACHINE in riscv64/pf|riscv64/um) nortc="nortc=1 " ;; esac
 
-# report every check of the guest programs
-while read -r st name; do
-	case $st in
-	ok)	pass "guest: $name" ;;
-	FAIL)	fail "guest: $name" ;;
-	esac
-done < <(grep -E '^(ok|FAIL) ' "$TMPD/log")
-sed -n 's/^ldbltest: skipped: //p' "$TMPD/log" | while read -r why; do skip "guest: ldbltest" "$why"; done
-grep -q '^tests: all passed' "$TMPD/log" || { fail "guest: /tests/run summary"; grep -E '^(tests|libctest|threadtest|authtest|passtokey|mptest|authpak_hash|paktest|segtest|segpager|segshared|segmgrp|segprottest|todtest|apetest|ape9test|apegnutest|tartest|apecmdtest|ext4test|ldbltest|ldbl):' "$TMPD/log" | sed 's/^/       /'; }
+# boot [after]: one guest, its console in $TMPD/console; the run is one line for
+# boot-cli: its wait (CMDWAIT) is the whole suite's, minutes on an emulated machine
+boot(){
+	CMDWAIT=${CMDWAIT:-1800} "$ROOT/sys/src/build/host/guest/boot-cli.sh" \
+		"ip/ipconfig loopback /dev/null 127.1; ${nortc}atfrun -s ${1:+-a $1 }$ONLY; echo atfrun ended" > "$TMPD/raw" 2>&1
+	conslog $? "$TMPD/raw" "$TMPD/console"
+}
+# report: each case of the console's log; its failure with what follows it
+report(){
+	awk '
+	/^(run|ok|FAIL|skip|xfail|atfrun:|atfrun ended)/ { bad = 0 }
+	/^ok /    { sub(/^ok /, ""); print "PASS " $0 }
+	/^FAIL /  { sub(/^FAIL /, ""); print "FAIL " $0; bad = 1; next }
+	/^skip /  { sub(/^skip /, ""); print "SKIP " $0 }
+	/^xfail / { sub(/^xfail /, ""); print "SKIP " $0 " (known)" }
+	bad       { print "     " $0 }' "$1" > "$TMPD/cases"
+	while IFS= read -r l; do
+		case $l in
+		PASS\ *)	pass "guest: ${l#PASS }" ;;
+		FAIL\ *)	fail "guest: ${l#FAIL }" ;;
+		SKIP\ *)	skip "guest: ${l#SKIP }" "see above" ;;
+		*)	echo "  $l" ;;
+		esac
+	done < "$TMPD/cases"
+}
+after=
+for ((boots = 0; boots < 10; boots++)); do
+	boot $after > "$TMPD/why"; st=$?
+	sed -n '/^\(run\|ok\|FAIL\|skip\|xfail\) .*:/,$p' "$TMPD/console" > "$TMPD/log"
+	report "$TMPD/log"
+	sum=$(grep '^atfrun: .* checks$' "$TMPD/log")
+	if [ -n "$sum" ]; then
+		echo "  $sum"
+		[ $st = 0 ] || fail "guest: it did not end well after the tests"
+		break
+	fi
+	last=$(sed -n 's/^run \([^ ]*:[^ ]*\)$/\1/p' "$TMPD/log" | tail -1)
+	if [ -z "$last" ] || [ "$last" = "$after" ]; then
+		fail "guest: no tests ran"; sed 's/^/       /' "$TMPD/why"; break
+	fi
+	fail "guest: $last: the guest died or hung in it"
+	tail -15 "$TMPD/log" | sed 's/^/       /'
+	after=$last
+done
 done_tests
