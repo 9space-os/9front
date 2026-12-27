@@ -7,11 +7,15 @@ char*
 v4parseip(uchar *to, char *from)
 {
 	int i;
+	ulong x;
 	char *p;
 
 	p = from;
 	for(i = 0; i < 4 && *p; i++){
-		to[i] = strtoul(p, &p, 0);
+		x = strtoul(p, &p, 0);
+		if(x > 255)
+			return from;	/* parse error */
+		to[i] = x;
 		if(*p == '.')
 			p++;
 	}
@@ -107,6 +111,10 @@ parseip(uchar *to, char *from)
 		return -1;				/* parse error */
 	}
 	if(i < IPaddrlen){
+		if(!v4 && !elipsis){
+			memset(to, 0, IPaddrlen);
+			return -1;			/* too few shorts */
+		}
 		memmove(&to[elipsis+IPaddrlen-i], &to[elipsis], i-elipsis);
 		memset(&to[elipsis], 0, IPaddrlen-i);
 	}
@@ -130,9 +138,11 @@ parseipmask(uchar *to, char *from, int v4)
 
 	if(*from == '/'){
 		/* as a number of prefix bits */
+		if(!isascii(from[1]) || !isdigit(from[1])){
+			memset(to, 0, IPaddrlen);
+			return -1;
+		}
 		i = atoi(from+1);
-		if(i < 0)
-			i = 0;
 		if(i <= 32 && v4)
 			i += 96;
 		if(i > 128)
