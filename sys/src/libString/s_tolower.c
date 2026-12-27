@@ -9,6 +9,6 @@ s_tolower(String *sp)
 {
 	char *cp;
 
-	for(cp=sp->ptr; *cp; cp++)
+	for(cp=sp->base; *cp; cp++)
 		*cp = tolower(*cp);
 }
