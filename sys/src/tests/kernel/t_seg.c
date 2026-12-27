@@ -216,7 +216,7 @@ nruns(void)
 static void
 runs(void)
 {
-	int i, k, n, nr, bad, pid[Nchurn];
+	int i, k, n, nr, m, bad, full, pid[Nchurn];
 	uvlong t, tag;
 	char path[64], *e;
 	uchar *va;
@@ -228,20 +228,29 @@ runs(void)
 			churn();
 		}
 	t = 0;
-	n = bad = 0;
+	n = bad = full = 0;
 	nr = nruns();
-	for(i = 0; i < Nround && !bad; i++){
+	for(i = 0; i < Nround && !bad && !full; i++){
 		for(k = 0; k < nr; k++){
 			if((e = mkrun(k, &t)) != nil){
+				/*
+				 * the pages of processes do not move: after a long
+				 * run no 8 MB may be free in one piece
+				 */
+				if(n > 0 && strcmp(e, "no run of pages") == 0){
+					full = 1;
+					break;
+				}
 				fail("runs: round %d, segment %d: %s: %r", i, k, e);
 				bad = 1;
 				break;
 			}
 			n++;
 		}
+		m = k;
 		for(k = 0; k < nr; k++){
 			va = (uchar*)(uintptr)(Runva + (uvlong)k*Runlen);
-			if(!bad){
+			if(!bad && k < m){
 				tag = *(uvlong*)va;
 				for(j = 0; j < Runlen; j += 4096)
 					if(*(uvlong*)(va+j) != tag+j || *(uvlong*)(va+j+4088) != tag+j){

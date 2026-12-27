@@ -1462,9 +1462,10 @@ fixedseg(uintptr va, ulong len, int type, uintptr align, uvlong limit)
 	Segment *s;
 	Page *p, *l;
 	ulong n, i, k;
-	int color;
+	int color, reclaimed;
 	uvlong floor;
 
+	reclaimed = 0;
 	s = newseg(type, va, len);
 	if(waserror()){
 		putseg(s);
@@ -1532,6 +1533,21 @@ Again:
 	if(floor != 0){
 		floor = 0;
 		goto Again;
+	}
+
+	/*
+	 * 9space: the pages kept for programs that do not run and for files
+	 * are not on the free list and cut it up: give them back, once
+	 */
+	if(!reclaimed){
+		reclaimed = 1;
+		k = imagereclaim(imagecached());
+		while((n = pagereclaim(fscache)) != 0)
+			k += n;
+		if(k != 0){
+			floor = limit == 0 ? 1ULL<<32 : 0;
+			goto Again;
+		}
 	}
 
 	error(Enomem);
