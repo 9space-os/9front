@@ -2,16 +2,16 @@
 #include <libsec.h>
 
 static void
-load128(uchar b[16], ulong W[4])
+load128(uchar b[16], u32int W[4])
 {
-	W[0] = (ulong)b[15] | (ulong)b[14]<<8 | (ulong)b[13]<<16 | (ulong)b[12]<<24;
-	W[1] = (ulong)b[11] | (ulong)b[10]<<8 | (ulong)b[ 9]<<16 | (ulong)b[ 8]<<24;
-	W[2] = (ulong)b[ 7] | (ulong)b[ 6]<<8 | (ulong)b[ 5]<<16 | (ulong)b[ 4]<<24;
-	W[3] = (ulong)b[ 3] | (ulong)b[ 2]<<8 | (ulong)b[ 1]<<16 | (ulong)b[ 0]<<24;
+	W[0] = (u32int)b[15] | (u32int)b[14]<<8 | (u32int)b[13]<<16 | (u32int)b[12]<<24;
+	W[1] = (u32int)b[11] | (u32int)b[10]<<8 | (u32int)b[ 9]<<16 | (u32int)b[ 8]<<24;
+	W[2] = (u32int)b[ 7] | (u32int)b[ 6]<<8 | (u32int)b[ 5]<<16 | (u32int)b[ 4]<<24;
+	W[3] = (u32int)b[ 3] | (u32int)b[ 2]<<8 | (u32int)b[ 1]<<16 | (u32int)b[ 0]<<24;
 }
 
 static void
-store128(ulong W[4], uchar b[16])
+store128(u32int W[4], uchar b[16])
 {
 	b[15] = W[0], b[14] = W[0]>>8, b[13] = W[0]>>16, b[12] = W[0]>>24;
 	b[11] = W[1], b[10] = W[1]>>8, b[ 9] = W[1]>>16, b[ 8] = W[1]>>24;
@@ -20,18 +20,18 @@ store128(ulong W[4], uchar b[16])
 }
 
 static void
-gfmul(ulong X[4], ulong Y[4], ulong Z[4])
+gfmul(u32int X[4], u32int Y[4], u32int Z[4])
 {
-	long m, i;
+	int m, i;
 
 	Z[0] = Z[1] = Z[2] = Z[3] = 0;
 	for(i=127; i>=0; i--){
-		m = ((long)Y[i>>5] << 31-(i&31)) >> 31;
+		m = ((int)Y[i>>5] << 31-(i&31)) >> 31;
 		Z[0] ^= X[0] & m;
 		Z[1] ^= X[1] & m;
 		Z[2] ^= X[2] & m;
 		Z[3] ^= X[3] & m;
-		m = ((long)X[0]<<31) >> 31;
+		m = ((int)X[0]<<31) >> 31;
 		X[0] = X[0]>>1 | X[1]<<31;
 		X[1] = X[1]>>1 | X[2]<<31;
 		X[2] = X[2]>>1 | X[3]<<31;
@@ -40,23 +40,24 @@ gfmul(ulong X[4], ulong Y[4], ulong Z[4])
 }
 
 static void
-prepareM(ulong H[4], ulong M[16][256][4])
+prepareM(u32int H[4], u32int M[16][256][4])
 {
-	ulong X[4], i, j;
+	u32int X[4];
+	int i, j;
 
 	for(i=0; i<16; i++){
 		for(j=0; j<256; j++){
 			X[0] = X[1] = X[2] = X[3] = 0;
-			X[i>>2] = j<<((i&3)<<3);
+			X[i>>2] = (u32int)j<<((i&3)<<3);
 			gfmul(X, H, M[i][j]);
 		}
 	}
 }
 
 static void
-ghash1(AESGCMstate *s, ulong X[4], ulong Y[4])
+ghash1(AESGCMstate *s, u32int X[4], u32int Y[4])
 {
-	ulong *Xi, i;
+	u32int *Xi, i;
 
 	X[0] ^= Y[0], X[1] ^= Y[1], X[2] ^= Y[2], X[3] ^= Y[3];
 	if(0){
@@ -75,10 +76,10 @@ ghash1(AESGCMstate *s, ulong X[4], ulong Y[4])
 }
 
 static void
-ghashn(AESGCMstate *s, uchar *dat, ulong len, ulong Y[4])
+ghashn(AESGCMstate *s, uchar *dat, ulong len, u32int Y[4])
 {
 	uchar tmp[16];
-	ulong X[4];
+	u32int X[4];
 
 	while(len >= 16){
 		load128(dat, X);
@@ -134,7 +135,7 @@ aesgcm_setiv(AESGCMstate *s, uchar *iv, int ivlen)
 		memset(s->ivec+ivlen, 0, AESbsize-ivlen);
 		s->ivec[AESbsize-1] = 1;
 	} else {
-		ulong L[4], Y[4] = {0};
+		u32int L[4], Y[4] = {0};
 
 		ghashn(s, iv, ivlen, Y);
 		L[0] = ivlen << 3;
@@ -163,7 +164,7 @@ setupAESGCMstate(AESGCMstate *s, uchar *key, int keylen, uchar *iv, int ivlen)
 void
 aesgcm_encrypt(uchar *dat, ulong ndat, uchar *aad, ulong naad, uchar tag[16], AESGCMstate *s)
 {
-	ulong L[4], Y[4] = {0};
+	u32int L[4], Y[4] = {0};
 
 	ghashn(s, aad, naad, Y);
 	aesxctrn(s, dat, ndat);
@@ -180,7 +181,7 @@ aesgcm_encrypt(uchar *dat, ulong ndat, uchar *aad, ulong naad, uchar tag[16], AE
 int
 aesgcm_decrypt(uchar *dat, ulong ndat, uchar *aad, ulong naad, uchar tag[16], AESGCMstate *s)
 {
-	ulong L[4], Y[4] = {0};
+	u32int L[4], Y[4] = {0};
 	uchar tmp[16];
 
 	ghashn(s, aad, naad, Y);

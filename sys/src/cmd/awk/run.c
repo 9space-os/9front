@@ -1064,7 +1064,7 @@ Cell *arith(Node **a, int n)	/* a[0] + a[1], etc.  also -a[0] */
 		i = i - j * v;
 		break;
 	case UMINUS:
-		i = -i;
+		i = 0 - i;	/* no -0, which gcc makes of -i and kencc does not */
 		break;
 	case POWER:
 		if (j >= 0 && modf(j, &v) == 0.0)	/* pos integer exponent */

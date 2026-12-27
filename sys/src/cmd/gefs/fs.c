@@ -536,7 +536,10 @@ writeb(Fid *f, Msg *m, Bptr *ret, char *s, vlong o, vlong n, vlong sz)
 	}
 	if(fo+n > Blksz)
 		n = Blksz-fo;
-	memcpy(b->buf+fo, s, n);
+	if(s != nil)
+		memcpy(b->buf+fo, s, n);
+	else
+		memset(b->buf+fo, 0, n);
 	if(t == nil){
 		if(fo > 0)
 			memset(b->buf, 0, fo);
@@ -1592,7 +1595,7 @@ fsstat(Fmsg *m)
 static void
 fswstat(Fmsg *m, Amsg **ao)
 {
-	char rnbuf[Kvmax], opbuf[Kvmax], upbuf[Upksz];
+	char rnbuf[Kvmax], opbuf[Kvmax], upbuf[Upksz], dkbuf[Offksz], dvbuf[Ptrsz];
 	char *p, *e, strs[65535];
 	int op, nm, rename, nulldir;
 	vlong oldlen;
@@ -1600,11 +1603,14 @@ fswstat(Fmsg *m, Amsg **ao)
 	Fcall r;
 	Dent *de;
 	Msg mb[4];
+	char kvbuf[Kvmax];
+	Bptr bp;
 	Xdir n;
 	Dir d;
 	Tree *t;
 	Fid *f;
 	Key k;
+	Kvp kv;
 	User *u;
 
 	rename = 0;
@@ -1661,7 +1667,8 @@ fswstat(Fmsg *m, Amsg **ao)
 					rsleep(&de->truncrz);
 			}
 			if(d.length < de->length){
-				*ao = amtrunc(AOclear, f, de, d.length);
+				/* whole blocks; the end of the last one kept is zeroed below */
+				*ao = amtrunc(AOclear, f, de, (d.length + Blksz-1) & ~(vlong)(Blksz-1));
 				if(waserror()){
 					freeamsg(*ao);
 					*ao = nil;
@@ -1690,7 +1697,8 @@ fswstat(Fmsg *m, Amsg **ao)
 	}
 	if(d.mtime != ~0){
 		nulldir = 0;
-		n.mtime = d.mtime*Nsec;
+		/* GCC port: Nsec is an int for gcc before 13 (the enum's type since then, 6c's vlong): the product of two 32-bit numbers */
+		n.mtime = (vlong)d.mtime*Nsec;
 		if(n.mtime != de->mtime){
 			op |= Owmtime;
 			PACK64(p, n.mtime);
@@ -1796,6 +1804,21 @@ fswstat(Fmsg *m, Amsg **ao)
 		mb[nm].v = opbuf;
 		mb[nm].nv = p - opbuf;
 		nm++;
+	}
+	if(n.length < de->length && (n.length & (Blksz-1)) != 0){
+		/* what is cut off must not come back when the file grows */
+		PACK64(dkbuf+1, f->qpath);
+		PACK64(dkbuf+9, n.length & ~(vlong)(Blksz-1));
+		dkbuf[0] = Kdat;
+		mb[nm].op = Oinsert;
+		mb[nm].k = dkbuf;
+		mb[nm].nk = sizeof(dkbuf);
+		mb[nm].v = dvbuf;
+		mb[nm].nv = sizeof(dvbuf);
+		if(btlookup(t, &mb[nm].Key, &kv, kvbuf, sizeof(kvbuf))){
+			writeb(f, &mb[nm], &bp, nil, n.length, Blksz - (n.length & (Blksz-1)), de->length);
+			nm++;
+		}
 	}
 	assert(nm <= nelem(mb));
 	upsert(f->mnt, mb, nm);
@@ -2495,6 +2518,7 @@ fswrite(Fmsg *m, Amsg **ao)
 		f->dent->length = o;
 	}
 	sbuf[0] |= Owmtime;
+	f->dent->qid.vers++;	/* as statupdate does in the tree */
 	f->dent->mtime = nsec();
 	PACK64(p, f->dent->mtime);
 	p += 8;
