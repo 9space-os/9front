@@ -45,7 +45,7 @@ sinus(double arg, int quad)
 	if(quad & 1)
 		y = 1-y;
 	if(quad > 1)
-		y = -y;
+		y = 0-y;	/* sin(PI) is 0, not the -0 gcc makes of -y */
 
 	ysq = y*y;
 	temp1 = ((((p4*ysq+p3)*ysq+p2)*ysq+p1)*ysq+p0)*y;
