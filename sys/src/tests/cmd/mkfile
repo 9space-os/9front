@@ -7,10 +7,12 @@ BIN=/$objtype/tests/cmd
 
 all:V:
 
-install:V:	${RC:%=$BIN/%}
+install:V:
+	for(i in $RC)
+		mk $MKFLAGS $i.rcinstall
 
-clean nuke:V:
-
-$BIN/%:	%.rc
+%.rcinstall:V:
 	cp $stem.rc $BIN/$stem
 	chmod +x $BIN/$stem
+
+clean nuke:V:

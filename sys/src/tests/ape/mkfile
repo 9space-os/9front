@@ -36,8 +36,12 @@ BIN=/$objtype/tests/ape
 # LIMITS: OPEN_MAX and its kin
 CFLAGS=-c -D_POSIX_SOURCE -D_LIMITS_EXTENSION $APEGNU -I/sys/src/ape/lib/9
 
-install:V:	${RC:%=$BIN/%}
+install:V:
+	for(i in $TARG)
+		mk $MKFLAGS $i.install
+	for(i in $RC)
+		mk $MKFLAGS $i.rcinstall
 
-$BIN/%:	%.rc
+%.rcinstall:V:
 	cp $stem.rc $BIN/$stem
 	chmod +x $BIN/$stem

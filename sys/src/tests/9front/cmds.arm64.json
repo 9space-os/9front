@@ -1631,7 +1631,7 @@
 		"Name": "tests-9front-install",
 		"Install": "",
 		"Post": [
-			"python3 /sys/src/build/step/mkinstall.py tests/9front -- /arm64/tests/9front/t_awk /arm64/tests/9front/t_cmd /arm64/tests/9front/t_git /arm64/tests/9front/t_lib"
+			"python3 /sys/src/build/step/mkinstall.py tests/9front -- t_awk.rcinstall t_cmd.rcinstall t_git.rcinstall t_lib.rcinstall"
 		]
 	}
 ]

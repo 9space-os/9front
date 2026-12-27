@@ -11,8 +11,12 @@ LIB=/$objtype/lib/libatf.a
 BIN=/$objtype/tests/atf
 </sys/src/cmd/mkmany
 
-install:V:	${RC:%=$BIN/%}
+install:V:
+	for(i in $TARG)
+		mk $MKFLAGS $i.install
+	for(i in $RC)
+		mk $MKFLAGS $i.rcinstall
 
-$BIN/%:	%.rc
+%.rcinstall:V:
 	cp $stem.rc $BIN/$stem
 	chmod +x $BIN/$stem

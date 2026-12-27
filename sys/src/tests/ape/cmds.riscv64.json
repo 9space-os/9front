@@ -820,7 +820,7 @@
 		"Name": "tests-ape-install",
 		"Install": "",
 		"Post": [
-			"python3 /sys/src/build/step/mkinstall.py tests/ape -- /riscv64/tests/ape/t_cmd"
+			"python3 /sys/src/build/step/mkinstall.py tests/ape -- t_cmd.rcinstall"
 		]
 	}
 ]

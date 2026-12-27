@@ -17,11 +17,15 @@ LIB=/$objtype/lib/libatf.a
 BIN=/$objtype/tests/fs
 </sys/src/cmd/mkmany
 
-install:V:	${RC:%=$BIN/%} $BIN/fs.rc
+install:V:	$BIN/fs.rc
+	for(i in $TARG)
+		mk $MKFLAGS $i.install
+	for(i in $RC)
+		mk $MKFLAGS $i.rcinstall
+
+%.rcinstall:V:
+	cp $stem.rc $BIN/$stem
+	chmod +x $BIN/$stem
 
 $BIN/fs.rc:	fs.rc
 	cp fs.rc $BIN/fs.rc
-
-$BIN/%:	%.rc
-	cp $stem.rc $BIN/$stem
-	chmod +x $BIN/$stem

@@ -61,7 +61,7 @@
 		"Name": "tests-atf-install",
 		"Install": "",
 		"Post": [
-			"python3 /sys/src/build/step/mkinstall.py tests/atf -- /riscv64/tests/atf/t_atfrun /riscv64/tests/atf/t_atfrc /riscv64/tests/atf/h_rc"
+			"python3 /sys/src/build/step/mkinstall.py tests/atf -- t_atfrun.rcinstall t_atfrc.rcinstall h_rc.rcinstall"
 		]
 	}
 ]

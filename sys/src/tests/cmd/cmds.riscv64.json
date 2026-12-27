@@ -3,7 +3,7 @@
 		"Name": "tests-cmd-install",
 		"Install": "",
 		"Post": [
-			"python3 /sys/src/build/step/mkinstall.py tests/cmd -- /riscv64/tests/cmd/t_tar"
+			"python3 /sys/src/build/step/mkinstall.py tests/cmd -- t_tar.rcinstall"
 		]
 	}
 ]

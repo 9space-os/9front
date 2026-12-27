@@ -48,8 +48,12 @@ $O.mp:	mp.$O mpld.$O mpconv.$O gen.tab.$O
 gen.tab.c:D:	../../libmp/test/testgen.rc
 	rc ../../libmp/test/testgen.rc >gen.tab.c
 
-install:V:	${RC:%=$BIN/%}
+install:V:
+	for(i in $TARG)
+		mk $MKFLAGS $i.install
+	for(i in $RC)
+		mk $MKFLAGS $i.rcinstall
 
-$BIN/%:	%.rc
+%.rcinstall:V:
 	cp $stem.rc $BIN/$stem
 	chmod +x $BIN/$stem
