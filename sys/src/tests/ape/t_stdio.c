@@ -83,9 +83,22 @@ CASE(stdio, "C99's printf, wide functions, stdio")
 	}
 }
 
+CASE(scanf, "what the scanf functions return")
+{
+	char w[20], c;
+	float f;
+	int i, j;
+
+	check("a word is no number", sscanf("word", "%d", &i) == 0 && sscanf("word", "%f", &f) == 0 && sscanf("word", "%[0-9]", w) == 0, NULL);
+	check("nothing is EOF", sscanf("", "%d", &i) == EOF && sscanf("  ", "%s", w) == EOF && sscanf("", "%c", &c) == EOF && sscanf("", "%[a]", w) == EOF, NULL);
+	check("a number and a word", sscanf("5 word", "%d %d", &i, &j) == 1 && i == 5, NULL);
+	check("a number and nothing", sscanf("5", "%d %d", &i, &j) == 1, NULL);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, musl126);
 	ATF_TP_ADD_TC(tp, stdio);
+	ATF_TP_ADD_TC(tp, scanf);
 	return atf_no_error();
 }
