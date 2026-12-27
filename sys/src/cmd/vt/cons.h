@@ -38,8 +38,9 @@ struct ttystate {
 extern struct ttystate ttystate[];
 
 struct funckey {
-	char	*name;
+	Rune	r;
 	char	*sequence;
+	char	*shifted;
 };
 extern struct funckey *fk, *appfk;
 extern struct funckey ansifk[], ansiappfk[], vt220fk[], xtermfk[];
