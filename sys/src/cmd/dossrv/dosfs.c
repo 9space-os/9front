@@ -548,6 +548,14 @@ error:
 void
 rclunk(void)
 {
+	Xfile *f;
+
+	f = xfile(req->fid, Asis);
+	if(f != nil && (f->flags & Orclose)){
+		rremove();
+		errno = 0;	/* the clunk is done, removed or not */
+		return;
+	}
 	xfile(req->fid, Clunk);
 	sync();
 }
