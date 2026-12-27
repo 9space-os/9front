@@ -10,11 +10,15 @@ v4parseip(uchar *to, char *from)
 	ulong x;
 	char *p;
 
+	/* some callers don't check for errors: nothing old may stay in to */
+	memset(to, 0, IPv4addrlen);
 	p = from;
 	for(i = 0; i < 4 && *p; i++){
 		x = strtoul(p, &p, 0);
-		if(x > 255)
+		if(x > 255){
+			memset(to, 0, IPv4addrlen);
 			return from;	/* parse error */
+		}
 		to[i] = x;
 		if(*p == '.')
 			p++;

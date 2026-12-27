@@ -116,6 +116,10 @@ conv(void)
 	snprint(s, sizeof s, "%E", e);
 	CHECK(strcmp(s, "00163eabcd01") == 0, "%%E: %s", s);
 	CHECK(parseether(e, "0:16:3e:ab:c:01") == 0 && memcmp(e, "\0\x16\x3e\xab\x0c\1", 6) == 0, "parseether of single digits");
+	CHECK(parseether(e, "0:0:0:0:0:1") == 0 && memcmp(e, "\0\0\0\0\0\1", 6) == 0, "a last byte of one digit");
+	CHECK(parseether(e, "0:0:0:0:0:1x") < 0 && parseether(e, "00163eabcd0") < 0, "half a last byte");
+	memset(e, 0xee, 6);
+	CHECK(v4parseip(e, "10.1.256.1")[0] == '1' && memcmp(e, "\0\0\0\0\xee\xee", 6) == 0, "v4parseip leaves something after an error");
 	CHECK(parseether(e, "00163eabcd") < 0, "a short ethernet address");
 	CHECK(parseether(e, "00163eabcdxx") < 0, "a bad ethernet address");
 
