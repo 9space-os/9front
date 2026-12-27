@@ -16,6 +16,10 @@ brk(void *p)
 	uintptr bl;
 
 	bl = ((uintptr)p + Round) & ~Round;
+	if(bl < (uintptr)p){	/* 0 asks the kernel for nothing: p was the address space's end */
+		werrstr("bad address in brk");
+		return -1;
+	}
 	if(brk_((void*)bl) < 0)
 		return -1;
 	bloc = (char*)bl;

@@ -51,8 +51,8 @@ struct AESGCMstate
 {
 	AESstate;
 
-	ulong	H[4];
-	ulong	M[16][256][4];
+	u32int	H[4];
+	u32int	M[16][256][4];
 };
 
 void	setupAESGCMstate(AESGCMstate *s, uchar *key, int keylen, uchar *iv, int ivlen);
