@@ -1051,25 +1051,26 @@ truncfile(Xfile *f, vlong length)
 	Dosbpb *bp = xf->ptr;
 	Dosptr *dp = f->ptr;
 	Dosdir *d = dp->d;
-	long clust, next;
-	vlong n;
+	Iosect *p;
+	long clust, next, keep, i, isect;
+	vlong addr;
+	int o, c;
 
 	if(length > MAXFILELEN)
 		return -1;
 
+	c = bp->clustsize*xf->sectsize;
+	keep = (length+c-1)/c;	/* clusters */
 	mlock(bp);
 	clust = getstart(xf, d);
-	n = length;
-	if(n <= 0)
+	if(keep == 0)
 		putstart(xf, d, 0);
-	else
-		n -= xf->sectsize;
-	while(clust > 0){
+	for(i = 0; clust > 0; i++){
 		next = getfat(xf, clust);
-		if(n <= 0)
+		if(i >= keep)
 			putfat(xf, clust, 0);
-		else
-			n -= bp->clustsize*xf->sectsize;
+		else if(i == keep-1 && next > 0)
+			putfat(xf, clust, 0xffffffff);
 		clust = next;
 	}
 	unmlock(bp);
@@ -1077,6 +1078,23 @@ truncfile(Xfile *f, vlong length)
 	dp->iclust = 0;
 	dp->clust = 0;
 	dp->p->flags |= BMOD;
+
+	/* the last cluster's rest: what is cut off must not come back when the file grows */
+	o = length%xf->sectsize;
+	for(isect = length/xf->sectsize; o != 0 || isect%bp->clustsize != 0; isect++){
+		addr = fileaddr(f, isect, 0);
+		if(addr < 0)
+			break;
+		p = o != 0 ? getsect(xf, addr) : getosect(xf, addr);
+		if(p == nil)
+			return -1;
+		if(o == 0)
+			p->flags = 0;
+		memset(p->iobuf+o, 0, xf->sectsize-o);
+		p->flags |= BMOD;
+		putsect(p);
+		o = 0;
+	}
 	return 0;
 }
 
