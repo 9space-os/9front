@@ -22,3 +22,4 @@ sys/src/cmd/upas/pop3/pop3.c: (Dir*) -- Dir not first in: Ahdr
 sys/src/cmd/webfs/fs.c: (Key*) -- Key not first in: Dent
 sys/src/libaml/aml.c: (Ref*) -- Ref not first in: Fd, File, Mouseinfo, Note, Tfile, Window
 sys/src/libaml/aml.c: (Ref*) -- Ref not first in: Fd, File, Mouseinfo, Note, Num, Tfile, Window
+sys/src/cmd/atfrun.c: (Dir*) -- Dir not first in: Ahdr
