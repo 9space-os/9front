@@ -44,7 +44,7 @@
 #            paths.env): a POSIX and a native Plan 9 program compiled, linked
 #            and run, gccmk (same CD)
 #   go       Go on the CD (/$objtype/go, toolchain/go: GO_DIR, GO_OUT for
-#            mkiso.sh): go version, GOROOT, go run, go build, cgo, a module
+#            mkiso.sh): go version, GOROOT, go run, go build, no cgo, a module
 #            (same CD; skipped without Go)
 #   rust     Rust on the CD (/$objtype/rust, toolchain/rust, mkcd -dev rust): rustc,
 #            cargo build/run/test offline, rustfmt, rustdoc, clippy (same CD;

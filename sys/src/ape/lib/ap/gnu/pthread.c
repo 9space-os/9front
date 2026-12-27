@@ -521,12 +521,12 @@ isthread(pthread_t self)
 }
 
 /*
- * exit: the other threads go too; main only if asked: its proc is the one
- * the parent waits for, and killed it would say so, not the program's
+ * exit: the other threads go too; main not: its proc is the one the
+ * parent waits for, and killed it would say so, not the program's
  * status (__pthread_endmain)
  */
 static void
-killothers(int andmain)
+killothers(void)
 {
 	pthread_t self, t;
 
@@ -544,27 +544,14 @@ killothers(int andmain)
 	for(t = threads; t != NULL; t = t->next)
 		if(t != self && __atomic_load_n(&t->pid, __ATOMIC_SEQ_CST) != 0)
 			killproc(t->pid);
-	if(andmain && self != mainself && mainself->pid != 0)
-		killproc(mainself->pid);
 	spinunlock(&listlock);
-}
-
-/*
- * GCC port branch: the same for a program that does not end with APE's exit:
- * Go's runtime in a cgo program of ../9front-go (its exit ends with exits;
- * runtime/cgo's gcc_plan9.c calls this first, for threads of C's own)
- */
-void
-__pthread_killothers(void)
-{
-	killothers(1);
 }
 
 /* 9space: APE's own end of a program: _exit, a signal's default, exit */
 void
 __pthread_killthreads(void)
 {
-	killothers(0);
+	killothers();
 }
 
 /*
