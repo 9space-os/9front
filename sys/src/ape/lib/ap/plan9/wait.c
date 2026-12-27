@@ -142,22 +142,32 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 		}
 	}
 	if(w == nil){
-		if(options & WNOHANG){
-			snprintf(pname, sizeof(pname), "/proc/%d/wait", _procpid());
-			d = _dirstat(pname);
-			if(d != nil && d->length == 0){
-				extern int __sigchld_none(int);
+		extern int __sigchld_none(int);
+		int none;
 
-				free(d);
-				if(__sigchld_none(wpid)){	/* 9space: POSIX's error, was 0 */
-					errno = ECHILD;
-					return -1;
-				}
-				return 0;
-			}
-			free(d);
-		}
+		none = 0;
 		for(;;){
+			/*
+			 * 9space: before each read, a message may be another child's:
+			 * the next read blocked
+			 */
+			if(options & WNOHANG){
+				snprintf(pname, sizeof(pname), "/proc/%d/wait", _procpid());
+				d = _dirstat(pname);
+				if(d != nil && d->length == 0){
+					free(d);
+					if(none){
+						errno = ECHILD;	/* POSIX's error, was 0 */
+						return -1;
+					}
+					if(!__sigchld_none(wpid))
+						return 0;
+					/* it may have ended just now: its message came before it left /proc */
+					none = 1;
+					continue;
+				}
+				free(d);
+			}
 			w = _WAIT();
 			if(w == nil){
 				_syserrno();
