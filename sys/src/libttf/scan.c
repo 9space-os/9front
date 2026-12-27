@@ -10,6 +10,7 @@ typedef struct TTLine TTLine;
 enum {
 	LINEBLOCK = 32,
 	PTBLOCK = 64,
+	MAXPX = 1<<13,		/* pixels of a glyph in each direction */
 };
 
 struct TTLine {
@@ -43,11 +44,11 @@ struct Scan {
 static void
 dobezier(Scan *s, TTPoint p, TTPoint q, TTPoint r)
 {
-	vlong m, n;
+	double m, n;	/* m*m of a large glyph is more than a vlong */
 	TTLine *l;
 
-	m = (vlong)(q.x - p.x) * (r.y - p.y) - (vlong)(q.y - p.y) * (r.x - p.x);
-	n = (vlong)(r.x - p.x) * (r.x - p.x) + (vlong)(r.y - p.y) * (r.y - p.y);
+	m = (double)(q.x - p.x) * (r.y - p.y) - (double)(q.y - p.y) * (r.x - p.x);
+	n = (double)(r.x - p.x) * (r.x - p.x) + (double)(r.y - p.y) * (r.y - p.y);
 	if(m * m > 4 * n){
 		dobezier(s, p, (TTPoint){(p.x+q.x+1)/2, (p.y+q.y+1)/2, 0}, (TTPoint){(p.x+2*q.x+r.x+2)/4, (p.y+2*q.y+r.y+2)/4, 0});
 		dobezier(s, (TTPoint){(p.x+2*q.x+r.x+2)/4, (p.y+2*q.y+r.y+2)/4, 0}, (TTPoint){(r.x+q.x+1)/2, (r.y+q.y+1)/2, 0}, r);
@@ -327,11 +328,35 @@ vscan(Scan *s)
 	}
 }
 	
-void
+/*
+ * the point contour i starts at, and in *jp the index before the next one.
+ * a contour may start with a point that is not on the curve: then the last
+ * one is the start, or the middle of the two when that is not on it either.
+ */
+TTPoint
+ttfcontour(TTGlyph *g, int i, int *jp)
+{
+	TTPoint p, q;
+
+	*jp = g->confst[i];
+	p = g->pt[g->confst[i]];
+	if((p.flags & 1) != 0)
+		return p;
+	--*jp;
+	q = g->pt[g->confst[i+1]-1];
+	if((q.flags & 1) == 0){
+		q.x = (p.x + q.x) / 2;
+		q.y = (p.y + q.y) / 2;
+		q.flags |= 1;
+	}
+	return q;
+}
+
+int
 ttfscan(TTGlyph *g)
 {
 	int i, j, c;
-	TTPoint p, q, r;
+	TTPoint p, q, r, start;
 	Scan s;
 
 	memset(&s, 0, sizeof(s));
@@ -357,9 +382,14 @@ ttfscan(TTGlyph *g)
 //	s.height = g->font->ascentpx + g->font->descentpx;
 	s.width = -g->xminpx + g->xmaxpx;
 	s.height = -g->yminpx + g->ymaxpx;
+	if(s.width < 0 || s.width > MAXPX || s.height < 0 || s.height > MAXPX){
+		werrstr("glyph of %dx%d pixels", s.width, s.height);
+		return -1;
+	}
 	s.stride = s.width + 7 >> 3;
-	s.bit = mallocz(s.height * s.stride, 1);
-	assert(s.bit != nil);
+	s.bit = mallocz(s.height * s.stride + 1, 1);
+	if(s.bit == nil)
+		return -1;
 	for(i = 0; i < g->npt; i++){
 		g->pt[i].x -= g->xminpx * 64;
 		g->pt[i].y -= g->yminpx * 64;
@@ -367,15 +397,14 @@ ttfscan(TTGlyph *g)
 	}
 	for(i = 0; i < g->ncon; i++){
 		if(g->confst[i] + 1 >= g->confst[i+1]) continue;
-		p = g->pt[g->confst[i]];
-		assert((p.flags & 1) != 0);
-		for(j = g->confst[i]; j++ < g->confst[i+1]; ){
+		p = start = ttfcontour(g, i, &j);
+		while(j++ < g->confst[i+1]){
 			if(j < g->confst[i+1] && (g->pt[j].flags & 1) == 0)
 				q = g->pt[j++];
 			else
 				q = p;
 			if(j >= g->confst[i+1])
-				r = g->pt[g->confst[i]];
+				r = start;
 			else{
 				r = g->pt[j];
 				if((g->pt[j].flags & 1) == 0){
@@ -404,6 +433,7 @@ ttfscan(TTGlyph *g)
 	g->width = s.width;
 	g->height = s.height;
 	g->stride = s.stride;
+	return 0;
 }
 
 int
@@ -412,7 +442,7 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
 	float offy, scale;
 	float *nf;
 	int n, j;
-	TTPoint p, q, r;
+	TTPoint p, q, r, start;
 
 	if((uint)i >= g->ncon)
 		return 0;
@@ -430,7 +460,7 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
 		scale = 1.0f * g->font->ppem / g->font->u->emsize;
 		offy = 0;
 	}
-	p = g->pt[g->confst[i]];
+	p = start = ttfcontour(g, i, &j);
 	n = 1;
 	if(fp != nil){
 		*fp = malloc(2 * sizeof(float));
@@ -438,14 +468,13 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
 		(*fp)[0] = p.x * scale;
 		(*fp)[1] = p.y * scale + offy;
 	}
-	assert((p.flags & 1) != 0);
-	for(j = g->confst[i]; j++ < g->confst[i+1]; ){
+	while(j++ < g->confst[i+1]){
 		if(j < g->confst[i+1] && (g->pt[j].flags & 1) == 0)
 			q = g->pt[j++];
 		else
 			q = p;
 		if(j >= g->confst[i+1])
-			r = g->pt[g->confst[i]];
+			r = start;
 		else{
 			r = g->pt[j];
 			if((g->pt[j].flags & 1) == 0){

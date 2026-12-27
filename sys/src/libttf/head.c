@@ -6,6 +6,19 @@
 #include <ttf.h>
 #include "impl.h"
 
+static int
+get8(TTFontU *f)
+{
+	int c;
+
+	c = Bgetc(f->bin);
+	if(c < 0){
+		f->eof = 1;
+		return 0;
+	}
+	return c;
+}
+
 void
 ttfunpack(TTFontU *f, char *p, ...)
 {
@@ -20,35 +33,35 @@ ttfunpack(TTFontU *f, char *p, ...)
 		switch(*p){
 		case 'b':
 			p1 = va_arg(va, u8int *);
-			*p1 = Bgetc(f->bin);
+			*p1 = get8(f);
 			break;
 		case 'B':
 			p4 = va_arg(va, u32int *);
-			*p4 = Bgetc(f->bin);
+			*p4 = get8(f);
 			break;
 		case 'w':
 			p2 = va_arg(va, u16int *);
-			*p2 = Bgetc(f->bin) << 8;
-			*p2 |= Bgetc(f->bin);
+			*p2 = get8(f) << 8;
+			*p2 |= get8(f);
 			break;
 		case 'W':
 			p4 = va_arg(va, u32int *);
-			*p4 = Bgetc(f->bin) << 8;
-			*p4 |= Bgetc(f->bin);
+			*p4 = get8(f) << 8;
+			*p4 |= get8(f);
 			break;
 		case 'S':
 			p4 = va_arg(va, u32int *);
-			*p4 = (char)Bgetc(f->bin) << 8;
-			*p4 |= Bgetc(f->bin);
+			*p4 = (char)get8(f) << 8;
+			*p4 |= get8(f);
 			break;
 		case 'l':
 			p4 = va_arg(va, u32int *);
-			*p4 = Bgetc(f->bin) << 24;
-			*p4 |= Bgetc(f->bin) << 16;
-			*p4 |= Bgetc(f->bin) << 8;
-			*p4 |= Bgetc(f->bin);
+			*p4 = get8(f) << 24;
+			*p4 |= get8(f) << 16;
+			*p4 |= get8(f) << 8;
+			*p4 |= get8(f);
 			break;
-		case '.': Bgetc(f->bin); break;
+		case '.': get8(f); break;
 		case ' ': break;
 		default:
 			if(isdigit(*p)){
@@ -228,10 +241,11 @@ ttfclose(TTFont *f)
 	int i;
 
 	if(f == nil) return;
+	if(f->func != nil)
+		for(i = 0; i < f->u->maxFunctionDefs; i++)
+			free(f->func[i].pgm);
 	if(--f->u->ref <= 0)
 		ttfcloseu(f->u);
-	for(i = 0; i < f->u->maxFunctionDefs; i++)
-		free(f->func[i].pgm);
 	free(f->hintstack);
 	free(f->func);
 	free(f->storage);
@@ -288,13 +302,19 @@ ttfopen(char *name, int ppem, int)
 	if(b == nil)
 		return nil;
 	u = mallocz(sizeof(TTFontU), 1);
-	if(u == nil)
+	if(u == nil){
+		Bterm(b);
 		return nil;
+	}
 	u->bin = b;
 	u->nkern = -1;
 	if(directory(u) < 0) goto error;
 	if(ttfgototable(u, "head") < 0) goto error;
 	ttfunpack(u, "16 w W 16 wwww 6 w", &u->flags, &u->emsize, &u->xmin, &u->ymin, &u->xmax, &u->ymax, &u->longloca);
+	if(u->emsize < 16 || u->emsize > 16384){
+		werrstr("%d units per em", u->emsize);
+		goto error;
+	}
 	if(ttfgototable(u, "maxp") < 0) goto error;
 	ttfunpack(u, "4 wwwwwwwwwwwwww",
 		&u->numGlyphs, &u->maxPoints, &u->maxCountours, &u->maxComponentPoints, &u->maxComponentCountours,
@@ -310,6 +330,10 @@ ttfopen(char *name, int ppem, int)
 	if(ttfparsecvt(u) < 0) goto error;
 	if(ttfparsecmap(u) < 0) goto error;
 	if(ttfparseos2(u) < 0) goto error;
+	if(u->eof){
+		werrstr("file too short");
+		goto error;
+	}
 	return ttfscaleu(u, ppem);
 
 error:

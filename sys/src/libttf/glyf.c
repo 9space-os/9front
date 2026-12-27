@@ -73,8 +73,7 @@ emptyglyph(TTFont *fs, int glyph, int render)
 static TTGlyph *
 simpglyph(TTFont *fs, int glyph, int nc, int render)
 {
-	u16int np;
-	short x;
+	int np, x;
 	u16int len;
 	u16int temp16;
 	u8int temp8;
@@ -98,7 +97,12 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
 	x = -1;
 	for(i = g->ncon; i < nc; i++){
 		g->confst[i] = x + 1;
-		ttfunpack(f, "w", &x);
+		ttfunpack(f, "w", &temp16);
+		if(temp16 < x || temp16 == 0xffff){
+			werrstr("glyph %d: contours out of order", glyph);
+			goto err;
+		}
+		x = temp16;
 	}
 	g->confst[i] = x + 1;
 	g->ncon = nc;
@@ -111,7 +115,7 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
 		goto err;
 	Bread(f->bin, g->hint, len);
 	
-	flags = mallocz(np, 1);
+	flags = mallocz(np + 1, 1);
 	if(flags == nil)
 		goto err;
 	for(i = 0; i < np; i++){
@@ -119,7 +123,7 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
 		flags[i] = j;
 		if((j & 8) != 0){
 			r = Bgetc(f->bin);
-			while(r-- > 0)
+			while(r-- > 0 && i + 1 < np)
 				flags[++i] = j;
 		}
 	}
@@ -152,6 +156,10 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
 		case 0x24: ttfunpack(f, "b", &temp8); p->y = lasty += temp8; break;
 		}
 	}
+	if(f->eof){
+		werrstr("glyph %d: file too short", glyph);
+		goto err;
+	}
 	g->pt[np] = (TTPoint){0,0,0};
 	g->pt[np+1] = (TTPoint){f->ginfo[glyph].advanceWidth,0,0};
 	g->npt = np + 2;
@@ -167,7 +175,7 @@ err:
 	return nil;
 }
 
-static TTGlyph *getglyph(TTFont *, int, int);
+static TTGlyph *getglyph(TTFont *, int, int, int);
 
 enum {
 	ARG_1_AND_2_ARE_WORDS = 1<<0,
@@ -180,22 +188,48 @@ enum {
 	WE_HAVE_INSTRUCTIONS = 1<<8,
 	USE_MY_METRICS = 1<<9,
 	OVERLAP_COMPOUND = 1<<10,
+
+	MAXDEPTH = 8,		/* components of components */
 };
 
 static int
 mergeglyph(TTGlyph *g, TTGlyph *h, int flags, int x, int y, int a, int b, int c, int d, int render)
 {
 	int i, m;
-	TTPoint *p;
+	TTPoint *p, q;
 	TTFont *f;
 	int dx, dy;
+	void *v;
 
 	f = g->font;
-	g->confst = realloc(g->confst, sizeof(int) * (g->ncon + h->ncon + 1));
+	if(g->npt + h->npt > 0xffff){
+		werrstr("glyph with too many points");
+		return -1;
+	}
+	if((flags & ARGS_ARE_XY_VALUES) == 0){
+		/* h's point y comes to where g's point x is */
+		if((uint)x >= g->npt - 2 || (uint)y >= h->npt - 2){
+			werrstr("no such point in a component");
+			return -1;
+		}
+		q = h->pt[y];
+		dx = ttfrounddiv(q.x * a + q.y * b, 16384);
+		dy = ttfrounddiv(q.x * c + q.y * d, 16384);
+		q = g->pt[x];
+		x = q.x - dx;
+		y = q.y - dy;
+	}
+	v = realloc(g->confst, sizeof(int) * (g->ncon + h->ncon + 1));
+	if(v == nil)
+		return -1;
+	g->confst = v;
 	for(i = 1; i <= h->ncon; i++)
 		g->confst[g->ncon + i] = g->confst[g->ncon] + h->confst[i];
 	g->ncon += h->ncon;
-	g->pt = realloc(g->pt, sizeof(TTPoint) * (g->npt + h->npt - 2));
+	v = realloc(g->pt, sizeof(TTPoint) * (g->npt + h->npt - 2));
+	if(v == nil)
+		return -1;
+	g->pt = v;
 	if((flags & USE_MY_METRICS) == 0){
 		memmove(g->pt + g->npt + h->npt - 4, g->pt + g->npt - 2, 2 * sizeof(TTPoint));
 		m = h->npt - 2;
@@ -219,15 +253,17 @@ mergeglyph(TTGlyph *g, TTGlyph *h, int flags, int x, int y, int a, int b, int c,
 			}
 			p->x += dx;
 			p->y += dy;
-		}else
-			abort();
+		}else{
+			p->x += x;
+			p->y += y;
+		}
 	}
 	g->npt += h->npt - 2;
 	return 0;
 }
 
 static TTGlyph *
-compglyph(TTFont *fs, int glyph, int render)
+compglyph(TTFont *fs, int glyph, int render, int depth)
 {
 	u16int flags, idx;
 	int x, y;
@@ -276,7 +312,7 @@ compglyph(TTFont *fs, int glyph, int render)
 			b = c = 0;
 		}
 		off = Bseek(f->bin, 0, 1);
-		h = getglyph(fs, idx, render);
+		h = getglyph(fs, idx, render, depth+1);
 		if(h == nil){
 			ttfputglyph(g);
 			return nil;
@@ -289,7 +325,13 @@ compglyph(TTFont *fs, int glyph, int render)
 		ttfputglyph(h);
 		Bseek(f->bin, off, 0);
 	}while((flags & MORE_COMPONENTS) != 0);
+	if(f->eof){
+		werrstr("glyph %d: file too short", glyph);
+		goto err;
+	}
 	g->ptorg = malloc(sizeof(TTPoint) * g->npt);
+	if(g->ptorg == nil)
+		goto err;
 	memmove(g->ptorg, g->pt, sizeof(TTPoint) * g->npt);
 //	g->pt[g->npt - 1].x = g->pt[g->npt - 1].x + 32 & -64;
 	if(render && (flags & WE_HAVE_INSTRUCTIONS) != 0){
@@ -305,7 +347,7 @@ compglyph(TTFont *fs, int glyph, int render)
 }
 
 static TTGlyph *
-getglyph(TTFont *fs, int glyph, int render)
+getglyph(TTFont *fs, int glyph, int render, int depth)
 {
 	int i;
 	short xmin, ymin, xmax, ymax, nc;
@@ -313,6 +355,10 @@ getglyph(TTFont *fs, int glyph, int render)
 	TTGlyph *g;
 	
 	f = fs->u;
+	if(depth > MAXDEPTH){
+		werrstr("components nested too deep");
+		return nil;
+	}
 	if((uint)glyph >= f->numGlyphs){
 		werrstr("no such glyph %d", glyph);
 		return nil;
@@ -323,9 +369,10 @@ getglyph(TTFont *fs, int glyph, int render)
 	if(ttfgototable(f, "glyf") < 0)
 		return nil;
 	Bseek(f->bin, f->ginfo[glyph].loca, 1);
+	f->eof = 0;
 	ttfunpack(f, "wwwww", &nc, &xmin, &ymin, &xmax, &ymax);
 	if(nc < 0)
-		g = compglyph(fs, glyph, render);
+		g = compglyph(fs, glyph, render, depth);
 	else
 		g = simpglyph(fs, glyph, nc, render);
 	if(g == nil)
@@ -358,12 +405,15 @@ ttfgetglyph(TTFont *fs, int glyph, int render)
 {
 	TTGlyph *g;
 	
-	g = getglyph(fs, glyph, render);
+	g = getglyph(fs, glyph, render, 0);
 	if(g == nil)
 		return nil;
 	g->idx = glyph;
 	if(render){
-		ttfscan(g);
+		if(ttfscan(g) < 0){
+			ttfputglyph(g);
+			return nil;
+		}
 		g->advanceWidthpx = (g->pt[g->npt - 1].x - g->pt[g->npt - 2].x + 63) / 64;
 	}
 	setmalloctag(g, getcallerpc(&fs));
