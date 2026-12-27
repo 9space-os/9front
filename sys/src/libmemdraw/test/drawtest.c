@@ -251,6 +251,23 @@ dumpimage(char *name, Memimage *img, void *vdata, Point labelpt)
 }
 
 /*
+ * Compare n bytes of pixels, without the bits that x8 in the
+ * destination's chan has ignored: draw may leave or copy them.
+ */
+int
+same(uchar *a, uchar *b, int n)
+{
+	int i;
+
+	if(dst->depth != 32 || TYPE(dst->chan>>24) != CIgnore)
+		return memcmp(a, b, n) == 0;
+	for(i=0; i<n; i++)
+		if(i%4 != 3 && a[i] != b[i])
+			return 0;
+	return 1;
+}
+
+/*
  * Verify that the destination pixel has the specified value.
  * The value is in the high bits of v, suitably masked, but must
  * be extracted from the destination Memimage.
@@ -265,7 +282,7 @@ checkone(Point p, Point sp, Point mp)
 	dp = (uchar*)dst->data->bdata+delta;
 	sdp = (uchar*)savedstbits+delta;
 
-	if(memcmp(dp, sdp, (dst->depth+7)/8) != 0) {
+	if(!same(dp, sdp, (dst->depth+7)/8)) {
 		fprint(2, "dtest: one bad pixel drawing at dst %P from source %P mask %P\n", p, sp, mp);
 		fprint(2, " %.2ux %.2ux %.2ux %.2ux should be %.2ux %.2ux %.2ux %.2ux\n",
 			dp[0], dp[1], dp[2], dp[3], sdp[0], sdp[1], sdp[2], sdp[3]);
@@ -296,7 +313,7 @@ checkline(Rectangle r, Point sp, Point mp, int y, Memimage *stmp, Memimage *mtmp
 		nb = Xrange/(8/dst->depth);
 	else
 		nb = Xrange*(dst->depth/8);
-	if(memcmp(dp, saved, nb) != 0){
+	if(!same((uchar*)dp, (uchar*)saved, nb)){
 		fprint(2, "dtest: bad line at y=%d; saved %p dp %p\n", y, saved, dp);
 		fprint(2, "draw dst %R src %P mask %P\n", r, sp, mp);
 		dumpimage("src", src, src->data->bdata, sp);
