@@ -14,6 +14,7 @@ hinit(Hio *h, int fd, int mode)
 	h->hh = nil;
 	h->fd = fd;
 	h->seek = 0;
+	h->xferenc = 0;
 	h->state = mode;
 	h->start = h->buf + 16;		/* leave space for chunk length */
 	h->stop = h->pos = h->start;
