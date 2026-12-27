@@ -13,5 +13,6 @@ int ttfparsecmap(TTFontU *);
 int ttfrunfpgm(TTFont *);
 int ttfruncvt(TTFont *);
 void ttfunpack(TTFontU *, char *, ...);
-void ttfscan(TTGlyph *);
+int ttfscan(TTGlyph *);
+TTPoint ttfcontour(TTGlyph *, int, int *);
 void ttffreebitmap(TTBitmap *);
