@@ -453,7 +453,7 @@ static int
 ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
 {
 	int echr;
-	char *digits, *edigits;
+	char *digits, *edigits, *dtoabuf;
 	int exponent;
 	char fmt;
 	int sign;
@@ -505,6 +505,7 @@ ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
 		exponent = edigits - digits;
 		fmt = 'f';
 	}
+	dtoabuf = digits;
 	ndig = edigits-digits;
 	if(ndig == 0) {
 		ndig = 1;
@@ -568,6 +569,6 @@ ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
 		putc(' ', f);
 		nout++;
 	}
-	freedtoa(digits);
+	freedtoa(dtoabuf);
 	return nout;
 }
