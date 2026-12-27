@@ -752,15 +752,28 @@ trunc(Fs *fs, FLoc *ll, Buf *bd, uvlong size)
 {
 	uvlong blk;
 	Dentry *d;
+	Buf *c;
 	int a[NINDIRECT];
 	uvlong l;
-	int i, j;
+	int i, j, r;
 
 	d = getdent(ll, bd);
 	if(d == nil)
 		return -1;
 	if(size >= d->size)
 		goto done;
+	r = size % RBLOCK;
+	if(r != 0 && getblk(fs, ll, bd, size / RBLOCK, &blk, GBREAD) > 0){
+		/* what is cut off must not come back when the file grows */
+		if(getblk(fs, ll, bd, size / RBLOCK, &blk, GBWRITE) <= 0)
+			return -1;
+		c = getbuf(fs->d, blk, TRAW, 0);
+		if(c == nil)
+			return -1;
+		memset(c->data + r, 0, RBLOCK - r);
+		c->op |= BDELWRI;
+		putbuf(c);
+	}
 	blk = HOWMANY(size);
 	while(blk < NDIRECT){
 		if(d->db[blk] != 0){
