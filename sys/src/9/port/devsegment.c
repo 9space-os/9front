@@ -488,7 +488,7 @@ fixedseg(uintptr va, ulong len)
 	Segment *s;
 	Page **f, *p, *l, *h, *t;
 	ulong n, i;
-	int color;
+	int color, reclaimed;
 
 	s = newseg(SG_FIXED, va, len);
 	if(waserror()){
@@ -496,6 +496,8 @@ fixedseg(uintptr va, ulong len)
 		nexterror();
 	}
 
+	reclaimed = 0;
+Again:
 	lock(&palloc);
 	i = 0;
 	l = palloc.pages;
@@ -555,6 +557,19 @@ fixedseg(uintptr va, ulong len)
 		return s;
 	}
 	unlock(&palloc);
+
+	/*
+	 * the pages kept for programs that do not run and for files
+	 * are not on the free list and cut it up: give them back, once
+	 */
+	if(!reclaimed){
+		reclaimed = 1;
+		i = imagereclaim(imagecached());
+		while((n = pagereclaim(fscache)) != 0)
+			i += n;
+		if(i != 0)
+			goto Again;
+	}
 
 	error(Enomem);
 }
