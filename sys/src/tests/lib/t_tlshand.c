@@ -336,11 +336,148 @@ x509(void)
 		CHECK(X509toRSApub(cert, i, nil, 0) == nil, "a certificate of %d bytes of %d", i, n);
 }
 
+/*
+ * A server whose certificate has a negative RSA exponent: the handshake
+ * fails. mpexp(2) ends the program for such a one, and the client uses the
+ * key before anybody can look at the certificate.
+ */
+static uchar*
+record(uchar *p, int tag, uchar *body, int n)
+{
+	*p++ = 0x16;
+	*p++ = 3;
+	*p++ = 3;
+	*p++ = (n+4)>>8;
+	*p++ = n+4;
+	*p++ = tag;
+	*p++ = 0;
+	*p++ = n>>8;
+	*p++ = n;
+	memmove(p, body, n);
+	return p+n;
+}
+
+static int
+flight(uchar *out, uchar *cert, int ncert, int cipher)
+{
+	uchar b[4000], *p;
+	int n;
+
+	p = out;
+	memset(b, 0x55, sizeof b);
+	b[0] = 3;
+	b[1] = 3;
+	b[34] = 0;		/* no session */
+	b[35] = cipher>>8;
+	b[36] = cipher;
+	b[37] = 0;
+	p = record(p, 2, b, 38);
+
+	n = ncert+3;
+	b[0] = 0;
+	b[1] = n>>8;
+	b[2] = n;
+	b[3] = 0;
+	b[4] = ncert>>8;
+	b[5] = ncert;
+	memmove(b+6, cert, ncert);
+	p = record(p, 11, b, ncert+6);
+
+	if(cipher == 0xc02f){	/* the key exchange, signed with that key */
+		memset(b, 0x55, sizeof b);
+		b[0] = 3;
+		b[1] = 0;
+		b[2] = 23;	/* P-256 */
+		b[3] = 65;
+		b[4] = 4;
+		b[69] = 4;	/* SHA256, RSA */
+		b[70] = 1;
+		b[71] = 0;
+		b[72] = 128;
+		p = record(p, 12, b, 73+128);
+	}
+	p = record(p, 14, b, 0);
+	return p-out;
+}
+
+static void
+badkey1(uchar *cert, int ncert, int cipher)
+{
+	uchar out[8000], b[5];
+	char addr[64], dir[40], ldir[40];
+	int i, n, fd, l;
+	Waitmsg *w;
+
+	n = flight(out, cert, ncert, cipher);
+	for(i = 0; i < 20; i++){
+		snprint(addr, sizeof addr, "tcp!127.0.0.1!%d", 20000+(getpid()*7+cipher+i)%20000);
+		if(announce(addr, dir) >= 0)
+			break;
+	}
+	REQUIRE(i < 20, "announce %s: %r", addr);
+	switch(fork()){
+	case -1:
+		REQUIRE(0, "fork: %r");
+	case 0:
+		alarm(10*1000);
+		fd = dial(addr, nil, nil, nil);
+		if(fd < 0)
+			exits(smprint("dial: %r"));
+		if(tlsClient(fd, mallocz(sizeof(TLSconn), 1)) >= 0)
+			exits("content");
+		exits(smprint("refused: %r"));
+	}
+	l = listen(dir, ldir);
+	REQUIRE(l >= 0, "listen: %r");
+	fd = accept(l, ldir);
+	REQUIRE(fd >= 0, "accept: %r");
+	REQUIRE(readn(fd, b, 5) == 5 && b[0] == 0x16, "no hello of the client");
+	REQUIRE(write(fd, out, n) == n, "write: %r");
+	w = wait();
+	REQUIRE(w != nil, "wait: %r");
+	CHECK(strstr(w->msg, "refused: ") != nil, "cipher %ux: the client ended with '%s'", cipher, w->msg);
+	print("cipher %ux: %s\n", cipher, w->msg);
+	free(w);
+	close(fd);
+	close(l);
+}
+
+static void
+badkey(void)
+{
+	RSApriv *priv;
+	uchar *cert, e[2+8];
+	ulong valid[2];
+	int i, n, ne;
+
+	nettls();
+	priv = rsagen(1024, 17, 0);
+	REQUIRE(priv != nil, "rsagen: %r");
+	valid[0] = time(0);
+	valid[1] = valid[0] + 24*3600;
+	cert = X509rsagen(priv, "CN=test.example", valid, &n);
+	REQUIRE(cert != nil, "X509rsagen: %r");
+	/* the exponent as an INTEGER, the last thing in it that looks so */
+	ne = mptobe(priv->pub.ek, e+2, sizeof e-2, nil);
+	REQUIRE(ne > 0 && e[2] < 0x80, "an exponent of %d bytes", ne);
+	e[0] = 2;
+	e[1] = ne;
+	ne += 2;
+	for(i = n-ne; i >= 0; i--)
+		if(memcmp(cert+i, e, ne) == 0)
+			break;
+	REQUIRE(i >= 0, "no exponent %B in the certificate", priv->pub.ek);
+	cert[i+2] |= 0x80;
+	badkey1(cert, n, 0x9c);		/* RSA: the client encrypts with it */
+	badkey1(cert, n, 0xc02f);	/* ECDHE-RSA: it verifies with it */
+}
+
 static Atfcase cases[] = {
 	{"psk", "a pre-shared key", psk, 120},
 	{"wrongpsk", "another key, another name, none", wrongpsk, 60},
 	{"rubbish", "a server that is none", rubbish, 60},
 	{"middle", "one between them changes records", inthemiddle, 120},
+	{"badkey", "a server with a negative number in its key", badkey, 60, "net=loopback"},
 	{"x509", "certificates: make, read, verify", x509, 120},
 	{nil},
 };
@@ -349,5 +486,6 @@ void
 main(int argc, char **argv)
 {
 	fmtinstall('H', encodefmt);
+	fmtinstall('B', mpfmt);
 	atfmain(argc, argv, cases);
 }
