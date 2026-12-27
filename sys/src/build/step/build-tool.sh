@@ -16,6 +16,9 @@ amd64|386|arm64) ;;
 *)	echo "build-tool: Go has no plan9/$A: no /$A/bin/build" >&2; exit 0 ;;
 esac
 GO=$GO_DIR/go/bin/go
+# toolchain/go's build cache, which its scripts/build.sh empties: cmd/go knows a release's
+# compiler by its version only, any other cache keeps objects of the compiler before
+[ ! -x "$GO" ] || export GOCACHE=$GO_DIR/build/gocache
 [ -x "$GO" ] || GO=$(command -v go) || { echo "build-tool: no Go (GO_DIR: toolchain/go, or the host's)" >&2; exit 1; }
 "$GO" tool dist list | grep -qx "plan9/$A" || { echo "build-tool: $GO has no plan9/$A (toolchain/go has)" >&2; exit 1; }
 out=$ROOT/$A/bin/build
