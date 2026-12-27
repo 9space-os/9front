@@ -446,6 +446,10 @@ and
 .TP
 .BI del\  "target mask nexthop flags tag interface source smask"
 Delete the matching route.
+Without an interface, or with
+.BR "-" ,
+the route may be of any interface, also of one that no longer
+reaches the next hop; one is deleted, if several interfaces have it.
 .
 .SS "Address resolution
 The file
