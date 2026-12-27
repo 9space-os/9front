@@ -78,8 +78,8 @@ csdial(DS *ds)
 	snprint(buf, sizeof(buf), "%s/cs", ds->netdir);
 	fd = open(buf, ORDWR);
 	if(fd < 0){
-		/* no connection server, don't translate */
-		snprint(clone, sizeof(clone), "%s/%s/clone", ds->netdir, ds->proto);
+		/* no connection server, don't translate; call puts netdir for /net */
+		snprint(clone, sizeof(clone), "/net/%s/clone", ds->proto);
 		return call(clone, ds->rem, ds->local, ds);
 	}
 
