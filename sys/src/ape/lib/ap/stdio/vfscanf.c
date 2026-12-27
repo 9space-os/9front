@@ -62,7 +62,7 @@ static const char *fmtp;
 
 int vfscanf(FILE *f, const char *s, va_list args0)
 {
-	int c, width, type, store;
+	int c, r, width, type, store;
 	va_list args;	/* GCC port: the System V va_list parameter is a pointer, &args0 no va_list* */
 	va_copy(args, args0);
 	nread=0;
@@ -109,8 +109,10 @@ int vfscanf(FILE *f, const char *s, va_list args0)
 			fmtp++;
 		}
 		if(!icvt[*fmtp]) goto NonSpecial;
-		if(!(*icvt[*fmtp])(f, &args, store, width, type))
-			return ncvt?ncvt:EOF;
+		/* 0: the input does not match; -1: there is none */
+		r=(*icvt[*fmtp])(f, &args, store, width, type);
+		if(r<=0)
+			return ncvt || r==0?ncvt:EOF;
 		if(*fmtp=='\0') break;
 		if(store) ncvt++;
 	}
@@ -154,6 +156,10 @@ icvt_fixed(FILE *f, va_list *args,
 	do
 		c=ngetc(f);
 	while(isspace(c));
+	if(c==EOF){
+		nread--;
+		return -1;
+	}
 	if(width--==0){
 		nungetc(c, f);
 		goto Done;
@@ -282,6 +288,10 @@ icvt_f(FILE *f, va_list *args, int store, int width, int type)
 	do
 		c=ngetc(f);
 	while(isspace(c));
+	if(c==EOF){
+		nread--;
+		return -1;
+	}
 	if(width--==0){
 		nungetc(c, f);
 		goto Done;
@@ -335,6 +345,10 @@ icvt_s(FILE *f, va_list *args, int store, int width, int)
 	do
 		c=ngetc(f);
 	while(isspace(c));
+	if(c==EOF){
+		nread--;
+		return -1;
+	}
 	if(width--==0){
 		nungetc(c, f);
 		goto Done;
@@ -343,7 +357,7 @@ icvt_s(FILE *f, va_list *args, int store, int width, int)
 	while(!isspace(c)){
 		if(c==EOF){
 			nread--;
-			if(nn==0) return 0;
+			if(nn==0) return -1;
 			else goto Done;
 		}
 		nn++;
@@ -359,7 +373,7 @@ Done:
 static int
 icvt_c(FILE *f, va_list *args, int store, int width, int)
 {
-	int c;
+	int c, first=1;
 	char *s;
 
 	s = 0;
@@ -368,7 +382,11 @@ icvt_c(FILE *f, va_list *args, int store, int width, int)
 	if(width<0) width=1;
 	for(;;){
 		wgetc(c, f, Done);
-		if(c==EOF) return 0;
+		if(c==EOF){
+			nread--;
+			return first ? -1 : 0;
+		}
+		first=0;
 		if(store)
 			*s++=c;
 	}
@@ -413,7 +431,7 @@ icvt_sq(FILE *f, va_list *args, int store, int width, int)
 		wgetc(c, f, Done);
 		if(c==EOF){
 			nread--;
-			if(nn==0) return 0;
+			if(nn==0) return -1;
 			else goto Done;
 		}
 		if(!match(c, pat)){
