@@ -30,8 +30,13 @@ char*	atfvar(char*, char*);
 extern	void	(*atfexits)(char*);
 
 /* the message's arguments are evaluated after the condition, and only if it is false */
-#define	CHECK(c, ...)	do{ if(c) atfcheck(nil, 1, nil); else atfcheckat(__FILE__, __LINE__, 0, __VA_ARGS__); }while(0)
-#define	REQUIRE(c, ...)	do{ if(c) atfcheck(nil, 1, nil); else atfcheckat(__FILE__, __LINE__, 1, __VA_ARGS__); }while(0)
+#ifdef __FILE__
+#define	ATFLINE	__FILE__, __LINE__
+#else
+#define	ATFLINE	nil, 0	/* 6c and the others know the two only with -p */
+#endif
+#define	CHECK(c, ...)	do{ if(c) atfcheck(nil, 1, nil); else atfcheckat(ATFLINE, 0, __VA_ARGS__); }while(0)
+#define	REQUIRE(c, ...)	do{ if(c) atfcheck(nil, 1, nil); else atfcheckat(ATFLINE, 1, __VA_ARGS__); }while(0)
 void	atfcheckat(char*, int, int, char*, ...);
 
 #pragma	varargck	argpos	atfcheck	3

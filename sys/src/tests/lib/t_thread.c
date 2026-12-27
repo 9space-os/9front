@@ -93,9 +93,15 @@ static Atfcase cases[] = {
 	{nil},
 };
 
+static void
+endall(char *s)
+{
+	threadexitsall(s);
+}
+
 void
 threadmain(int argc, char **argv)
 {
-	atfexits = threadexitsall;
+	atfexits = endall;
 	atfmain(argc, argv, cases);
 }

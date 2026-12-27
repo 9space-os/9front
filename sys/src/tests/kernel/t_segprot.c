@@ -96,33 +96,46 @@ faults(char *name, uchar *p, int how, int flags, int should)
 			how == Write ? "write" : how == Read ? "read" : "run", *m ? m : "no fault");
 }
 
+/* the machine this runs on */
+static int
+is(char *type)
+{
+	char *s;
+	int r;
+
+	s = getenv("cputype");
+	r = s != nil && strcmp(s, type) == 0;
+	free(s);
+	return r;
+}
+
 /* code returning v (its bytes) */
 static int
 code(uchar *p, int v)
 {
-#if defined(__x86_64__) || defined(__i386__)
-	/* movl $v, %eax; ret */
-	p[0] = 0xb8;
-	p[1] = v;
-	p[2] = p[3] = p[4] = 0;
-	p[5] = 0xc3;
-	return 6;
-#elif defined(__aarch64__)
-	/* mov w0, #v; ret */
-	u32int a = 0x52800000 | (u32int)v<<5, b = 0xd65f03c0;
+	u32int a, b;
+
+	if(is("amd64") || is("386")){
+		/* movl $v, %eax; ret */
+		p[0] = 0xb8;
+		p[1] = v;
+		p[2] = p[3] = p[4] = 0;
+		p[5] = 0xc3;
+		return 6;
+	}
+	if(is("arm64")){
+		/* mov w0, #v; ret */
+		a = 0x52800000 | (u32int)v<<5;
+		b = 0xd65f03c0;
+	}else if(is("riscv64")){
+		/* addi a0, zero, v; jalr zero, 0(ra) */
+		a = 0x00000513 | (u32int)v<<20;
+		b = 0x00008067;
+	}else
+		return 0;
 	memmove(p, &a, 4);
 	memmove(p+4, &b, 4);
 	return 8;
-#elif defined(__riscv)
-	/* addi a0, zero, v; jalr zero, 0(ra) */
-	u32int a = 0x00000513 | (u32int)v<<20, b = 0x00008067;
-	memmove(p, &a, 4);
-	memmove(p+4, &b, 4);
-	return 8;
-#else
-	USED(p, v);
-	return 0;
-#endif
 }
 
 static void
@@ -208,11 +221,8 @@ rights(char *seg, uchar *p)
 		return;
 	}
 	m = access1(p+3*Pg, Run, 0);
-#if !defined(__i386__)	/* 386: no no-execute bit */
-	atfcheck(nil, strstr(m, "fault") != nil, "%s: not executable before (%s)", name, m);
-#else
-	USED(m);
-#endif
+	if(!is("386"))	/* 386: no no-execute bit */
+		atfcheck(nil, strstr(m, "fault") != nil, "%s: not executable before (%s)", name, m);
 	if(segprot(p+3*Pg, Pg, SEGPREAD|SEGPEXEC) < 0)
 		fail("%s: segprot: %r", name);
 	n = ((Fn*)(p+3*Pg))();
@@ -231,11 +241,8 @@ rights(char *seg, uchar *p)
 	atfcheck(nil, n == 43, "%s: run, %d", name, n);
 	segprot(p+3*Pg, Pg, SEGPDEFAULT);
 	m = access1(p+3*Pg, Run, 0);
-#if !defined(__i386__)
-	atfcheck(nil, strstr(m, "fault") != nil, "%s: not executable after SEGPDEFAULT (%s)", name, m);
-#else
-	USED(m);
-#endif
+	if(!is("386"))
+		atfcheck(nil, strstr(m, "fault") != nil, "%s: not executable after SEGPDEFAULT (%s)", name, m);
 }
 
 /*

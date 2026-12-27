@@ -10,7 +10,13 @@
 #include <libc.h>
 #include <atf.h>
 
-void (*atfexits)(char*) = exits;
+/* exits is _Noreturn: another type for 6c */
+static void
+doexits(char *s)
+{
+	exits(s);
+}
+void (*atfexits)(char*) = doexits;
 
 static char *resfile;
 static int casepid;
@@ -142,10 +148,13 @@ atfcheckat(char *file, int line, int require, char *fmt, ...)
 	char buf[128], *p;
 	va_list arg;
 
-	p = utfrrune(file, '/');
-	snprint(buf, sizeof buf, "%s:%d", p != nil ? p+1 : file, line);
+	buf[0] = 0;
+	if(file != nil){
+		p = utfrrune(file, '/');
+		snprint(buf, sizeof buf, "%s:%d", p != nil ? p+1 : file, line);
+	}
 	va_start(arg, fmt);
-	vcheck(buf, require, fmt, arg);
+	vcheck(buf[0] ? buf : nil, require, fmt, arg);
 	va_end(arg);
 }
 

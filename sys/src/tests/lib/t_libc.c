@@ -255,7 +255,11 @@ sharedhandler(void*, char *msg)
 {
 	uintptr fp;
 
+#ifdef __GNUC__
 	fp = (uintptr)__builtin_frame_address(0);
+#else
+	fp = 0;		/* kencc aligns no frames */
+#endif
 	if(strcmp(msg, "shared") == 0)
 		sharedok = (fp & (STACKALIGN-1)) == 0 ? 1 : 2;
 	noted(NCONT);

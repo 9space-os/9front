@@ -86,7 +86,9 @@ it ends.
 .B CHECK
 and
 .B REQUIRE
-are the same with the line of the source as the name;
+are the same with the line of the source as the name
+(with 9front's own compilers only under their option
+.BR -p );
 they evaluate the message's arguments after the condition and only when it is false,
 so that
 .B %r
@@ -119,7 +121,7 @@ ends the process, and is
 .IR exits (2);
 a program of
 .IR thread (2)
-sets it to
+sets it to a function that calls
 .I threadexitsall
 before it calls
 .IR atfmain .
