@@ -2,12 +2,46 @@
 
 TARG=\
 	t_9p\
+	t_aml\
 	t_auth\
+	t_avl\
+	t_bin\
+	t_bio\
+	t_complete\
+	t_control\
+	t_disk\
+	t_draw\
+	t_dtracy\
+	t_fis\
+	t_flate\
+	t_frame\
+	t_geometry\
+	t_html\
+	t_httpd\
+	t_ip\
+	t_json\
+	t_lex\
 	t_libc\
+	t_mach\
+	t_memdraw\
+	t_memlayer\
 	t_mp\
+	t_ndb\
 	t_pak\
+	t_pcm\
+	t_plumb\
+	t_regexp\
+	t_sat\
+	t_scribble\
+	t_sec\
+	t_stdio\
+	t_string\
+	t_sunrpc\
 	t_thread\
 	t_tlshand\
+	t_ttf\
+	t_ui\
+	t_venti\
 	t_wpa\
 
 LIB=/$objtype/lib/libatf.a
