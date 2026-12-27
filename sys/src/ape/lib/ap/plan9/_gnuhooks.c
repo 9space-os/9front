@@ -71,6 +71,13 @@ __sigchld_watching(int pid)
 	return 0;
 }
 
+int
+__sigchld_none(int pid)
+{
+	(void)pid;
+	return 0;
+}
+
 Waitmsg*
 __sigchld_take(int pid, int nohang, int *gone)
 {

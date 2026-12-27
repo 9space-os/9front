@@ -25,6 +25,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <dirent.h>
 #include "../plan9/lib.h"
 #include "../plan9/sys9.h"
 
@@ -161,6 +162,52 @@ __sigchld_reaped(int pid)
 	pthread_mutex_lock(&lk);
 	dropkid(_procpid(), pid);
 	pthread_mutex_unlock(&lk);
+}
+
+/* the parent of pid, by /proc; 0 if there is none */
+static int
+ppidof(int pid)
+{
+	char buf[64];
+	int fd, n;
+
+	snprintf(buf, sizeof buf, "/proc/%d/ppid", pid);
+	if((fd = open(buf, O_RDONLY|O_CLOEXEC)) < 0)
+		return 0;
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0)
+		return 0;
+	buf[n] = 0;
+	return atoi(buf);
+}
+
+/*
+ * without the watcher, for wait4's WNOHANG with no message there: this proc has
+ * no child pid (<= 0: none at all). One it forked is known; one from before
+ * its exec, or of a bare rfork, only the kernel knows.
+ */
+int
+__sigchld_none(int pid)
+{
+	DIR *d;
+	struct dirent *e;
+	int me, r;
+
+	me = _procpid();
+	pthread_mutex_lock(&lk);
+	r = pid > 0 ? kidat(me, pid) >= 0 : haskids(me);
+	pthread_mutex_unlock(&lk);
+	if(r)
+		return 0;
+	if(pid > 0)
+		return ppidof(pid) != me;
+	if((d = opendir("/proc")) == NULL)
+		return 0;
+	while(!r && (e = readdir(d)) != NULL)
+		r = atoi(e->d_name) > 0 && ppidof(atoi(e->d_name)) == me;
+	closedir(d);
+	return !r;
 }
 
 /* a signal is not for the watcher (pthread.c) */

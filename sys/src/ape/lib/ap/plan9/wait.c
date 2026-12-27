@@ -146,7 +146,13 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 			snprintf(pname, sizeof(pname), "/proc/%d/wait", _procpid());
 			d = _dirstat(pname);
 			if(d != nil && d->length == 0){
+				extern int __sigchld_none(int);
+
 				free(d);
+				if(__sigchld_none(wpid)){	/* 9space: POSIX's error, was 0 */
+					errno = ECHILD;
+					return -1;
+				}
 				return 0;
 			}
 			free(d);
