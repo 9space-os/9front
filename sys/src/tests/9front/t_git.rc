@@ -2,12 +2,15 @@
 # git/fs's own tests (sys/src/cmd/git/test), one script a case
 . /rc/lib/atf.rc
 fn script {
+	# on ramfs: the scripts look at the modes, which the root of a guest
+	# started from Linux does not check
 	mkdir t
+	ramfs -m /tmp/t
 	dircp /sys/src/cmd/git/test t
 	cd t
 	# its util.rc binds this one over /bin/git
 	mkdir $cputype.git
-	dircp /bin/git $cputype.git
+	bind /bin/git $cputype.git
 	home=/tmp
 	user=glenda
 	mkdir -p /tmp/lib/git
