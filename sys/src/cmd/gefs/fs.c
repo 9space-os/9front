@@ -2520,6 +2520,7 @@ fswrite(Fmsg *m, Amsg **ao)
 		f->dent->length = o;
 	}
 	sbuf[0] |= Owmtime;
+	f->dent->qid.vers++;	/* as statupdate does in the tree */
 	f->dent->mtime = nsec();
 	PACK64(p, f->dent->mtime);
 	p += 8;
