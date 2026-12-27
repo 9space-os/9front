@@ -170,7 +170,8 @@ matchroute(Route *a, Route *b)
 			return 0;
 	}
 
-	if(a->RouteTree.ifc != b->RouteTree.ifc)
+	/* a del without an interface: of any */
+	if(a->RouteTree.ifc != nil && a->RouteTree.ifc != b->RouteTree.ifc)
 		return 0;
 
 	if(*a->RouteTree.tag != 0 && strncmp(a->RouteTree.tag, b->RouteTree.tag, sizeof(a->RouteTree.tag)) != 0)
@@ -483,8 +484,6 @@ mkroute(uchar *a, uchar *mask, uchar *s, uchar *smask, uchar *gate, int type, Ip
 	ulong x, y;
 	Route r;
 	int h;
-
-	assert(ifc != nil);
 
 	memset(&r, 0, sizeof(r));
 
@@ -1131,6 +1130,8 @@ parseroute(Fs *f, char **argv, int argc)
 
 	if(ifcstr != nil && strcmp(ifcstr, "-") != 0)
 		ifc = findipifcstr(f, ifcstr);
+	else if(strcmp(argv[0], "add") != 0)
+		return mkroute(addr, mask, src, smask, gate, type, nil, 0, tag);
 	else
 		ifc = findipifc(f, src, gate, type);
 	if(ifc == nil)
