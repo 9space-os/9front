@@ -236,7 +236,7 @@ ropen(void)
 		/* fall through */
 	case OWRITE:
 		omode |= Owrite;
-		if(attr & DRONLY){
+		if(attr & (DRONLY|DDIR)){	/* no directory is written: open(5) */
 			errno = Eperm;
 			goto out;
 		}
@@ -782,6 +782,10 @@ rwstat(void)
 	 * requires setting DMEXCL (system file).
 	 */
 	if(wdir.mode != ~0){
+		if((dir.mode^wdir.mode) & DMDIR){
+			errno = Eperm;
+			goto out;
+		}
 		if((wdir.mode & 7) != ((wdir.mode >> 3) & 7)
 		|| (wdir.mode & 7) != ((wdir.mode >> 6) & 7)){
 			errno = Eperm;
