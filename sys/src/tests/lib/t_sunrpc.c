@@ -202,6 +202,34 @@ server(void *a)
 	}
 }
 
+/* records a client of ours does not send: the server takes the next connection */
+static void
+badrecords(char *addr)
+{
+	static char *rec[] = {
+		"\0\0\0\0",		/* an empty fragment, not the last */
+		"\x80\0\0\0",		/* an empty message */
+		"\x7f\xff\xff\xff",	/* 2 GB */
+		"\0\0\0\0\xff\xff\xff\xff",
+	};
+	static int len[] = {4, 4, 4, 8};
+	char b[4];
+	int i, j, fd;
+
+	for(i = 0; i < 200; i++){
+		j = i%nelem(rec);
+		fd = dial(addr, nil, nil, nil);
+		if(fd < 0){
+			atffail("connection %d: %r", i);
+			return;
+		}
+		write(fd, rec[j], len[j]);
+		if(j >= 2)
+			CHECK(read(fd, b, 4) <= 0, "record %d: an answer", j);
+		close(fd);
+	}
+}
+
 static void
 call(char *net)
 {
@@ -225,6 +253,8 @@ call(char *net)
 	}
 	REQUIRE(i < 20, "sunSrvAnnounce %s: %r", addr);
 	sunSrvThreadCreate(srv, server, c);
+	if(strcmp(net, "tcp") == 0)
+		badrecords(addr);
 	cl = sunDial(addr);
 	REQUIRE(cl != nil, "sunDial %s: %r", addr);
 	sunClientProg(cl, &prog);

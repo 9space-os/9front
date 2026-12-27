@@ -269,10 +269,15 @@ sunMsgReply(SunMsg *m, SunCall *c)
 int
 sunMsgDrop(SunMsg *m)
 {
+	SunConn *c;
+
+	c = m->conn;
 	free(m->data);
 	free(m->call);
 	memset(m, 0xFB, sizeof *m);
 	free(m);
+	if(c != nil)
+		sunConnDrop(c);
 	return 0;
 }
 

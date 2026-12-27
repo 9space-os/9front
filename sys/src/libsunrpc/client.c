@@ -76,6 +76,8 @@ netThread(void *v)
 			fprint(2, "%.8ux...", n);
 		done = n&0x80000000;
 		n &= ~0x80000000;
+		if(n > SunMaxRecord-tot)
+			break;
 		if(tot == 0){
 			p = emalloc(4+n);
 			tot = 4;

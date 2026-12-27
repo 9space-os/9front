@@ -184,6 +184,7 @@ void	sunFmtInstall(SunProg*);
  * Sun RPC Server
  */
 typedef struct SunMsg SunMsg;
+typedef struct SunConn SunConn;
 typedef struct SunSrv SunSrv;
 
 enum
@@ -200,6 +201,19 @@ struct SunMsg
 	SunProg *pg;
 	SunCall *call;
 	Channel *creply;	/* chan(SunMsg*) */
+	SunConn *conn;	/* implementation use only */
+};
+
+/* a stream's reply channel: its reader, its writer and each message hold it */
+struct SunConn
+{
+	Ref ref;
+	Channel *creply;
+};
+
+enum
+{
+	SunMaxRecord = 2*1024*1024,	/* longest message taken from a stream */
 };
 
 struct SunSrv
@@ -231,6 +245,7 @@ void	sunSrvClose(SunSrv*);
 
 int	sunMsgReply(SunMsg*, SunCall*);
 int	sunMsgDrop(SunMsg*);
+void	sunConnDrop(SunConn*);
 int	sunMsgReplyError(SunMsg*, SunStatus);
 
 /*
