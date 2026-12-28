@@ -627,11 +627,22 @@ elf64dotout(int fd, Fhdr *fp, ExecHdr *hp)
 	fp->hdrsz = (ep->ehsize+ep->phnum*ep->phentsize+16)&~15;
 	switch(ep->machine) {
 	default:
+		werrstr("unknown ELF64 machine %d", ep->machine);
 		return 0;
 	case AMD64:
 		mach = &mamd64;
 		fp->type = FAMD64;
 		fp->name = "amd64 ELF64 executable";
+		break;
+	case ARM64:
+		mach = &marm64;
+		fp->type = FARM64;
+		fp->name = "arm64 ELF64 executable";
+		break;
+	case RISCV:
+		mach = &mriscv64;
+		fp->type = FRISCV64;
+		fp->name = "riscv64 ELF64 executable";
 		break;
 	case POWER64:
 		mach = &mpower64;
