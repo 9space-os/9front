@@ -7,19 +7,19 @@ int
 hurlfmt(Fmt *f)
 {
 	char buf[HMaxWord*2];
-	Rune r;
 	char *s;
-	int t;
+	int c, t;
 
 	s = va_arg(f->args, char*);
 	for(t = 0; t < sizeof(buf) - 8; ){
-		s += chartorune(&r, s);
-		if(r == 0)
+		c = *s++ & 0xff;
+		if(c == 0)
 			break;
-		if(r <= ' ' || r == '%' || r >= Runeself)
-			t += snprint(&buf[t], sizeof(buf)-t, "%%%2.2x", r);
+		/* the bytes of the utf; what would end the url in html too */
+		if(c <= ' ' || c >= 0x7f || strchr("%\"<>", c) != nil)
+			t += snprint(&buf[t], sizeof(buf)-t, "%%%2.2x", c);
 		else
-			buf[t++] = r;
+			buf[t++] = c;
 	}
 	buf[t] = 0;
 	return fmtstrcpy(f, buf);

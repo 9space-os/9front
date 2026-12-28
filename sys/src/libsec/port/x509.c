@@ -1512,6 +1512,20 @@ asn1mpint(Elem *e)
 	return nil;
 }
 
+/* the numbers of an RSA key are positive: mpexp(2) ends the program for a negative exponent */
+static mpint*
+asn1mppos(Elem *e)
+{
+	mpint *m;
+
+	m = asn1mpint(e);
+	if(m != nil && mpcmp(m, mpzero) <= 0){
+		mpfree(m);
+		return nil;
+	}
+	return m;
+}
+
 /* end of general ASN1 functions */
 
 
@@ -2003,10 +2017,10 @@ asn1toRSApub(uchar *buf, int len)
 		goto errret;
 
 	key = rsapuballoc();
-	if((key->n = asn1mpint(&el->hd)) == nil)
+	if((key->n = asn1mppos(&el->hd)) == nil)
 		goto errret;
 	el = el->tl;
-	if((key->ek = asn1mpint(&el->hd)) == nil)
+	if((key->ek = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	freevalfields(&e.val);
@@ -2060,35 +2074,35 @@ asn1toRSApriv(uchar *buf, int len)
 
 	key = rsaprivalloc();
 	el = el->tl;
-	if((key->pub.n = asn1mpint(&el->hd)) == nil)
+	if((key->pub.n = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->pub.ek = asn1mpint(&el->hd)) == nil)
+	if((key->pub.ek = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->dk = asn1mpint(&el->hd)) == nil)
+	if((key->dk = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->q = asn1mpint(&el->hd)) == nil)
+	if((key->q = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->p = asn1mpint(&el->hd)) == nil)
+	if((key->p = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->kq = asn1mpint(&el->hd)) == nil)
+	if((key->kq = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->kp = asn1mpint(&el->hd)) == nil)
+	if((key->kp = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 	el = el->tl;
-	if((key->c2 = asn1mpint(&el->hd)) == nil)
+	if((key->c2 = asn1mppos(&el->hd)) == nil)
 		goto errret;
 
 done:
@@ -2865,10 +2879,10 @@ encode_rsaprivkey(RSApriv *k)
 		mkel(mkbigint(pk->n),
 		mkel(mpsignif(pk->ek)<32 ? mkint(mptoi(pk->ek)) : mkbigint(pk->ek),
 		mkel(mkbigint(k->dk),
+		mkel(mkbigint(k->q),	/* c2 is p's inverse mod q: PKCS#1's p is our q */
 		mkel(mkbigint(k->p),
-		mkel(mkbigint(k->q),
-		mkel(mkbigint(k->kp),
 		mkel(mkbigint(k->kq),
+		mkel(mkbigint(k->kp),
 		mkel(mkbigint(k->c2),
 		nil))))))))));
 	encode(e, &b);

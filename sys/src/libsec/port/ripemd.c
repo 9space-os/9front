@@ -368,6 +368,11 @@ ripemd160(uchar *p, ulong len, uchar *digest, DigestState *s)
 		return s;
 	}
 
+	/* what is left is in the buffer, when p did not fill it */
+	if(s->blen){
+		p = s->buf;
+		len = s->blen;
+	}
 	MDfinish(s->state, p, s->len + len, 0);
 	for(i = 0; i < 5; i++){
 		digest[4 * i] = s->state[i];

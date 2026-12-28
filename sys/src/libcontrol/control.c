@@ -321,9 +321,9 @@ ctlerror(char *fmt, ...)
 	char buf[256];
 
 	va_start(arg, fmt);
-	vfprint(2, fmt, arg);
+	vseprint(buf, buf+sizeof buf, fmt, arg);
 	va_end(arg);
-	write(2, "\n", 1);
+	fprint(2, "%s\n", buf);
 	threadexitsall(buf);
 }
 

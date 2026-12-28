@@ -7,7 +7,7 @@
 Ndbtuple*
 ndbsubstitute(Ndbtuple *t, Ndbtuple *a, Ndbtuple *b)
 {
-	Ndbtuple *nt;
+	Ndbtuple *nt, *next;
 
 	if(a == b){
 		ndbsetmalloctag(t, getcallerpc(&t));
@@ -20,7 +20,8 @@ ndbsubstitute(Ndbtuple *t, Ndbtuple *a, Ndbtuple *b)
 	}
 
 	/* all pointers to a become pointers to b */
-	for(nt = t; nt != nil; nt = nt->entry){
+	for(nt = t; nt != nil; nt = next){
+		next = nt->entry;	/* a's successors may point to a too */
 		if(nt->line == a)
 			nt->line = b;
 		if(nt->entry == a)

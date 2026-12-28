@@ -272,7 +272,7 @@ lineXsphere(Point3 *rp, Point3 p0, Point3 p1, Point3 c, double r, int isaray)
 	double u·dp, Δ, d;
 
 	u = normvec3(subpt3(p1, p0));
-	dp = subpt3(p1, c);
+	dp = subpt3(p0, c);
 	u·dp = dotvec3(u, dp);
 	if(isaray && u·dp > 0)	/* ignore what's behind */
 		return 0;
