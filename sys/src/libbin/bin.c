@@ -39,8 +39,9 @@ mkbin(Bin *bin, ulong size)
 	b->total = 0;
 	if(bin != nil)
 		b->total = bin->total + bin->pos - (uintptr)bin->body;
-	b->pos = (uintptr)b->body;
-	b->end = b->pos + size;
+	/* on 32 bit body is not aligned; size is twice what is asked for */
+	b->pos = ((uintptr)b->body + (StructAlign - 1)) & ~(StructAlign - 1);
+	b->end = (uintptr)b->body + size;
 	return b;
 }
 
