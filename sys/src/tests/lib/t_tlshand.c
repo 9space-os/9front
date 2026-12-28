@@ -451,7 +451,7 @@ badkey(void)
 	int i, n, ne;
 
 	nettls();
-	priv = rsagen(1024, 17, 0);
+	priv = rsagen(1024, 0, 0);	/* 65537: a random one may start with a set bit */
 	REQUIRE(priv != nil, "rsagen: %r");
 	valid[0] = time(0);
 	valid[1] = valid[0] + 24*3600;
