@@ -61,6 +61,9 @@ fn klib{
 
 if(~ $nolibs 0){
 	linklibs=$libs
+	. $CCMK/hdrlibs
+	for(l in $hdrlibs)
+		test -e $l && linklibs=($linklibs $l)
 	link $out $objs
 	exit ''
 }

@@ -101,9 +101,12 @@ and
 .BR /$objtype/ape.json .
 The objects come out as the build tool's.
 Programs link with every library of
-.BR /$objtype/lib.gcc :
-the compilers ignore
-.BR "#pragma lib" .
+.B /$objtype/lib.gcc
+that the manifest or a header of
+.B /sys/include
+.RB ( "#pragma lib" )
+names, whatever they include:
+the compilers ignore the pragma.
 .PP
 An assembler source
 .IB x .s

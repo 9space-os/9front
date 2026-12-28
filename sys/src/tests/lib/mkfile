@@ -47,3 +47,17 @@ TARG=\
 LIB=/$objtype/lib/libatf.a
 BIN=/$objtype/tests/lib
 </sys/src/cmd/mkmany
+
+# libauthsrv's generated sources, which t_pak includes
+MPC=\
+	msqrt.mpc\
+	decaf.mpc\
+	edwards.mpc\
+	elligator2.mpc\
+	spake2ee.mpc\
+	ed448.mpc\
+
+t_pak.$O:	${MPC:%=../../libauthsrv/%}
+
+../../libauthsrv/%.mpc:D:	../../libauthsrv/%.mp
+	@{cd ../../libauthsrv && mk $stem.mpc}
