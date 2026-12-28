@@ -347,6 +347,9 @@ qmp=(-S -qmp "unix:$qsock,server,nowait")
 # that stays empty here (seen now and then right after another guest)
 # shows there whether the guest said nothing or the pty lost it (QEMU's
 # pty drops what it writes while it takes the other side as closed)
+# empty now: the background job may empty it only after the loop below has
+# read the previous boot's pty from it
+: > "$CLI_DIR/qemu.log"
 ${egl:+setsid} "${qemu[@]}" -chardev pty,id=ser0,logfile="$CLI_DIR/serial.log",logappend=off -serial chardev:ser0 "${qmp[@]}" $QEMU_EXTRA > "$CLI_DIR/qemu.log" 2>&1 &
 pids+=($!)
 qemupid=$!
