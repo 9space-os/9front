@@ -1,0 +1,60 @@
+From c1356ceb20fe02419b2e58035764f4bd6a0f3a59 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:08 +0100
+Subject: [PATCH] kernel: a contiguous segment gets the pages kept for idle
+ programs too
+
+They are not on the free list and cut the memory up; fixedseg refused
+without giving them back. After a long run on 386 with 256 MB 8 MB in one
+piece were not to be had.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/port/devsegment.c | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/9/port/devsegment.c b/sys/src/9/port/devsegment.c
+index 9ca48c4e3..b2d53dad5 100644
+--- a/sys/src/9/port/devsegment.c
++++ b/sys/src/9/port/devsegment.c
+@@ -488,7 +488,7 @@ fixedseg(uintptr va, ulong len)
+ 	Segment *s;
+ 	Page **f, *p, *l, *h, *t;
+ 	ulong n, i;
+-	int color;
++	int color, reclaimed;
+ 
+ 	s = newseg(SG_FIXED, va, len);
+ 	if(waserror()){
+@@ -496,6 +496,8 @@ fixedseg(uintptr va, ulong len)
+ 		nexterror();
+ 	}
+ 
++	reclaimed = 0;
++Again:
+ 	lock(&palloc);
+ 	i = 0;
+ 	l = palloc.pages;
+@@ -556,6 +558,19 @@ fixedseg(uintptr va, ulong len)
+ 	}
+ 	unlock(&palloc);
+ 
++	/*
++	 * the pages kept for programs that do not run and for files
++	 * are not on the free list and cut it up: give them back, once
++	 */
++	if(!reclaimed){
++		reclaimed = 1;
++		i = imagereclaim(imagecached());
++		while((n = pagereclaim(fscache)) != 0)
++			i += n;
++		if(i != 0)
++			goto Again;
++	}
++
+ 	error(Enomem);
+ }
+ 
+-- 
+2.56.1
+

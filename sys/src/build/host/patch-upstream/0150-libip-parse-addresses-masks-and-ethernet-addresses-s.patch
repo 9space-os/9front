@@ -1,0 +1,105 @@
+From b0fd4bb9dcccee25fadbb96113836e3bf2e9dd34 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libip: parse addresses, masks and ethernet addresses strictly
+
+256.1.1.1, 1:2:3, /x and 00163eabcdxx were taken.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libip/parseether.c | 18 ++++++++++++++----
+ sys/src/libip/parseip.c    | 20 +++++++++++++++++---
+ 2 files changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/sys/src/libip/parseether.c b/sys/src/libip/parseether.c
+index f199eb6f1..176327313 100644
+--- a/sys/src/libip/parseether.c
++++ b/sys/src/libip/parseether.c
+@@ -1,6 +1,14 @@
+ #include <u.h>
+ #include <libc.h>
++#include <ctype.h>
+ 
++static int
++hexdigit(int c)
++{
++	return c != 0 && strchr("0123456789abcdefABCDEF", c) != nil;
++}
++
++/* six bytes of two digits, or of one or two with : between them */
+ int
+ parseether(uchar *to, char *from)
+ {
+@@ -10,13 +18,15 @@ parseether(uchar *to, char *from)
+ 
+ 	p = from;
+ 	for(i = 0; i < 6; i++){
+-		if(*p == 0)
++		if(!hexdigit(*p))
+ 			return -1;
+ 		nip[0] = *p++;
+-		if(*p == 0)
+-			return -1;
+-		nip[1] = *p++;
++		nip[1] = 0;
+ 		nip[2] = 0;
++		if(hexdigit(*p))
++			nip[1] = *p++;
++		else if(*p != ':' && (i < 5 || p[-2] != ':' || isalnum((uchar)*p)))
++			return -1;
+ 		to[i] = strtoul(nip, 0, 16);
+ 		if(*p == ':')
+ 			p++;
+diff --git a/sys/src/libip/parseip.c b/sys/src/libip/parseip.c
+index 5b318f91e..8592d1dd1 100644
+--- a/sys/src/libip/parseip.c
++++ b/sys/src/libip/parseip.c
+@@ -7,11 +7,19 @@ char*
+ v4parseip(uchar *to, char *from)
+ {
+ 	int i;
++	ulong x;
+ 	char *p;
+ 
++	/* some callers don't check for errors: nothing old may stay in to */
++	memset(to, 0, IPv4addrlen);
+ 	p = from;
+ 	for(i = 0; i < 4 && *p; i++){
+-		to[i] = strtoul(p, &p, 0);
++		x = strtoul(p, &p, 0);
++		if(x > 255){
++			memset(to, 0, IPv4addrlen);
++			return from;	/* parse error */
++		}
++		to[i] = x;
+ 		if(*p == '.')
+ 			p++;
+ 	}
+@@ -107,6 +115,10 @@ parseip(uchar *to, char *from)
+ 		return -1;				/* parse error */
+ 	}
+ 	if(i < IPaddrlen){
++		if(!v4 && !elipsis){
++			memset(to, 0, IPaddrlen);
++			return -1;			/* too few shorts */
++		}
+ 		memmove(&to[elipsis+IPaddrlen-i], &to[elipsis], i-elipsis);
+ 		memset(&to[elipsis], 0, IPaddrlen-i);
+ 	}
+@@ -130,9 +142,11 @@ parseipmask(uchar *to, char *from, int v4)
+ 
+ 	if(*from == '/'){
+ 		/* as a number of prefix bits */
++		if(!isascii(from[1]) || !isdigit(from[1])){
++			memset(to, 0, IPaddrlen);
++			return -1;
++		}
+ 		i = atoi(from+1);
+-		if(i < 0)
+-			i = 0;
+ 		if(i <= 32 && v4)
+ 			i += 96;
+ 		if(i > 128)
+-- 
+2.56.1
+

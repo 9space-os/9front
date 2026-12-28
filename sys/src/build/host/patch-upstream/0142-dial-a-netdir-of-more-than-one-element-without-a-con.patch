@@ -1,0 +1,33 @@
+From 55f55b63a18a4a460794f05f63212c7ded7e2e16 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 22:00:32 +0100
+Subject: [PATCH] dial: a netdir of more than one element without a connection
+ server
+
+dial("/tmp/net/tcp!127.0.0.1!80") without a cs opened
+/tmp/net/net/tcp/clone: call puts the netdir for the first element of the
+clone file's path, as the cs gives it (/net/tcp/clone).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libc/9sys/dial.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/libc/9sys/dial.c b/sys/src/libc/9sys/dial.c
+index 0cc78daa0..9f7b9e001 100644
+--- a/sys/src/libc/9sys/dial.c
++++ b/sys/src/libc/9sys/dial.c
+@@ -78,8 +78,8 @@ csdial(DS *ds)
+ 	snprint(buf, sizeof(buf), "%s/cs", ds->netdir);
+ 	fd = open(buf, ORDWR);
+ 	if(fd < 0){
+-		/* no connection server, don't translate */
+-		snprint(clone, sizeof(clone), "%s/%s/clone", ds->netdir, ds->proto);
++		/* no connection server, don't translate; call puts netdir for /net */
++		snprint(clone, sizeof(clone), "/net/%s/clone", ds->proto);
+ 		return call(clone, ds->rem, ds->local, ds);
+ 	}
+ 
+-- 
+2.56.1
+

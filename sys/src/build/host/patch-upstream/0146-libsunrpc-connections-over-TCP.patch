@@ -1,0 +1,351 @@
+From 8ab3744414ee9f84e001443f80c502677ca0c4fd Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libsunrpc: connections over TCP
+
+sunNetListen closed each connection it had accepted, since sunSrvFd gives
+0 for success.  A call waited for ever when the server hung up.  Lengths
+near 2^32 made the unpackers read behind the message, and an empty record
+ended the server.  Calls and connections were never freed.  A record is
+at most 2 MB.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/include/sunrpc.h       | 15 +++++++++++++++
+ sys/src/libsunrpc/client.c | 27 +++++++++++++++++++++++++-
+ sys/src/libsunrpc/fd.c     | 39 ++++++++++++++++++++++++++------------
+ sys/src/libsunrpc/net.c    |  8 +++++---
+ sys/src/libsunrpc/rpc.c    |  8 ++++----
+ sys/src/libsunrpc/server.c |  8 +++++++-
+ sys/src/libsunrpc/udp.c    |  3 +--
+ 7 files changed, 85 insertions(+), 23 deletions(-)
+
+diff --git a/sys/include/sunrpc.h b/sys/include/sunrpc.h
+index 6d8b08852..19c96a950 100644
+--- a/sys/include/sunrpc.h
++++ b/sys/include/sunrpc.h
+@@ -184,6 +184,7 @@ void	sunFmtInstall(SunProg*);
+  * Sun RPC Server
+  */
+ typedef struct SunMsg SunMsg;
++typedef struct SunConn SunConn;
+ typedef struct SunSrv SunSrv;
+ 
+ enum
+@@ -200,6 +201,19 @@ struct SunMsg
+ 	SunProg *pg;
+ 	SunCall *call;
+ 	Channel *creply;	/* chan(SunMsg*) */
++	SunConn *conn;	/* implementation use only */
++};
++
++/* a stream's reply channel: its reader, its writer and each message hold it */
++struct SunConn
++{
++	Ref ref;
++	Channel *creply;
++};
++
++enum
++{
++	SunMaxRecord = 2*1024*1024,	/* longest message taken from a stream */
+ };
+ 
+ struct SunSrv
+@@ -231,6 +245,7 @@ void	sunSrvClose(SunSrv*);
+ 
+ int	sunMsgReply(SunMsg*, SunCall*);
+ int	sunMsgDrop(SunMsg*);
++void	sunConnDrop(SunConn*);
+ int	sunMsgReplyError(SunMsg*, SunStatus);
+ 
+ /*
+diff --git a/sys/src/libsunrpc/client.c b/sys/src/libsunrpc/client.c
+index 94859486c..c8a1940b8 100644
+--- a/sys/src/libsunrpc/client.c
++++ b/sys/src/libsunrpc/client.c
+@@ -76,6 +76,8 @@ netThread(void *v)
+ 			fprint(2, "%.8ux...", n);
+ 		done = n&0x80000000;
+ 		n &= ~0x80000000;
++		if(n > SunMaxRecord-tot)
++			break;
+ 		if(tot == 0){
+ 			p = emalloc(4+n);
+ 			tot = 4;
+@@ -85,6 +87,7 @@ netThread(void *v)
+ 			break;
+ 		tot += n;
+ 		if(done){
++			tot -= 4;
+ 			p[0] = tot>>24;
+ 			p[1] = tot>>16;
+ 			p[2] = tot>>8;
+@@ -97,6 +100,7 @@ netThread(void *v)
+ 	}
+ 	free(p);
+ 	closeioproc(io);
++	sendp(cli->readchan, nil);	/* no more answers */
+ 	while(send(cli->dying, 0) == -1)
+ 		;
+ }
+@@ -150,7 +154,7 @@ static void
+ rpcMuxThread(void *v)
+ {
+ 	uchar *buf, *p, *ep;
+-	int i, n, nout, mout;
++	int i, n, nout, mout, hungup;
+ 	ulong t, xidgen, tag;
+ 	Alt a[5];
+ 	Out *o, **out;
+@@ -160,6 +164,7 @@ rpcMuxThread(void *v)
+ 	cli = v;
+ 	mout = 16;
+ 	nout = 0;
++	hungup = 0;
+ 	out = emalloc(mout*sizeof(out[0]));
+ 	xidgen = truerand();
+ 
+@@ -182,6 +187,13 @@ rpcMuxThread(void *v)
+ 		case 0:	/* o = <-rpcchan */
+ 			if(o == nil)
+ 				goto Done;
++			if(hungup){
++				free(o->p);
++				o->p = nil;
++				strcpy(o->err, "connection closed");
++				sendp(o->creply, 0);
++				break;
++			}
+ 			cli->nsend++;
+ 			/* set xid */
+ 			o->xid = ++xidgen;
+@@ -258,6 +270,19 @@ if(cli->chatty) fprint(2, "resend %lux %lud %lud\n", o->xid, t, o->t);
+ 			break;
+ 
+ 		case 3:	/* buf = <-readchan */
++			if(buf == nil){
++				/* the connection is gone, and with it the calls */
++				hungup = 1;
++				a[3].op = CHANNOP;
++				while(nout > 0){
++					o = out[--nout];
++					free(o->p);
++					o->p = nil;
++					strcpy(o->err, "connection closed");
++					sendp(o->creply, 0);
++				}
++				break;
++			}
+ 			p = buf;
+ 			n = (p[0]<<24)|(p[1]<<16)|(p[2]<<8)|p[3];
+ 			p += 4;
+diff --git a/sys/src/libsunrpc/fd.c b/sys/src/libsunrpc/fd.c
+index e20b9ae47..f89eb677f 100644
+--- a/sys/src/libsunrpc/fd.c
++++ b/sys/src/libsunrpc/fd.c
+@@ -3,11 +3,6 @@
+ #include <thread.h>
+ #include <sunrpc.h>
+ 
+-enum
+-{
+-	MaxRead = 17000,
+-};
+-
+ typedef struct SunMsgFd SunMsgFd;
+ struct SunMsgFd
+ {
+@@ -19,7 +14,7 @@ typedef struct Arg Arg;
+ struct Arg
+ {
+ 	SunSrv *srv;
+-	Channel *creply;
++	SunConn *conn;
+ 	Channel *csync;
+ 	int fd;
+ };
+@@ -45,7 +40,9 @@ sunFdRead(void *v)
+ if(arg.srv->chatty) fprint(2, "%.8ux...", n);
+ 		done = n&0x80000000;
+ 		n &= ~0x80000000;
+-		p = erealloc(p, tot+n);
++		if(n > SunMaxRecord-tot)
++			break;
++		p = erealloc(p, tot+n+1);	/* not 0: an empty record */
+ 		if(readn(arg.fd, p+tot, n) != n)
+ 			break;
+ 		tot += n;
+@@ -53,12 +50,18 @@ if(arg.srv->chatty) fprint(2, "%.8ux...", n);
+ 			msg = emalloc(sizeof(SunMsgFd));
+ 			msg->msg.data = p;
+ 			msg->msg.count = tot;
+-			msg->msg.creply = arg.creply;
++			msg->msg.creply = arg.conn->creply;
++			msg->msg.conn = arg.conn;
++			incref(&arg.conn->ref);
+ 			sendp(arg.srv->crequest, msg);
+ 			p = nil;
+ 			tot = 0;
+ 		}
+ 	}
++	free(p);
++	/* the connection is over: sunFdWrite writes what is left and closes it */
++	chanclose(arg.conn->creply);
++	sunConnDrop(arg.conn);
+ }
+ 
+ static void
+@@ -71,7 +74,7 @@ sunFdWrite(void *v)
+ 
+ 	sendp(arg.csync, 0);
+ 
+-	while((msg = recvp(arg.creply)) != nil){
++	while((msg = recvp(arg.conn->creply)) != nil){
+ 		n = msg->msg.count;
+ 		buf[0] = (n>>24)|0x80;
+ 		buf[1] = n>>16;
+@@ -80,8 +83,18 @@ sunFdWrite(void *v)
+ 		if(write(arg.fd, buf, 4) != 4
+ 		|| write(arg.fd, msg->msg.data, msg->msg.count) != msg->msg.count)
+ 			fprint(2, "sunFdWrite: %r\n");
+-		free(msg->msg.data);
+-		free(msg);
++		sunMsgDrop(&msg->msg);
++	}
++	close(arg.fd);
++	sunConnDrop(arg.conn);
++}
++
++void
++sunConnDrop(SunConn *c)
++{
++	if(decref(&c->ref) == 0){
++		chanfree(c->creply);
++		free(c);
+ 	}
+ }
+ 
+@@ -94,7 +107,9 @@ sunSrvFd(SunSrv *srv, int fd)
+ 	arg->fd = fd;
+ 	arg->srv = srv;
+ 	arg->csync = chancreate(sizeof(void*), 0);
+-	arg->creply = chancreate(sizeof(SunMsg*), 10);
++	arg->conn = emalloc(sizeof(SunConn));
++	arg->conn->creply = chancreate(sizeof(SunMsg*), 10);
++	arg->conn->ref.ref = 2;	/* sunFdRead, sunFdWrite */
+ 
+ 	proccreate(sunFdRead, arg, SunStackSize);
+ 	proccreate(sunFdWrite, arg, SunStackSize);
+diff --git a/sys/src/libsunrpc/net.c b/sys/src/libsunrpc/net.c
+index 3060e2125..9a4c40848 100644
+--- a/sys/src/libsunrpc/net.c
++++ b/sys/src/libsunrpc/net.c
+@@ -26,11 +26,11 @@ sunNetListen(void *v)
+ 		close(lcfd);
+ 		if(fd < 0)
+ 			continue;
+-		if(!sunSrvFd(a->srv, fd))
++		if(sunSrvFd(a->srv, fd) < 0)
+ 			close(fd);
+ 	}
+-	free(a);
+ 	close(a->fd);
++	free(a);
+ }
+ 
+ int
+@@ -39,8 +39,10 @@ sunSrvNet(SunSrv *srv, char *addr)
+ 	Arg *a;
+ 
+ 	a = emalloc(sizeof(Arg));
+-	if((a->fd = announce(addr, a->adir)) < 0)
++	if((a->fd = announce(addr, a->adir)) < 0){
++		free(a);
+ 		return -1;
++	}
+ 	a->srv = srv;
+ 
+ 	proccreate(sunNetListen, a, SunStackSize);
+diff --git a/sys/src/libsunrpc/rpc.c b/sys/src/libsunrpc/rpc.c
+index ee075c57c..41d01b586 100644
+--- a/sys/src/libsunrpc/rpc.c
++++ b/sys/src/libsunrpc/rpc.c
+@@ -471,10 +471,10 @@ sunVarOpaqueUnpack(uchar *a, uchar *ea, uchar **pa, uchar **dat, u32int *ndat, u
+ 	if(sunUint32Unpack(a, ea, &a, ndat) < 0
+ 	|| *ndat > max)
+ 		goto Err;
++	if(*ndat > ea-a || ((*ndat+3)&~3) > ea-a)	/* the first: no overflow in the second */
++		goto Err;
+ 	*dat = a;
+ 	a += (*ndat+3)&~3;
+-	if(a > ea)
+-		goto Err;
+ 	*pa = a;
+ 	return 0;
+ 
+@@ -495,7 +495,7 @@ sunFixedOpaquePack(uchar *a, uchar *ea, uchar **pa, uchar *dat, u32int n)
+ 	uint nn;
+ 
+ 	nn = (n+3)&~3;
+-	if(a+nn > ea)
++	if(n > ea-a || nn > ea-a)
+ 		goto Err;
+ 	memmove(a, dat, n);
+ 	if(nn > n)
+@@ -515,7 +515,7 @@ sunFixedOpaqueUnpack(uchar *a, uchar *ea, uchar **pa, uchar *dat, u32int n)
+ 	uint nn;
+ 
+ 	nn = (n+3)&~3;
+-	if(a+nn > ea)
++	if(n > ea-a || nn > ea-a)
+ 		goto Err;
+ 	memmove(dat, a, n);
+ 	a += nn;
+diff --git a/sys/src/libsunrpc/server.c b/sys/src/libsunrpc/server.c
+index a8cbbf1c7..e92e0a45b 100644
+--- a/sys/src/libsunrpc/server.c
++++ b/sys/src/libsunrpc/server.c
+@@ -181,7 +181,8 @@ sunRpcReplyThread(void *v)
+ 
+ 	while((m = recvp(srv->creply)) != nil){
+ 		/* could record in cache here? */
+-		sendp(m->creply, m);
++		if(sendp(m->creply, m) < 0)	/* the connection is closed */
++			sunMsgDrop(m);
+ 	}	
+ }
+ 
+@@ -268,10 +269,15 @@ sunMsgReply(SunMsg *m, SunCall *c)
+ int
+ sunMsgDrop(SunMsg *m)
+ {
++	SunConn *c;
++
++	c = m->conn;
+ 	free(m->data);
+ 	free(m->call);
+ 	memset(m, 0xFB, sizeof *m);
+ 	free(m);
++	if(c != nil)
++		sunConnDrop(c);
+ 	return 0;
+ }
+ 
+diff --git a/sys/src/libsunrpc/udp.c b/sys/src/libsunrpc/udp.c
+index 8e0697c91..c6f55f1be 100644
+--- a/sys/src/libsunrpc/udp.c
++++ b/sys/src/libsunrpc/udp.c
+@@ -68,8 +68,7 @@ sunUdpWrite(void *v)
+ 		msg->msg.count += Udphdrsize;
+ 		if(write(arg.fd, buf, msg->msg.count) != msg->msg.count)
+ 			fprint(2, "udpWrite: %r\n");
+-		free(msg->msg.data);
+-		free(msg);
++		sunMsgDrop(&msg->msg);
+ 	}
+ }
+ 
+-- 
+2.56.1
+

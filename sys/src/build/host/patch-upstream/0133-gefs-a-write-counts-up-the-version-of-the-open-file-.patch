@@ -1,0 +1,28 @@
+From 8048e7d2b61ee68a6632578e9ea7f62396c07553 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:07 +0100
+Subject: [PATCH] gefs: a write counts up the version of the open file too
+
+statupdate counts qid.vers in the tree, the Dent in memory kept the old one:
+a stat of the open file answered with the version it had before the write.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/gefs/fs.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sys/src/cmd/gefs/fs.c b/sys/src/cmd/gefs/fs.c
+index 8c59acdc6..d564301bb 100644
+--- a/sys/src/cmd/gefs/fs.c
++++ b/sys/src/cmd/gefs/fs.c
+@@ -2520,6 +2520,7 @@ fswrite(Fmsg *m, Amsg **ao)
+ 		f->dent->length = o;
+ 	}
+ 	sbuf[0] |= Owmtime;
++	f->dent->qid.vers++;	/* as statupdate does in the tree */
+ 	f->dent->mtime = nsec();
+ 	PACK64(p, f->dent->mtime);
+ 	p += 8;
+-- 
+2.56.1
+

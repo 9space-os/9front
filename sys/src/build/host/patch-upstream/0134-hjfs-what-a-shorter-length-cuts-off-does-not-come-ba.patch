@@ -1,0 +1,50 @@
+From 91a862b775cebcf327504b43893469eed3ca6a35 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:07 +0100
+Subject: [PATCH] hjfs: what a shorter length cuts off does not come back
+
+A file cut by wstat inside a block kept the rest of that block: grown again
+it showed the old data instead of zeros.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/hjfs/fs1.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/hjfs/fs1.c b/sys/src/cmd/hjfs/fs1.c
+index f5c74147b..1c96fa65a 100644
+--- a/sys/src/cmd/hjfs/fs1.c
++++ b/sys/src/cmd/hjfs/fs1.c
+@@ -752,15 +752,28 @@ trunc(Fs *fs, FLoc *ll, Buf *bd, uvlong size)
+ {
+ 	uvlong blk;
+ 	Dentry *d;
++	Buf *c;
+ 	int a[NINDIRECT];
+ 	uvlong l;
+-	int i, j;
++	int i, j, r;
+ 
+ 	d = getdent(ll, bd);
+ 	if(d == nil)
+ 		return -1;
+ 	if(size >= d->size)
+ 		goto done;
++	r = size % RBLOCK;
++	if(r != 0 && getblk(fs, ll, bd, size / RBLOCK, &blk, GBREAD) > 0){
++		/* what is cut off must not come back when the file grows */
++		if(getblk(fs, ll, bd, size / RBLOCK, &blk, GBWRITE) <= 0)
++			return -1;
++		c = getbuf(fs->d, blk, TRAW, 0);
++		if(c == nil)
++			return -1;
++		memset(c->data + r, 0, RBLOCK - r);
++		c->op |= BDELWRI;
++		putbuf(c);
++	}
+ 	blk = HOWMANY(size);
+ 	while(blk < NDIRECT){
+ 		if(d->db[blk] != 0){
+-- 
+2.56.1
+

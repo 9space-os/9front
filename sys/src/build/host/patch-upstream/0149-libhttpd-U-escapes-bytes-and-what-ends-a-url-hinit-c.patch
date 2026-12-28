@@ -1,0 +1,72 @@
+From 522fcdaac9e574cb9242f41354e163a12985df8c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libhttpd: %U escapes bytes and what ends a url, hinit clears
+ xferenc, 505
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libhttpd/fail.c   |  2 +-
+ sys/src/libhttpd/hio.c    |  1 +
+ sys/src/libhttpd/urlfmt.c | 14 +++++++-------
+ 3 files changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/sys/src/libhttpd/fail.c b/sys/src/libhttpd/fail.c
+index c6e583040..f75fa74cb 100644
+--- a/sys/src/libhttpd/fail.c
++++ b/sys/src/libhttpd/fail.c
+@@ -20,7 +20,7 @@ Error errormsg[] =
+ 		"The object %s is currently inaccessible.<p>Please try again later."},
+ 	[HUnimp]	{"501 Not implemented", "Command not implemented",
+ 		"This server does not implement the %s command."},
+-	[HUnkVers]	{"501 Not Implemented", "Unknown http version",
++	[HUnkVers]	{"505 HTTP Version Not Supported", "Unknown http version",
+ 		"This server does not know how to respond to http version %s."},
+ 	[HBadCont]	{"501 Not Implemented", "Impossible format",
+ 		"This server cannot produce %s in any of the formats your client accepts."},
+diff --git a/sys/src/libhttpd/hio.c b/sys/src/libhttpd/hio.c
+index c6f3a005a..6a121f9d1 100644
+--- a/sys/src/libhttpd/hio.c
++++ b/sys/src/libhttpd/hio.c
+@@ -14,6 +14,7 @@ hinit(Hio *h, int fd, int mode)
+ 	h->hh = nil;
+ 	h->fd = fd;
+ 	h->seek = 0;
++	h->xferenc = 0;
+ 	h->state = mode;
+ 	h->start = h->buf + 16;		/* leave space for chunk length */
+ 	h->stop = h->pos = h->start;
+diff --git a/sys/src/libhttpd/urlfmt.c b/sys/src/libhttpd/urlfmt.c
+index 2ce28acec..413b2d080 100644
+--- a/sys/src/libhttpd/urlfmt.c
++++ b/sys/src/libhttpd/urlfmt.c
+@@ -7,19 +7,19 @@ int
+ hurlfmt(Fmt *f)
+ {
+ 	char buf[HMaxWord*2];
+-	Rune r;
+ 	char *s;
+-	int t;
++	int c, t;
+ 
+ 	s = va_arg(f->args, char*);
+ 	for(t = 0; t < sizeof(buf) - 8; ){
+-		s += chartorune(&r, s);
+-		if(r == 0)
++		c = *s++ & 0xff;
++		if(c == 0)
+ 			break;
+-		if(r <= ' ' || r == '%' || r >= Runeself)
+-			t += snprint(&buf[t], sizeof(buf)-t, "%%%2.2x", r);
++		/* the bytes of the utf; what would end the url in html too */
++		if(c <= ' ' || c >= 0x7f || strchr("%\"<>", c) != nil)
++			t += snprint(&buf[t], sizeof(buf)-t, "%%%2.2x", c);
+ 		else
+-			buf[t++] = r;
++			buf[t++] = c;
+ 	}
+ 	buf[t] = 0;
+ 	return fmtstrcpy(f, buf);
+-- 
+2.56.1
+

@@ -1,0 +1,673 @@
+From 41510c416aa40b78097b373f157b761539d7cc55 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libttf: use after free, damaged fonts, contours that start
+ off the curve
+
+ttfclose read the font after freeing it.  ttfenumchar did not end at a
+character without a glyph, cmap format 6 read behind its table.  A font
+that is cut short gives an error, not a crash or a program without end.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/include/ttf.h     |  1 +
+ sys/src/libttf/cmap.c |  8 ++---
+ sys/src/libttf/glyf.c | 84 ++++++++++++++++++++++++++++++++++---------
+ sys/src/libttf/head.c | 56 ++++++++++++++++++++---------
+ sys/src/libttf/hint.c | 32 ++++++++++++-----
+ sys/src/libttf/impl.h |  3 +-
+ sys/src/libttf/scan.c | 61 ++++++++++++++++++++++---------
+ 7 files changed, 183 insertions(+), 62 deletions(-)
+
+diff --git a/sys/include/ttf.h b/sys/include/ttf.h
+index 560aefe4f..ff9f9d1a2 100644
+--- a/sys/include/ttf.h
++++ b/sys/include/ttf.h
+@@ -87,6 +87,7 @@ struct TTFontU {
+ 	int ref;
+ 
+ 	Biobuf *bin;
++	int eof;	/* ttfunpack was at the end of the file */
+ 
+ 	TTTable *tab;
+ 	u16int ntab;
+diff --git a/sys/src/libttf/cmap.c b/sys/src/libttf/cmap.c
+index fe957c88d..fde303e78 100644
+--- a/sys/src/libttf/cmap.c
++++ b/sys/src/libttf/cmap.c
+@@ -72,7 +72,7 @@ ttfenumchar(TTFont *fx, Rune r, Rune *rp)
+ 				*rp = r;
+ 			return rv;
+ 		}
+-		while(r < p->end){
++		for(; r <= p->end; r++){
+ 			rv = r + p->delta;
+ 			if((p->flags & TTCDELTA16) != 0)
+ 				rv = (u16int) rv;
+@@ -186,7 +186,7 @@ cmap4(TTFontU *f)
+ 	}
+ 	ttfunpack(f, "w6", &ncmap);
+ 	ncmap /= 2;
+-	if(len < 16 + 8 * ncmap){
++	if(ncmap == 0 || len < 16 + 8 * ncmap){
+ 		werrstr("character table too short");
+ 		return -1;
+ 	}
+@@ -250,7 +250,7 @@ cmap6(TTFontU *f)
+ 		return -1;
+ 	f->ncmap = 1;
+ 	f->cmap->start = first;
+-	f->cmap->end = first + len - 1;
++	f->cmap->end = first + cnt - 1;
+ 	f->cmap->tab = mallocz(cnt * sizeof(int), 1);
+ 	if(f->cmap->tab == nil)
+ 		return -1;
+@@ -282,7 +282,7 @@ cmap12(TTFontU *f)
+ 		return -1;
+ 	}
+ 	ttfunpack(f, "l", &ncmap);
+-	if(len < 16 + 12 * ncmap){
++	if(ncmap == 0 || ncmap > (len - 16) / 12){
+ 		werrstr("character table too short");
+ 		return -1;
+ 	}
+diff --git a/sys/src/libttf/glyf.c b/sys/src/libttf/glyf.c
+index 0d8f7324d..4f1940749 100644
+--- a/sys/src/libttf/glyf.c
++++ b/sys/src/libttf/glyf.c
+@@ -73,8 +73,7 @@ emptyglyph(TTFont *fs, int glyph, int render)
+ static TTGlyph *
+ simpglyph(TTFont *fs, int glyph, int nc, int render)
+ {
+-	u16int np;
+-	short x;
++	int np, x;
+ 	u16int len;
+ 	u16int temp16;
+ 	u8int temp8;
+@@ -98,7 +97,12 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
+ 	x = -1;
+ 	for(i = g->ncon; i < nc; i++){
+ 		g->confst[i] = x + 1;
+-		ttfunpack(f, "w", &x);
++		ttfunpack(f, "w", &temp16);
++		if(temp16 < x || temp16 == 0xffff){
++			werrstr("glyph %d: contours out of order", glyph);
++			goto err;
++		}
++		x = temp16;
+ 	}
+ 	g->confst[i] = x + 1;
+ 	g->ncon = nc;
+@@ -111,7 +115,7 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
+ 		goto err;
+ 	Bread(f->bin, g->hint, len);
+ 	
+-	flags = mallocz(np, 1);
++	flags = mallocz(np + 1, 1);
+ 	if(flags == nil)
+ 		goto err;
+ 	for(i = 0; i < np; i++){
+@@ -119,7 +123,7 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
+ 		flags[i] = j;
+ 		if((j & 8) != 0){
+ 			r = Bgetc(f->bin);
+-			while(r-- > 0)
++			while(r-- > 0 && i + 1 < np)
+ 				flags[++i] = j;
+ 		}
+ 	}
+@@ -152,6 +156,10 @@ simpglyph(TTFont *fs, int glyph, int nc, int render)
+ 		case 0x24: ttfunpack(f, "b", &temp8); p->y = lasty += temp8; break;
+ 		}
+ 	}
++	if(f->eof){
++		werrstr("glyph %d: file too short", glyph);
++		goto err;
++	}
+ 	g->pt[np] = (TTPoint){0,0,0};
+ 	g->pt[np+1] = (TTPoint){f->ginfo[glyph].advanceWidth,0,0};
+ 	g->npt = np + 2;
+@@ -167,7 +175,7 @@ err:
+ 	return nil;
+ }
+ 
+-static TTGlyph *getglyph(TTFont *, int, int);
++static TTGlyph *getglyph(TTFont *, int, int, int);
+ 
+ enum {
+ 	ARG_1_AND_2_ARE_WORDS = 1<<0,
+@@ -180,22 +188,48 @@ enum {
+ 	WE_HAVE_INSTRUCTIONS = 1<<8,
+ 	USE_MY_METRICS = 1<<9,
+ 	OVERLAP_COMPOUND = 1<<10,
++
++	MAXDEPTH = 8,		/* components of components */
+ };
+ 
+ static int
+ mergeglyph(TTGlyph *g, TTGlyph *h, int flags, int x, int y, int a, int b, int c, int d, int render)
+ {
+ 	int i, m;
+-	TTPoint *p;
++	TTPoint *p, q;
+ 	TTFont *f;
+ 	int dx, dy;
++	void *v;
+ 
+ 	f = g->font;
+-	g->confst = realloc(g->confst, sizeof(int) * (g->ncon + h->ncon + 1));
++	if(g->npt + h->npt > 0xffff){
++		werrstr("glyph with too many points");
++		return -1;
++	}
++	if((flags & ARGS_ARE_XY_VALUES) == 0){
++		/* h's point y comes to where g's point x is */
++		if((uint)x >= g->npt - 2 || (uint)y >= h->npt - 2){
++			werrstr("no such point in a component");
++			return -1;
++		}
++		q = h->pt[y];
++		dx = ttfrounddiv(q.x * a + q.y * b, 16384);
++		dy = ttfrounddiv(q.x * c + q.y * d, 16384);
++		q = g->pt[x];
++		x = q.x - dx;
++		y = q.y - dy;
++	}
++	v = realloc(g->confst, sizeof(int) * (g->ncon + h->ncon + 1));
++	if(v == nil)
++		return -1;
++	g->confst = v;
+ 	for(i = 1; i <= h->ncon; i++)
+ 		g->confst[g->ncon + i] = g->confst[g->ncon] + h->confst[i];
+ 	g->ncon += h->ncon;
+-	g->pt = realloc(g->pt, sizeof(TTPoint) * (g->npt + h->npt - 2));
++	v = realloc(g->pt, sizeof(TTPoint) * (g->npt + h->npt - 2));
++	if(v == nil)
++		return -1;
++	g->pt = v;
+ 	if((flags & USE_MY_METRICS) == 0){
+ 		memmove(g->pt + g->npt + h->npt - 4, g->pt + g->npt - 2, 2 * sizeof(TTPoint));
+ 		m = h->npt - 2;
+@@ -219,15 +253,17 @@ mergeglyph(TTGlyph *g, TTGlyph *h, int flags, int x, int y, int a, int b, int c,
+ 			}
+ 			p->x += dx;
+ 			p->y += dy;
+-		}else
+-			abort();
++		}else{
++			p->x += x;
++			p->y += y;
++		}
+ 	}
+ 	g->npt += h->npt - 2;
+ 	return 0;
+ }
+ 
+ static TTGlyph *
+-compglyph(TTFont *fs, int glyph, int render)
++compglyph(TTFont *fs, int glyph, int render, int depth)
+ {
+ 	u16int flags, idx;
+ 	int x, y;
+@@ -276,7 +312,7 @@ compglyph(TTFont *fs, int glyph, int render)
+ 			b = c = 0;
+ 		}
+ 		off = Bseek(f->bin, 0, 1);
+-		h = getglyph(fs, idx, render);
++		h = getglyph(fs, idx, render, depth+1);
+ 		if(h == nil){
+ 			ttfputglyph(g);
+ 			return nil;
+@@ -289,7 +325,13 @@ compglyph(TTFont *fs, int glyph, int render)
+ 		ttfputglyph(h);
+ 		Bseek(f->bin, off, 0);
+ 	}while((flags & MORE_COMPONENTS) != 0);
++	if(f->eof){
++		werrstr("glyph %d: file too short", glyph);
++		goto err;
++	}
+ 	g->ptorg = malloc(sizeof(TTPoint) * g->npt);
++	if(g->ptorg == nil)
++		goto err;
+ 	memmove(g->ptorg, g->pt, sizeof(TTPoint) * g->npt);
+ //	g->pt[g->npt - 1].x = g->pt[g->npt - 1].x + 32 & -64;
+ 	if(render && (flags & WE_HAVE_INSTRUCTIONS) != 0){
+@@ -305,7 +347,7 @@ compglyph(TTFont *fs, int glyph, int render)
+ }
+ 
+ static TTGlyph *
+-getglyph(TTFont *fs, int glyph, int render)
++getglyph(TTFont *fs, int glyph, int render, int depth)
+ {
+ 	int i;
+ 	short xmin, ymin, xmax, ymax, nc;
+@@ -313,6 +355,10 @@ getglyph(TTFont *fs, int glyph, int render)
+ 	TTGlyph *g;
+ 	
+ 	f = fs->u;
++	if(depth > MAXDEPTH){
++		werrstr("components nested too deep");
++		return nil;
++	}
+ 	if((uint)glyph >= f->numGlyphs){
+ 		werrstr("no such glyph %d", glyph);
+ 		return nil;
+@@ -323,9 +369,10 @@ getglyph(TTFont *fs, int glyph, int render)
+ 	if(ttfgototable(f, "glyf") < 0)
+ 		return nil;
+ 	Bseek(f->bin, f->ginfo[glyph].loca, 1);
++	f->eof = 0;
+ 	ttfunpack(f, "wwwww", &nc, &xmin, &ymin, &xmax, &ymax);
+ 	if(nc < 0)
+-		g = compglyph(fs, glyph, render);
++		g = compglyph(fs, glyph, render, depth);
+ 	else
+ 		g = simpglyph(fs, glyph, nc, render);
+ 	if(g == nil)
+@@ -358,12 +405,15 @@ ttfgetglyph(TTFont *fs, int glyph, int render)
+ {
+ 	TTGlyph *g;
+ 	
+-	g = getglyph(fs, glyph, render);
++	g = getglyph(fs, glyph, render, 0);
+ 	if(g == nil)
+ 		return nil;
+ 	g->idx = glyph;
+ 	if(render){
+-		ttfscan(g);
++		if(ttfscan(g) < 0){
++			ttfputglyph(g);
++			return nil;
++		}
+ 		g->advanceWidthpx = (g->pt[g->npt - 1].x - g->pt[g->npt - 2].x + 63) / 64;
+ 	}
+ 	setmalloctag(g, getcallerpc(&fs));
+diff --git a/sys/src/libttf/head.c b/sys/src/libttf/head.c
+index cb07424cd..558aeacc2 100644
+--- a/sys/src/libttf/head.c
++++ b/sys/src/libttf/head.c
+@@ -6,6 +6,19 @@
+ #include <ttf.h>
+ #include "impl.h"
+ 
++static int
++get8(TTFontU *f)
++{
++	int c;
++
++	c = Bgetc(f->bin);
++	if(c < 0){
++		f->eof = 1;
++		return 0;
++	}
++	return c;
++}
++
+ void
+ ttfunpack(TTFontU *f, char *p, ...)
+ {
+@@ -20,35 +33,35 @@ ttfunpack(TTFontU *f, char *p, ...)
+ 		switch(*p){
+ 		case 'b':
+ 			p1 = va_arg(va, u8int *);
+-			*p1 = Bgetc(f->bin);
++			*p1 = get8(f);
+ 			break;
+ 		case 'B':
+ 			p4 = va_arg(va, u32int *);
+-			*p4 = Bgetc(f->bin);
++			*p4 = get8(f);
+ 			break;
+ 		case 'w':
+ 			p2 = va_arg(va, u16int *);
+-			*p2 = Bgetc(f->bin) << 8;
+-			*p2 |= Bgetc(f->bin);
++			*p2 = get8(f) << 8;
++			*p2 |= get8(f);
+ 			break;
+ 		case 'W':
+ 			p4 = va_arg(va, u32int *);
+-			*p4 = Bgetc(f->bin) << 8;
+-			*p4 |= Bgetc(f->bin);
++			*p4 = get8(f) << 8;
++			*p4 |= get8(f);
+ 			break;
+ 		case 'S':
+ 			p4 = va_arg(va, u32int *);
+-			*p4 = (char)Bgetc(f->bin) << 8;
+-			*p4 |= Bgetc(f->bin);
++			*p4 = (char)get8(f) << 8;
++			*p4 |= get8(f);
+ 			break;
+ 		case 'l':
+ 			p4 = va_arg(va, u32int *);
+-			*p4 = Bgetc(f->bin) << 24;
+-			*p4 |= Bgetc(f->bin) << 16;
+-			*p4 |= Bgetc(f->bin) << 8;
+-			*p4 |= Bgetc(f->bin);
++			*p4 = get8(f) << 24;
++			*p4 |= get8(f) << 16;
++			*p4 |= get8(f) << 8;
++			*p4 |= get8(f);
+ 			break;
+-		case '.': Bgetc(f->bin); break;
++		case '.': get8(f); break;
+ 		case ' ': break;
+ 		default:
+ 			if(isdigit(*p)){
+@@ -228,10 +241,11 @@ ttfclose(TTFont *f)
+ 	int i;
+ 
+ 	if(f == nil) return;
++	if(f->func != nil)
++		for(i = 0; i < f->u->maxFunctionDefs; i++)
++			free(f->func[i].pgm);
+ 	if(--f->u->ref <= 0)
+ 		ttfcloseu(f->u);
+-	for(i = 0; i < f->u->maxFunctionDefs; i++)
+-		free(f->func[i].pgm);
+ 	free(f->hintstack);
+ 	free(f->func);
+ 	free(f->storage);
+@@ -288,13 +302,19 @@ ttfopen(char *name, int ppem, int)
+ 	if(b == nil)
+ 		return nil;
+ 	u = mallocz(sizeof(TTFontU), 1);
+-	if(u == nil)
++	if(u == nil){
++		Bterm(b);
+ 		return nil;
++	}
+ 	u->bin = b;
+ 	u->nkern = -1;
+ 	if(directory(u) < 0) goto error;
+ 	if(ttfgototable(u, "head") < 0) goto error;
+ 	ttfunpack(u, "16 w W 16 wwww 6 w", &u->flags, &u->emsize, &u->xmin, &u->ymin, &u->xmax, &u->ymax, &u->longloca);
++	if(u->emsize < 16 || u->emsize > 16384){
++		werrstr("%d units per em", u->emsize);
++		goto error;
++	}
+ 	if(ttfgototable(u, "maxp") < 0) goto error;
+ 	ttfunpack(u, "4 wwwwwwwwwwwwww",
+ 		&u->numGlyphs, &u->maxPoints, &u->maxCountours, &u->maxComponentPoints, &u->maxComponentCountours,
+@@ -310,6 +330,10 @@ ttfopen(char *name, int ppem, int)
+ 	if(ttfparsecvt(u) < 0) goto error;
+ 	if(ttfparsecmap(u) < 0) goto error;
+ 	if(ttfparseos2(u) < 0) goto error;
++	if(u->eof){
++		werrstr("file too short");
++		goto error;
++	}
+ 	return ttfscaleu(u, ppem);
+ 
+ error:
+diff --git a/sys/src/libttf/hint.c b/sys/src/libttf/hint.c
+index d7e6a834e..ce22b483b 100644
+--- a/sys/src/libttf/hint.c
++++ b/sys/src/libttf/hint.c
+@@ -35,6 +35,11 @@ static TTGState defstate = {
+ 	.mindist = 64,
+ };
+ 
++enum {
++	MAXLEVEL = 64,		/* calls in calls */
++	MAXINS = 1<<20,		/* a program that runs longer hangs */
++};
++
+ struct Hint {
+ 	TTFont *f;
+ 	TTGlyph *g;
+@@ -42,6 +47,7 @@ struct Hint {
+ 	u32int *stack;
+ 	int sp, nstack;
+ 	int level;
++	int nins;
+ 	char err[ERRMAX];
+ 	jmp_buf jmp;
+ };
+@@ -81,14 +87,16 @@ herror(Hint *h, char *fmt, ...)
+ static void
+ push(Hint *h, u32int w)
+ {
+-	assert(h->sp < h->nstack);
++	if(h->sp >= h->nstack)
++		herror(h, "stack overflow");
+ 	h->stack[h->sp++] = w;
+ }
+ 
+ static u32int
+ pop(Hint *h)
+ {
+-	assert(h->sp > 0);
++	if(h->sp <= 0)
++		herror(h, "stack underflow");
+ 	return h->stack[--h->sp];
+ }
+ 
+@@ -352,8 +360,11 @@ h_fdef(Hint *h)
+ 	i = pop(h);
+ 	if((uint)i >= h->f->u->maxFunctionDefs)
+ 		herror(h, "function identifier out of range");
++	if(h->level > 0)
++		herror(h, "FDEF in a function");
+ 	sp = h->ip;
+ 	skip(h, 0);
++	free(f->func[i].pgm);
+ 	f->func[i].npgm = h->ip - sp;
+ 	f->func[i].pgm = mallocz(f->func[i].npgm, 1);
+ 	if(f->func[i].pgm == nil)
+@@ -565,7 +576,7 @@ h_rs(Hint *h)
+ 	
+ 	n = pop(h);
+ 	if((uint)n >= h->f->u->maxStorage)
+-		herror(h, "RS[%d] out of bounds");
++		herror(h, "RS[%d] out of bounds", n);
+ 	push(h, h->f->storage[n]);
+ }
+ 
+@@ -578,7 +589,7 @@ h_ws(Hint *h)
+ 	v = pop(h);
+ 	n = pop(h);
+ 	if((uint)n >= h->f->u->maxStorage)
+-		herror(h, "WS[%d] out of bounds");
++		herror(h, "WS[%d] out of bounds", n);
+ 	h->f->storage[n] = v;
+ }
+ 
+@@ -1315,6 +1326,8 @@ h_iup(Hint *h)
+ 	TTPoint *p;
+ 	void (*iupp)(Hint *, int, int, int, int);
+ 
++	if(h->g == nil)
++		herror(h, "access to glyph zone from FPGM/CVT");
+ 	iupp = (h->ip[-1] & 1) != 0 ? iup1 : iup0;
+ 	for(i = 0; i < h->g->ncon; i++){
+ 		t0 = t1 = -1;
+@@ -1618,12 +1631,15 @@ pointfmt(Fmt *f)
+ static void
+ run(Hint *h)
+ {
++	if(h->level > MAXLEVEL)
++		herror(h, "calls nested too deep");
+ 	while(h->ip < h->ehint){
+ 		if(debug) debugprint(h, 0);
++		if(++h->nins > MAXINS)
++			herror(h, "hint program does not end");
+ 		if(itable[*h->ip] == nil)
+-			sysfatal("unknown hint instruction %#.2x", *h->ip);
+-		else
+-			itable[*h->ip++](h);
++			herror(h, "unknown hint instruction %#.2x", *h->ip);
++		itable[*h->ip++](h);
+ 	}
+ }
+ 
+@@ -1639,7 +1655,7 @@ runpg(TTFont *f, TTGlyph *g, uchar *buf, int n)
+ 	}
+ 	memset(&h, 0, sizeof(Hint));
+ 	if(setjmp(h.jmp) != 0){
+-		errstr(h.err, sizeof(h.err));
++		werrstr("%s", h.err);
+ 		return -1;
+ 	}
+ 	h.g = g;
+diff --git a/sys/src/libttf/impl.h b/sys/src/libttf/impl.h
+index 04581f705..0df0abd49 100644
+--- a/sys/src/libttf/impl.h
++++ b/sys/src/libttf/impl.h
+@@ -13,5 +13,6 @@ int ttfparsecmap(TTFontU *);
+ int ttfrunfpgm(TTFont *);
+ int ttfruncvt(TTFont *);
+ void ttfunpack(TTFontU *, char *, ...);
+-void ttfscan(TTGlyph *);
++int ttfscan(TTGlyph *);
++TTPoint ttfcontour(TTGlyph *, int, int *);
+ void ttffreebitmap(TTBitmap *);
+diff --git a/sys/src/libttf/scan.c b/sys/src/libttf/scan.c
+index d512eb556..9d09d8004 100644
+--- a/sys/src/libttf/scan.c
++++ b/sys/src/libttf/scan.c
+@@ -10,6 +10,7 @@ typedef struct TTLine TTLine;
+ enum {
+ 	LINEBLOCK = 32,
+ 	PTBLOCK = 64,
++	MAXPX = 1<<13,		/* pixels of a glyph in each direction */
+ };
+ 
+ struct TTLine {
+@@ -43,11 +44,11 @@ struct Scan {
+ static void
+ dobezier(Scan *s, TTPoint p, TTPoint q, TTPoint r)
+ {
+-	vlong m, n;
++	double m, n;	/* m*m of a large glyph is more than a vlong */
+ 	TTLine *l;
+ 
+-	m = (vlong)(q.x - p.x) * (r.y - p.y) - (vlong)(q.y - p.y) * (r.x - p.x);
+-	n = (vlong)(r.x - p.x) * (r.x - p.x) + (vlong)(r.y - p.y) * (r.y - p.y);
++	m = (double)(q.x - p.x) * (r.y - p.y) - (double)(q.y - p.y) * (r.x - p.x);
++	n = (double)(r.x - p.x) * (r.x - p.x) + (double)(r.y - p.y) * (r.y - p.y);
+ 	if(m * m > 4 * n){
+ 		dobezier(s, p, (TTPoint){(p.x+q.x+1)/2, (p.y+q.y+1)/2, 0}, (TTPoint){(p.x+2*q.x+r.x+2)/4, (p.y+2*q.y+r.y+2)/4, 0});
+ 		dobezier(s, (TTPoint){(p.x+2*q.x+r.x+2)/4, (p.y+2*q.y+r.y+2)/4, 0}, (TTPoint){(r.x+q.x+1)/2, (r.y+q.y+1)/2, 0}, r);
+@@ -327,11 +328,35 @@ vscan(Scan *s)
+ 	}
+ }
+ 	
+-void
++/*
++ * the point contour i starts at, and in *jp the index before the next one.
++ * a contour may start with a point that is not on the curve: then the last
++ * one is the start, or the middle of the two when that is not on it either.
++ */
++TTPoint
++ttfcontour(TTGlyph *g, int i, int *jp)
++{
++	TTPoint p, q;
++
++	*jp = g->confst[i];
++	p = g->pt[g->confst[i]];
++	if((p.flags & 1) != 0)
++		return p;
++	--*jp;
++	q = g->pt[g->confst[i+1]-1];
++	if((q.flags & 1) == 0){
++		q.x = (p.x + q.x) / 2;
++		q.y = (p.y + q.y) / 2;
++		q.flags |= 1;
++	}
++	return q;
++}
++
++int
+ ttfscan(TTGlyph *g)
+ {
+ 	int i, j, c;
+-	TTPoint p, q, r;
++	TTPoint p, q, r, start;
+ 	Scan s;
+ 
+ 	memset(&s, 0, sizeof(s));
+@@ -357,9 +382,14 @@ ttfscan(TTGlyph *g)
+ //	s.height = g->font->ascentpx + g->font->descentpx;
+ 	s.width = -g->xminpx + g->xmaxpx;
+ 	s.height = -g->yminpx + g->ymaxpx;
++	if(s.width < 0 || s.width > MAXPX || s.height < 0 || s.height > MAXPX){
++		werrstr("glyph of %dx%d pixels", s.width, s.height);
++		return -1;
++	}
+ 	s.stride = s.width + 7 >> 3;
+-	s.bit = mallocz(s.height * s.stride, 1);
+-	assert(s.bit != nil);
++	s.bit = mallocz(s.height * s.stride + 1, 1);
++	if(s.bit == nil)
++		return -1;
+ 	for(i = 0; i < g->npt; i++){
+ 		g->pt[i].x -= g->xminpx * 64;
+ 		g->pt[i].y -= g->yminpx * 64;
+@@ -367,15 +397,14 @@ ttfscan(TTGlyph *g)
+ 	}
+ 	for(i = 0; i < g->ncon; i++){
+ 		if(g->confst[i] + 1 >= g->confst[i+1]) continue;
+-		p = g->pt[g->confst[i]];
+-		assert((p.flags & 1) != 0);
+-		for(j = g->confst[i]; j++ < g->confst[i+1]; ){
++		p = start = ttfcontour(g, i, &j);
++		while(j++ < g->confst[i+1]){
+ 			if(j < g->confst[i+1] && (g->pt[j].flags & 1) == 0)
+ 				q = g->pt[j++];
+ 			else
+ 				q = p;
+ 			if(j >= g->confst[i+1])
+-				r = g->pt[g->confst[i]];
++				r = start;
+ 			else{
+ 				r = g->pt[j];
+ 				if((g->pt[j].flags & 1) == 0){
+@@ -404,6 +433,7 @@ ttfscan(TTGlyph *g)
+ 	g->width = s.width;
+ 	g->height = s.height;
+ 	g->stride = s.stride;
++	return 0;
+ }
+ 
+ int
+@@ -412,7 +442,7 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
+ 	float offy, scale;
+ 	float *nf;
+ 	int n, j;
+-	TTPoint p, q, r;
++	TTPoint p, q, r, start;
+ 
+ 	if((uint)i >= g->ncon)
+ 		return 0;
+@@ -430,7 +460,7 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
+ 		scale = 1.0f * g->font->ppem / g->font->u->emsize;
+ 		offy = 0;
+ 	}
+-	p = g->pt[g->confst[i]];
++	p = start = ttfcontour(g, i, &j);
+ 	n = 1;
+ 	if(fp != nil){
+ 		*fp = malloc(2 * sizeof(float));
+@@ -438,14 +468,13 @@ ttfgetcontour(TTGlyph *g, int i, float **fp, int *np)
+ 		(*fp)[0] = p.x * scale;
+ 		(*fp)[1] = p.y * scale + offy;
+ 	}
+-	assert((p.flags & 1) != 0);
+-	for(j = g->confst[i]; j++ < g->confst[i+1]; ){
++	while(j++ < g->confst[i+1]){
+ 		if(j < g->confst[i+1] && (g->pt[j].flags & 1) == 0)
+ 			q = g->pt[j++];
+ 		else
+ 			q = p;
+ 		if(j >= g->confst[i+1])
+-			r = g->pt[g->confst[i]];
++			r = start;
+ 		else{
+ 			r = g->pt[j];
+ 			if((g->pt[j].flags & 1) == 0){
+-- 
+2.56.1
+

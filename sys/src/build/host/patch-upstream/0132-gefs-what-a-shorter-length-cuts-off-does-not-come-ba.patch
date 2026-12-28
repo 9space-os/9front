@@ -1,0 +1,90 @@
+From 817d3b0c826086cb3fa3cb2bc1b21f01f205c4ef Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:07 +0100
+Subject: [PATCH] gefs: what a shorter length cuts off does not come back
+
+A file cut by wstat inside a block kept the rest of that block: grown again
+it showed the old data instead of zeros. The blocks behind it were never freed either: fswstat cleared from the new length
+on, while the keys are at whole blocks. It clears from the next whole block
+now and writes the last block it keeps anew, its end zeroed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/gefs/fs.c | 28 +++++++++++++++++++++++++---
+ 1 file changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/sys/src/cmd/gefs/fs.c b/sys/src/cmd/gefs/fs.c
+index 8845bc342..8c59acdc6 100644
+--- a/sys/src/cmd/gefs/fs.c
++++ b/sys/src/cmd/gefs/fs.c
+@@ -536,7 +536,10 @@ writeb(Fid *f, Msg *m, Bptr *ret, char *s, vlong o, vlong n, vlong sz)
+ 	}
+ 	if(fo+n > Blksz)
+ 		n = Blksz-fo;
+-	memcpy(b->buf+fo, s, n);
++	if(s != nil)
++		memcpy(b->buf+fo, s, n);
++	else
++		memset(b->buf+fo, 0, n);
+ 	if(t == nil){
+ 		if(fo > 0)
+ 			memset(b->buf, 0, fo);
+@@ -1592,7 +1595,7 @@ fsstat(Fmsg *m)
+ static void
+ fswstat(Fmsg *m, Amsg **ao)
+ {
+-	char rnbuf[Kvmax], opbuf[Kvmax], upbuf[Upksz];
++	char rnbuf[Kvmax], opbuf[Kvmax], upbuf[Upksz], dkbuf[Offksz], dvbuf[Ptrsz];
+ 	char *p, *e, strs[65535];
+ 	int op, nm, rename, nulldir;
+ 	vlong oldlen;
+@@ -1600,11 +1603,14 @@ fswstat(Fmsg *m, Amsg **ao)
+ 	Fcall r;
+ 	Dent *de;
+ 	Msg mb[4];
++	char kvbuf[Kvmax];
++	Bptr bp;
+ 	Xdir n;
+ 	Dir d;
+ 	Tree *t;
+ 	Fid *f;
+ 	Key k;
++	Kvp kv;
+ 	User *u;
+ 
+ 	rename = 0;
+@@ -1661,7 +1667,8 @@ fswstat(Fmsg *m, Amsg **ao)
+ 					rsleep(&de->truncrz);
+ 			}
+ 			if(d.length < de->length){
+-				*ao = amtrunc(AOclear, f, de, d.length);
++				/* whole blocks; the end of the last one kept is zeroed below */
++				*ao = amtrunc(AOclear, f, de, (d.length + Blksz-1) & ~(vlong)(Blksz-1));
+ 				if(waserror()){
+ 					freeamsg(*ao);
+ 					*ao = nil;
+@@ -1797,6 +1804,21 @@ fswstat(Fmsg *m, Amsg **ao)
+ 		mb[nm].nv = p - opbuf;
+ 		nm++;
+ 	}
++	if(n.length < de->length && (n.length & (Blksz-1)) != 0){
++		/* what is cut off must not come back when the file grows */
++		PACK64(dkbuf+1, f->qpath);
++		PACK64(dkbuf+9, n.length & ~(vlong)(Blksz-1));
++		dkbuf[0] = Kdat;
++		mb[nm].op = Oinsert;
++		mb[nm].k = dkbuf;
++		mb[nm].nk = sizeof(dkbuf);
++		mb[nm].v = dvbuf;
++		mb[nm].nv = sizeof(dvbuf);
++		if(btlookup(t, &mb[nm].Key, &kv, kvbuf, sizeof(kvbuf))){
++			writeb(f, &mb[nm], &bp, nil, n.length, Blksz - (n.length & (Blksz-1)), de->length);
++			nm++;
++		}
++	}
+ 	assert(nm <= nelem(mb));
+ 	upsert(f->mnt, mb, nm);
+ 
+-- 
+2.56.1
+

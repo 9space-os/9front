@@ -1,0 +1,84 @@
+From 26e6d6607afdb182eb60cd17e289d74d7cd13e02 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:07 +0100
+Subject: [PATCH] dossrv: truncfile keeps the last cluster and ends the chain
+ there
+
+It freed the last cluster still needed when no more than a sector of it was
+in use (a file cut to 100 bytes lost its only one), and the last cluster kept
+still pointed at a freed one. The rest of the last cluster is zeroed as well:
+grown again the file showed what had been cut off.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/dossrv/dossubs.c | 38 ++++++++++++++++++++++++++----------
+ 1 file changed, 28 insertions(+), 10 deletions(-)
+
+diff --git a/sys/src/cmd/dossrv/dossubs.c b/sys/src/cmd/dossrv/dossubs.c
+index 40e20eb41..4e5ab6374 100644
+--- a/sys/src/cmd/dossrv/dossubs.c
++++ b/sys/src/cmd/dossrv/dossubs.c
+@@ -1051,25 +1051,26 @@ truncfile(Xfile *f, vlong length)
+ 	Dosbpb *bp = xf->ptr;
+ 	Dosptr *dp = f->ptr;
+ 	Dosdir *d = dp->d;
+-	long clust, next;
+-	vlong n;
++	Iosect *p;
++	long clust, next, keep, i, isect;
++	vlong addr;
++	int o, c;
+ 
+ 	if(length > MAXFILELEN)
+ 		return -1;
+ 
++	c = bp->clustsize*xf->sectsize;
++	keep = (length+c-1)/c;	/* clusters */
+ 	mlock(bp);
+ 	clust = getstart(xf, d);
+-	n = length;
+-	if(n <= 0)
++	if(keep == 0)
+ 		putstart(xf, d, 0);
+-	else
+-		n -= xf->sectsize;
+-	while(clust > 0){
++	for(i = 0; clust > 0; i++){
+ 		next = getfat(xf, clust);
+-		if(n <= 0)
++		if(i >= keep)
+ 			putfat(xf, clust, 0);
+-		else
+-			n -= bp->clustsize*xf->sectsize;
++		else if(i == keep-1 && next > 0)
++			putfat(xf, clust, 0xffffffff);
+ 		clust = next;
+ 	}
+ 	unmlock(bp);
+@@ -1077,6 +1078,23 @@ truncfile(Xfile *f, vlong length)
+ 	dp->iclust = 0;
+ 	dp->clust = 0;
+ 	dp->p->flags |= BMOD;
++
++	/* the last cluster's rest: what is cut off must not come back when the file grows */
++	o = length%xf->sectsize;
++	for(isect = length/xf->sectsize; o != 0 || isect%bp->clustsize != 0; isect++){
++		addr = fileaddr(f, isect, 0);
++		if(addr < 0)
++			break;
++		p = o != 0 ? getsect(xf, addr) : getosect(xf, addr);
++		if(p == nil)
++			return -1;
++		if(o == 0)
++			p->flags = 0;
++		memset(p->iobuf+o, 0, xf->sectsize-o);
++		p->flags |= BMOD;
++		putsect(p);
++		o = 0;
++	}
+ 	return 0;
+ }
+ 
+-- 
+2.56.1
+

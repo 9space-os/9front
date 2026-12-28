@@ -1,0 +1,41 @@
+From be4f8fcadd57d367f93a38d5bd2e919e7acd0a4a Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 20:16:08 +0100
+Subject: [PATCH] dossrv: no directory is opened for writing, wstat does not
+ change DMDIR
+
+open(5) and stat(5) say so; a directory opened for writing could be
+overwritten as a file.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/dossrv/dosfs.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/cmd/dossrv/dosfs.c b/sys/src/cmd/dossrv/dosfs.c
+index 9dae676dc..ebe0a6262 100644
+--- a/sys/src/cmd/dossrv/dosfs.c
++++ b/sys/src/cmd/dossrv/dosfs.c
+@@ -236,7 +236,7 @@ ropen(void)
+ 		/* fall through */
+ 	case OWRITE:
+ 		omode |= Owrite;
+-		if(attr & DRONLY){
++		if(attr & (DRONLY|DDIR)){	/* no directory is written: open(5) */
+ 			errno = Eperm;
+ 			goto out;
+ 		}
+@@ -782,6 +782,10 @@ rwstat(void)
+ 	 * requires setting DMEXCL (system file).
+ 	 */
+ 	if(wdir.mode != ~0){
++		if((dir.mode^wdir.mode) & DMDIR){
++			errno = Eperm;
++			goto out;
++		}
+ 		if((wdir.mode & 7) != ((wdir.mode >> 3) & 7)
+ 		|| (wdir.mode & 7) != ((wdir.mode >> 6) & 7)){
+ 			errno = Eperm;
+-- 
+2.56.1
+

@@ -1,0 +1,42 @@
+From 2dee7e43a679a0a9d451143b5993d8f321cd739c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:26 +0100
+Subject: [PATCH] libfis, sdodin: keep the last characters of what a drive says
+
+idmove and frmove moved too little when a string starts with blanks.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/pc/sdodin.c | 2 +-
+ sys/src/libfis/fis.c  | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/9/pc/sdodin.c b/sys/src/9/pc/sdodin.c
+index eea9931ed..33bfeccad 100644
+--- a/sys/src/9/pc/sdodin.c
++++ b/sys/src/9/pc/sdodin.c
+@@ -2038,7 +2038,7 @@ frmove(char *p, uchar *c, int n)
+ 	p = op;
+ 	while(*p == ' ')
+ 		p++;
+-	memmove(op, p, n - (e - p));
++	memmove(op, p, op + n + 1 - p);
+ }
+ 
+ static void
+diff --git a/sys/src/libfis/fis.c b/sys/src/libfis/fis.c
+index 7d4f98bd5..3c67b55a6 100644
+--- a/sys/src/libfis/fis.c
++++ b/sys/src/libfis/fis.c
+@@ -361,7 +361,7 @@ idmove(char *p, ushort *u, int n)
+ 	p = op;
+ 	while(*p == ' ')
+ 		p++;
+-	memmove(op, p, n - (e - p));
++	memmove(op, p, op + n + 1 - p);
+ }
+ 
+ char*
+-- 
+2.56.1
+

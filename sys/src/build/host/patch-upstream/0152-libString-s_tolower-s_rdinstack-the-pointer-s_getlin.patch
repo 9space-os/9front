@@ -1,0 +1,133 @@
+From 060c9def2c7f83e048ed9164e94486a4dc45f6e6 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libString: s_tolower, s_rdinstack, the pointer s_getline
+ returns
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/man/2/string                | 30 ++++++++++++++++++++++++------
+ sys/src/libString/s_getline.c   |  8 ++++----
+ sys/src/libString/s_rdinstack.c |  2 +-
+ sys/src/libString/s_tolower.c   |  2 +-
+ 4 files changed, 30 insertions(+), 12 deletions(-)
+
+diff --git a/sys/man/2/string b/sys/man/2/string
+index ffae39bf3..f8041a518 100644
+--- a/sys/man/2/string
++++ b/sys/man/2/string
+@@ -1,6 +1,6 @@
+ .TH STRING 2
+ .SH NAME
+-s_alloc, s_append, s_array, s_copy, s_error, s_free, s_incref, s_memappend, s_nappend, s_new, s_newalloc, s_parse, s_reset, s_restart, s_terminate, s_tolower, s_putc, s_unique, s_grow, s_read, s_read_line, s_getline \- extensible strings
++s_alloc, s_append, s_array, s_copy, s_error, s_free, s_incref, s_memappend, s_nappend, s_new, s_newalloc, s_parse, s_reset, s_restart, s_terminate, s_tolower, s_putc, s_unique, s_grow, s_read, s_read_line, s_getline, s_allocinstack, s_rdinstack, s_freeinstack \- extensible strings
+ .SH SYNOPSIS
+ .B #include <u.h>
+ .br
+@@ -71,6 +71,15 @@ char*	s_read_line(Biobuf *b, String *s)
+ .br
+ .B
+ char*	s_getline(Biobuf *b, String *s)
++.br
++.B
++Sinstack*	s_allocinstack(char *file)
++.br
++.B
++char*	s_rdinstack(Sinstack *sp, String *s)
++.br
++.B
++void		s_freeinstack(Sinstack *sp)
+ .SH DESCRIPTION
+ .PP
+ These routines manipulate extensible strings.  
+@@ -225,11 +234,20 @@ The string is null terminated.
+ reads up to the next newline and returns
+ a pointer to the beginning of the bytes read.  Leading
+ spaces and tabs and the trailing newline are all discarded.
+-.I S_getline
+-will recursively read through files included with
+-.B #include
+-and discard all other lines beginning with
+-.BR # .
++Empty lines and lines beginning with
++.B #
++are skipped, and a backslash before a newline continues the line.
++.PP
++.I S_rdinstack
++reads lines the same way from
++.IR file ,
++which
++.I s_allocinstack
++opens, and in addition continues in the file named by a line
++.BI "#include " name\f1.
++Files nest at most 32 deep; more ends the program.
++.I S_freeinstack
++closes the files and frees the stack.
+ .SH SOURCE
+ .B /sys/src/libString
+ .SH SEE ALSO
+diff --git a/sys/src/libString/s_getline.c b/sys/src/libString/s_getline.c
+index fbd57f672..c6a438e6d 100644
+--- a/sys/src/libString/s_getline.c
++++ b/sys/src/libString/s_getline.c
+@@ -14,7 +14,7 @@ extern char *
+ s_getline(Biobuf *fp, String *to)
+ {
+ 	int c;
+-	int len=0;
++	long start;
+ 
+ 	s_terminate(to);
+ 
+@@ -46,12 +46,12 @@ s_getline(Biobuf *fp, String *to)
+ 	}
+ 
+ 	/* gather up a line */
++	start = to->ptr - to->base;	/* s_putc may move the string */
+ 	for(;;) {
+-		len++;
+ 		switch(c) {
+ 		case -1:
+ 			s_terminate(to);
+-			return len ? to->ptr-len : 0;
++			return to->base + start;
+ 		case '\\':
+ 			c = Bgetc(fp);
+ 			if (c != '\n') {
+@@ -61,7 +61,7 @@ s_getline(Biobuf *fp, String *to)
+ 			break;
+ 		case '\n':
+ 			s_terminate(to);
+-			return len ? to->ptr-len : 0;
++			return to->base + start;
+ 		default:
+ 			s_putc(to, c);
+ 			break;
+diff --git a/sys/src/libString/s_rdinstack.c b/sys/src/libString/s_rdinstack.c
+index b202bb6d7..a260467c5 100644
+--- a/sys/src/libString/s_rdinstack.c
++++ b/sys/src/libString/s_rdinstack.c
+@@ -114,7 +114,7 @@ s_rdinstack(Sinstack *sp, String *to)
+ 			p += 8;
+ 
+ 			/* sanity (and looping) */
+-			if(sp->depth >= nelem(sp->fp))
++			if(sp->depth+1 >= nelem(sp->fp))
+ 				sysfatal("s_recgetline: includes too deep");
+ 
+ 			/* skip white */
+diff --git a/sys/src/libString/s_tolower.c b/sys/src/libString/s_tolower.c
+index 4eb4bb861..1b9a95dbc 100644
+--- a/sys/src/libString/s_tolower.c
++++ b/sys/src/libString/s_tolower.c
+@@ -9,6 +9,6 @@ s_tolower(String *sp)
+ {
+ 	char *cp;
+ 
+-	for(cp=sp->ptr; *cp; cp++)
++	for(cp=sp->base; *cp; cp++)
+ 		*cp = tolower(*cp);
+ }
+-- 
+2.56.1
+

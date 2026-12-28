@@ -1,0 +1,32 @@
+From 89fb4bea2d5330ccf2621e18d1333ceff9fec789 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 22:00:32 +0100
+Subject: [PATCH] devtls: a close notify stays the end, not an error
+
+tls(3): after a close notify all future reads end with "tls hungup". Only the
+first did: tlsrecread's error handler then set the state to Error over
+RemoteClosed, and the next read said "tls error", as after an attack.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/9/port/devtls.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/sys/src/9/port/devtls.c b/sys/src/9/port/devtls.c
+index e1d2c22cc..3351bf2bd 100644
+--- a/sys/src/9/port/devtls.c
++++ b/sys/src/9/port/devtls.c
+@@ -792,7 +792,9 @@ if(tr->debug)pprint("consumed %d header\n", RecHdrLen);
+ 	if(waserror()){
+ 		if(b != nil)
+ 			freeb(b);
+-		tlsError(tr, "channel error");
++		/* a close notify is the end, no error: later reads say hungup too */
++		if((tr->state & (SRClose|SClosed)) == 0)
++			tlsError(tr, "channel error");
+ 		nexterror();
+ 	}
+ 	b = qgrab(&tr->unprocessed, len);
+-- 
+2.56.1
+

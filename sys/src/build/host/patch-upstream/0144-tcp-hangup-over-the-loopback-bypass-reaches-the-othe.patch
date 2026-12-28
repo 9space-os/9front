@@ -1,0 +1,47 @@
+From 9cd8e8b25267d069d45660ecc777e286654dc97b Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 22:00:39 +0100
+Subject: [PATCH] tcp: hangup over the loopback bypass reaches the other side
+
+tcphangup sends a reset, but not while the two ends bypass the segments, and
+told nobody: a read at the other end waited forever. Its read queue is hung up
+now, as tcpclose does, with the error a reset gives.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/man/3/ip       | 3 ++-
+ sys/src/9/ip/tcp.c | 4 ++++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/sys/man/3/ip b/sys/man/3/ip
+index 66a8ceb7e..3f3b0298d 100644
+--- a/sys/man/3/ip
++++ b/sys/man/3/ip
+@@ -796,7 +796,8 @@ files support the following additional messages:
+ .PD
+ .TP
+ .B hangup
+-close down this TCP connection
++close down this TCP connection;
++the other side's next read fails
+ .TP
+ .B close
+ graceful hangup
+diff --git a/sys/src/9/ip/tcp.c b/sys/src/9/ip/tcp.c
+index 2c816fee9..dd96b0b05 100644
+--- a/sys/src/9/ip/tcp.c
++++ b/sys/src/9/ip/tcp.c
+@@ -1377,6 +1377,10 @@ tcphangup(Conv *s)
+ 			panic("tcphangup: version %d", s->ipversion);
+ 		}
+ 		qlock(s);
++	} else if(tcb->bypass != nil) {
++		/* no segment tells the other side: a reader there would wait forever */
++		if(((Tcpctl*)tcb->bypass->ptcl)->bypass == s)
++			qhangup(tcb->bypass->rq, Econrefused);
+ 	}
+ 	localclose(s, nil);
+ 	return nil;
+-- 
+2.56.1
+

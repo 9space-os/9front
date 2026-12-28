@@ -1,0 +1,32 @@
+From 801b90ab60b2862f05120a40d127a3c58057388e Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 28 Dec 2026 01:41:16 +0100
+Subject: [PATCH] libbin: the first allocation of a block is aligned on 32 bit
+ too
+
+The body lies 20 bytes behind the pointer of malloc there.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libbin/bin.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/libbin/bin.c b/sys/src/libbin/bin.c
+index 323a2f9b7..106c9aad0 100644
+--- a/sys/src/libbin/bin.c
++++ b/sys/src/libbin/bin.c
+@@ -39,8 +39,9 @@ mkbin(Bin *bin, ulong size)
+ 	b->total = 0;
+ 	if(bin != nil)
+ 		b->total = bin->total + bin->pos - (uintptr)bin->body;
+-	b->pos = (uintptr)b->body;
+-	b->end = b->pos + size;
++	/* on 32 bit body is not aligned; size is twice what is asked for */
++	b->pos = ((uintptr)b->body + (StructAlign - 1)) & ~(StructAlign - 1);
++	b->end = (uintptr)b->body + size;
+ 	return b;
+ }
+ 
+-- 
+2.56.1
+

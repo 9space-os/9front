@@ -1,0 +1,61 @@
+From 3d4372dae60acf4cec29a127ed95c66454f3f24e Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 28 Dec 2026 01:41:37 +0100
+Subject: [PATCH] libmach: ELF64 executables of arm64, say what is wrong with
+ others
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libmach/executable.c | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/libmach/executable.c b/sys/src/libmach/executable.c
+index bb1bb9a6c..9250ed028 100644
+--- a/sys/src/libmach/executable.c
++++ b/sys/src/libmach/executable.c
+@@ -584,8 +584,10 @@ elf64dotout(int fd, Fhdr *fp, ExecHdr *hp)
+ 	ep->type = swab(ep->type);
+ 	ep->machine = swab(ep->machine);
+ 	ep->version = swal(ep->version);
+-	if(ep->type != EXEC || ep->version != CURRENT)
++	if(ep->type != EXEC || ep->version != CURRENT){
++		werrstr("not an ELF executable: type %d version %d", ep->type, (int)ep->version);
+ 		return 0;
++	}
+ 	ep->elfentry = swav(ep->elfentry);
+ 	ep->phoff = swav(ep->phoff);
+ 	ep->shoff = swav(ep->shoff);
+@@ -601,12 +603,18 @@ elf64dotout(int fd, Fhdr *fp, ExecHdr *hp)
+ 	fp->hdrsz = (ep->ehsize+ep->phnum*ep->phentsize+16)&~15;
+ 	switch(ep->machine) {
+ 	default:
++		werrstr("unknown ELF64 machine %d", ep->machine);
+ 		return 0;
+ 	case AMD64:
+ 		mach = &mamd64;
+ 		fp->type = FAMD64;
+ 		fp->name = "amd64 ELF64 executable";
+ 		break;
++	case ARM64:
++		mach = &marm64;
++		fp->type = FARM64;
++		fp->name = "arm64 ELF64 executable";
++		break;
+ 	case POWER64:
+ 		mach = &mpower64;
+ 		fp->type = FPOWER64;
+@@ -704,8 +712,10 @@ elf32dotout(int fd, Fhdr *fp, ExecHdr *hp)
+ 	ep->shentsize = swab(ep->shentsize);
+ 	ep->shnum = swab(ep->shnum);
+ 	ep->shstrndx = swab(ep->shstrndx);
+-	if(ep->type != EXEC || ep->version != CURRENT)
++	if(ep->type != EXEC || ep->version != CURRENT){
++		werrstr("not an ELF executable: type %d version %d", ep->type, (int)ep->version);
+ 		return 0;
++	}
+ 
+ 	/* we could definitely support a lot more machines here */
+ 	fp->magic = ELF_MAG;
+-- 
+2.56.1
+

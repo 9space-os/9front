@@ -1,0 +1,243 @@
+From f0a303e1ded194d7a5343ec9c1e0e97eacfe1a0f Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:36:13 +0100
+Subject: [PATCH] libstdio, ape: scanf gives 0 when the input does not match
+
+It gave EOF, as for no input at all.  %.0f of 0.5 passed a constant to
+freedtoa.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/ape/lib/ap/stdio/vfscanf.c | 32 +++++++++++++++++++++++-------
+ sys/src/libstdio/vfprintf.c        |  5 +++--
+ sys/src/libstdio/vfscanf.c         | 32 +++++++++++++++++++++++-------
+ 3 files changed, 53 insertions(+), 16 deletions(-)
+
+diff --git a/sys/src/ape/lib/ap/stdio/vfscanf.c b/sys/src/ape/lib/ap/stdio/vfscanf.c
+index ac09b86ea..c74eaceb1 100644
+--- a/sys/src/ape/lib/ap/stdio/vfscanf.c
++++ b/sys/src/ape/lib/ap/stdio/vfscanf.c
+@@ -62,7 +62,7 @@ static const char *fmtp;
+ 
+ int vfscanf(FILE *f, const char *s, va_list args)
+ {
+-	int c, width, type, store;
++	int c, r, width, type, store;
+ 	nread=0;
+ 	ncvt=0;
+ 	fmtp=s;
+@@ -107,8 +107,10 @@ int vfscanf(FILE *f, const char *s, va_list args)
+ 			fmtp++;
+ 		}
+ 		if(!icvt[*fmtp]) goto NonSpecial;
+-		if(!(*icvt[*fmtp])(f, &args, store, width, type))
+-			return ncvt?ncvt:EOF;
++		/* 0: the input does not match; -1: there is none */
++		r=(*icvt[*fmtp])(f, &args, store, width, type);
++		if(r<=0)
++			return ncvt || r==0?ncvt:EOF;
+ 		if(*fmtp=='\0') break;
+ 		if(store) ncvt++;
+ 	}
+@@ -152,6 +154,10 @@ icvt_fixed(FILE *f, va_list *args,
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -280,6 +286,10 @@ icvt_f(FILE *f, va_list *args, int store, int width, int type)
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -333,6 +343,10 @@ icvt_s(FILE *f, va_list *args, int store, int width, int)
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -341,7 +355,7 @@ icvt_s(FILE *f, va_list *args, int store, int width, int)
+ 	while(!isspace(c)){
+ 		if(c==EOF){
+ 			nread--;
+-			if(nn==0) return 0;
++			if(nn==0) return -1;
+ 			else goto Done;
+ 		}
+ 		nn++;
+@@ -357,7 +371,7 @@ Done:
+ static int
+ icvt_c(FILE *f, va_list *args, int store, int width, int)
+ {
+-	int c;
++	int c, first=1;
+ 	char *s;
+ 
+ 	s = 0;
+@@ -366,7 +380,11 @@ icvt_c(FILE *f, va_list *args, int store, int width, int)
+ 	if(width<0) width=1;
+ 	for(;;){
+ 		wgetc(c, f, Done);
+-		if(c==EOF) return 0;
++		if(c==EOF){
++			nread--;
++			return first ? -1 : 0;
++		}
++		first=0;
+ 		if(store)
+ 			*s++=c;
+ 	}
+@@ -411,7 +429,7 @@ icvt_sq(FILE *f, va_list *args, int store, int width, int)
+ 		wgetc(c, f, Done);
+ 		if(c==EOF){
+ 			nread--;
+-			if(nn==0) return 0;
++			if(nn==0) return -1;
+ 			else goto Done;
+ 		}
+ 		if(!match(c, pat)){
+diff --git a/sys/src/libstdio/vfprintf.c b/sys/src/libstdio/vfprintf.c
+index 66069d8c0..5c3c94e5c 100644
+--- a/sys/src/libstdio/vfprintf.c
++++ b/sys/src/libstdio/vfprintf.c
+@@ -453,7 +453,7 @@ static int
+ ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
+ {
+ 	int echr;
+-	char *digits, *edigits;
++	char *digits, *edigits, *dtoabuf;
+ 	int exponent;
+ 	char fmt;
+ 	int sign;
+@@ -505,6 +505,7 @@ ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
+ 		exponent = edigits - digits;
+ 		fmt = 'f';
+ 	}
++	dtoabuf = digits;
+ 	ndig = edigits-digits;
+ 	if(ndig == 0) {
+ 		ndig = 1;
+@@ -568,6 +569,6 @@ ocvt_flt(FILE *f, va_list *args, int flags, int width, int precision, char afmt)
+ 		putc(' ', f);
+ 		nout++;
+ 	}
+-	freedtoa(digits);
++	freedtoa(dtoabuf);
+ 	return nout;
+ }
+diff --git a/sys/src/libstdio/vfscanf.c b/sys/src/libstdio/vfscanf.c
+index e21eca97b..2587a6c79 100644
+--- a/sys/src/libstdio/vfscanf.c
++++ b/sys/src/libstdio/vfscanf.c
+@@ -58,7 +58,7 @@ static int nread, ncvt;
+ static const char *fmtp;
+ 
+ int vfscanf(FILE *f, const char *s, va_list args){
+-	int c, width, type, store;
++	int c, r, width, type, store;
+ 	nread=0;
+ 	ncvt=0;
+ 	fmtp=s;
+@@ -94,8 +94,10 @@ int vfscanf(FILE *f, const char *s, va_list args){
+ 			width=-1;
+ 		type=*fmtp=='h' || *fmtp=='l' || *fmtp=='L'?*fmtp++:'n';
+ 		if(!icvt[*fmtp]) goto NonSpecial;
+-		if(!(*icvt[*fmtp])(f, &args, store, width, type))
+-			return ncvt?ncvt:EOF;
++		/* 0: the input does not match; -1: there is none */
++		r=(*icvt[*fmtp])(f, &args, store, width, type);
++		if(r<=0)
++			return ncvt || r==0?ncvt:EOF;
+ 		if(*fmtp=='\0') break;
+ 		if(store) ncvt++;
+ 	}
+@@ -134,6 +136,10 @@ static int icvt_fixed(FILE *f, va_list *args,
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -232,6 +238,10 @@ static int icvt_f(FILE *f, va_list *args, int store, int width, int type){
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -279,6 +289,10 @@ static int icvt_s(FILE *f, va_list *args, int store, int width, int type){
+ 	do
+ 		c=ngetc(f);
+ 	while(isspace(c));
++	if(c==EOF){
++		nread--;
++		return -1;
++	}
+ 	if(width--==0){
+ 		nungetc(c, f);
+ 		goto Done;
+@@ -287,7 +301,7 @@ static int icvt_s(FILE *f, va_list *args, int store, int width, int type){
+ 	while(!isspace(c)){
+ 		if(c==EOF){
+ 			nread--;
+-			if(nn==0) return 0;
++			if(nn==0) return -1;
+ 			else goto Done;
+ 		}
+ 		nn++;
+@@ -300,13 +314,17 @@ Done:
+ 	return 1;
+ }
+ static int icvt_c(FILE *f, va_list *args, int store, int width, int type){
+-	int c;
++	int c, first=1;
+ 	register char *s;
+ 	if(store) s=va_arg(*args, char *);
+ 	if(width<0) width=1;
+ 	for(;;){
+ 		wgetc(c, f, Done);
+-		if(c==EOF) return 0;
++		if(c==EOF){
++			nread--;
++			return first ? -1 : 0;
++		}
++		first=0;
+ 		if(store) *s++=c;
+ 	}
+ Done:
+@@ -345,7 +363,7 @@ static int icvt_sq(FILE *f, va_list *args, int store, int width, int type){
+ 		wgetc(c, f, Done);
+ 		if(c==EOF){
+ 			nread--;
+-			if(nn==0) return 0;
++			if(nn==0) return -1;
+ 			else goto Done;
+ 		}
+ 		if(!match(c, pat)){
+-- 
+2.56.1
+

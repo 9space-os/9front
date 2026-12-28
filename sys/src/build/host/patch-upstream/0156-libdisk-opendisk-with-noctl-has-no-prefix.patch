@@ -1,0 +1,54 @@
+From efa52055d2eba3f7df8207142f6e084a39b3d257 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libdisk: opendisk with noctl has no prefix
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libdisk/disk.c | 21 +++++++++++++--------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/sys/src/libdisk/disk.c b/sys/src/libdisk/disk.c
+index 369e79d27..33cdf362b 100644
+--- a/sys/src/libdisk/disk.c
++++ b/sys/src/libdisk/disk.c
+@@ -69,14 +69,17 @@ partitiongeometry(Disk *disk)
+ 	 * look for an MBR first in the /dev/sdXX/data partition, otherwise
+ 	 * attempt to fall back on the current partition.
+ 	 */
+-	rawname = malloc(strlen(disk->prefix) + 5);	/* prefix + "data" + nul */
+-	if(rawname == nil)
+-		return -1;
++	rawfd = -1;
++	if(disk->type == Tsd){	/* a file has no data beside it, and no prefix without a ctl */
++		rawname = malloc(strlen(disk->prefix) + 5);	/* prefix + "data" + nul */
++		if(rawname == nil)
++			return -1;
+ 
+-	strcpy(rawname, disk->prefix);
+-	strcat(rawname, "data");
+-	rawfd = open(rawname, OREAD);
+-	free(rawname);
++		strcpy(rawname, disk->prefix);
++		strcat(rawname, "data");
++		rawfd = open(rawname, OREAD);
++		free(rawname);
++	}
+ 	if(rawfd >= 0
+ 	&& seek(rawfd, 0, 0) >= 0
+ 	&& readn(rawfd, buf, 512) == 512
+@@ -319,8 +322,10 @@ opendisk(char *disk, int rdonly, int noctl)
+ 			d->rdonly = 1;
+ 	}
+ 
+-	if(noctl)
++	if(noctl){
++		d->type = Tfile;
+ 		return openfile(d);
++	}
+ 
+ 	p = malloc(strlen(disk) + 4);	/* 4: slop for "ctl\0" */
+ 	if(p == nil)
+-- 
+2.56.1
+

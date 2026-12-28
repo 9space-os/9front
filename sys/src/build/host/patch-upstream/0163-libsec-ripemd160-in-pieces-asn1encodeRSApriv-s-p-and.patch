@@ -1,0 +1,51 @@
+From c4a8cf3e0e94f458ec15fb133039af1ec423b2ad Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Mon, 28 Dec 2026 08:06:04 +0100
+Subject: [PATCH] libsec: ripemd160 in pieces, asn1encodeRSApriv's p and q
+
+ripemd160 left out what was buffered when the last call came without data.
+asn1encodeRSApriv wrote the primes in the order that asn1toRSApriv does
+not read, so that the coefficient belonged to neither.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libsec/port/ripemd.c | 5 +++++
+ sys/src/libsec/port/x509.c   | 4 ++--
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/libsec/port/ripemd.c b/sys/src/libsec/port/ripemd.c
+index 72138081f..8810791f1 100644
+--- a/sys/src/libsec/port/ripemd.c
++++ b/sys/src/libsec/port/ripemd.c
+@@ -368,6 +368,11 @@ ripemd160(uchar *p, ulong len, uchar *digest, DigestState *s)
+ 		return s;
+ 	}
+ 
++	/* what is left is in the buffer, when p did not fill it */
++	if(s->blen){
++		p = s->buf;
++		len = s->blen;
++	}
+ 	MDfinish(s->state, p, s->len + len, 0);
+ 	for(i = 0; i < 5; i++){
+ 		digest[4 * i] = s->state[i];
+diff --git a/sys/src/libsec/port/x509.c b/sys/src/libsec/port/x509.c
+index 18330f94b..4460ccdc9 100644
+--- a/sys/src/libsec/port/x509.c
++++ b/sys/src/libsec/port/x509.c
+@@ -2879,10 +2879,10 @@ encode_rsaprivkey(RSApriv *k)
+ 		mkel(mkbigint(pk->n),
+ 		mkel(mpsignif(pk->ek)<32 ? mkint(mptoi(pk->ek)) : mkbigint(pk->ek),
+ 		mkel(mkbigint(k->dk),
++		mkel(mkbigint(k->q),	/* c2 is p's inverse mod q: PKCS#1's p is our q */
+ 		mkel(mkbigint(k->p),
+-		mkel(mkbigint(k->q),
+-		mkel(mkbigint(k->kp),
+ 		mkel(mkbigint(k->kq),
++		mkel(mkbigint(k->kp),
+ 		mkel(mkbigint(k->c2),
+ 		nil))))))))));
+ 	encode(e, &b);
+-- 
+2.56.1
+

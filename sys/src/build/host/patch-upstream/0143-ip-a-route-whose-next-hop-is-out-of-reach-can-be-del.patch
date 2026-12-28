@@ -1,0 +1,65 @@
+From 0abbe476e87d5673484b7544cecdd73b2d1ccb1c Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 22:00:39 +0100
+Subject: [PATCH] ip: a route whose next hop is out of reach can be deleted
+
+del looked for the interface that reaches the next hop, as add does: with the
+interface's address gone it said "interface not found" and the route stayed.
+A del that names no interface takes the route of any.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/man/3/ip           | 4 ++++
+ sys/src/9/ip/iproute.c | 7 ++++---
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/sys/man/3/ip b/sys/man/3/ip
+index 3c5866e43..66a8ceb7e 100644
+--- a/sys/man/3/ip
++++ b/sys/man/3/ip
+@@ -446,6 +446,10 @@ and
+ .TP
+ .BI del\  "target mask nexthop flags tag interface source smask"
+ Delete the matching route.
++Without an interface, or with
++.BR "-" ,
++the route may be of any interface, also of one that no longer
++reaches the next hop; one is deleted, if several interfaces have it.
+ .
+ .SS "Address resolution
+ The file
+diff --git a/sys/src/9/ip/iproute.c b/sys/src/9/ip/iproute.c
+index 1e97c1d27..0e1f9883c 100644
+--- a/sys/src/9/ip/iproute.c
++++ b/sys/src/9/ip/iproute.c
+@@ -170,7 +170,8 @@ matchroute(Route *a, Route *b)
+ 			return 0;
+ 	}
+ 
+-	if(a->ifc != b->ifc)
++	/* a del without an interface: of any */
++	if(a->ifc != nil && a->ifc != b->ifc)
+ 		return 0;
+ 
+ 	if(*a->tag != 0 && strncmp(a->tag, b->tag, sizeof(a->tag)) != 0)
+@@ -484,8 +485,6 @@ mkroute(uchar *a, uchar *mask, uchar *s, uchar *smask, uchar *gate, int type, Ip
+ 	Route r;
+ 	int h;
+ 
+-	assert(ifc != nil);
+-
+ 	memset(&r, 0, sizeof(r));
+ 
+ 	r.type = type;
+@@ -1131,6 +1130,8 @@ parseroute(Fs *f, char **argv, int argc)
+ 
+ 	if(ifcstr != nil && strcmp(ifcstr, "-") != 0)
+ 		ifc = findipifcstr(f, ifcstr);
++	else if(strcmp(argv[0], "add") != 0)
++		return mkroute(addr, mask, src, smask, gate, type, nil, 0, tag);
+ 	else
+ 		ifc = findipifc(f, src, gate, type);
+ 	if(ifc == nil)
+-- 
+2.56.1
+

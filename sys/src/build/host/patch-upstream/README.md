@@ -12,8 +12,8 @@ in `git format-patch` form, one change per patch, without the port's
 They stay on the branch they come from as well (marked there) until
 9front has taken or declined them.
 
-- Base: `origin/front` at `5f9dfc40f` (2026-12-24, "5e: allow multiply
-  into same register").
+- Base: `front` at `dea566aeb` ("stats: fix typo in height check for
+  drawing labels").
 - Source: branch `upstream` of this repository (worktree
   `../tree-upstream`, see `dist/docs/upstream.md`), one commit per patch on top of `origin/front`.
 - The numbers stay: a patch keeps its number for good (they are quoted in
@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`.
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`; 0132 to 0163 on them at `dea566aeb` (2026-12-28, commits on `upstream`).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -87,6 +87,10 @@ made with an AI assistant); drop it if 9front does not want it.
   with `6c` (pc64) and `8c` (pc), the same way. 0064 and 0065: not yet
   compiled with `6c`/`8c`; their code is the `gcc` branch's but for the
   member paths, built there for amd64, 386 and arm64.
+- **9front's compilers, 0132 to 0163**: `upstream` with all of them built whole in a
+  guest (`build-kencc.sh` with `KENCC_SRC`, 2026-12-28): 677 programs and the
+  kernel pc64, no failed target. Built, not run: what runs is the same code in 9space,
+  built by gcc.
 - **Not done**: a kernel and ext4srv built with 9front's compilers and run
   with these patches. The kernel conf (0014), riostart (0015) and the
   dist mkfile (0024) are not compiled code; the gcc branch makes its CD
@@ -1069,6 +1073,51 @@ found building 9space on itself on a ThinkPad X1; ratrace showed Fstat
 returning 2). Tested with file names of 40 to 56 bytes and the native gcc
 on the installed system: before the fix from 47 bytes on no such file,
 after it (gcc relinked with the fixed libap) all compile.
+
+### 0132 to 0140: found by 9space's own tests (`sys/src/tests`, atfrun(1), 2026-12-27)
+
+- 0132 gefs, 0134 hjfs: a file cut by wstat and grown again showed its old data;
+  gefs also never freed the blocks cut off. Cases `fs/t_gefs`, `fs/t_hjfs`.
+- 0133 gefs: qid.vers of an open file after a write.
+- 0135 dossrv: truncfile freed a cluster in use and left the chain without an end.
+- 0136 dossrv: ORCLOSE. 0137 dossrv: directories opened for writing, DMDIR by wstat.
+- 0138 libc: brk of the address space's end.
+- 0139 libmemdraw/test/drawtest: the reference and x8.
+- 0140 kernel: fixedseg gives back the pages of idle programs once before Enomem;
+  9space's fixedseg differs, the change is carried over by hand.
+
+Each applies alone.
+The same code runs on 9space (gcc) on amd64, 386, arm64 and riscv64, except 0140.
+Not for 9front: AES-GCM (libsec), sin's and awk's -0 and gefs's wstat mtime are gcc's
+alone: with kencc long has 32 bits and -x is 0-x.
+
+### 0141 to 0144: found by the tests for TLS and IP (`kernel/t_tls`, `kernel/t_ip`, 2026-12-27)
+
+- 0141 devtls: after a close notify the second read said "tls error", not "tls hungup".
+- 0142 dial(2): a netdir like /tmp/net without a connection server.
+- 0143 ip: del of a route whose next hop no interface reaches any more.
+- 0144 tcp: hangup over the loopback bypass left the other side reading forever.
+
+Each applies alone.
+
+### 0145 to 0163: found by the tests of the libraries (`sys/src/tests/lib`, 2026-12-27/28)
+
+- 0145 libsec: a TLS server with a negative exponent in its certificate's RSA key
+  ended every client in mpexp (`lib/t_tlshand:badkey`). The one to send first; it
+  applies alone to `front`.
+- 0146 libsunrpc: the server's connections over TCP were closed at once; an empty
+  record ended the program. Nothing in the tree uses the server's side.
+- 0147 libttf: use after free, damaged fonts.
+- 0148 libhtml: a select's options. 0149 libhttpd: %U, xferenc, 505.
+- 0150 libip: addresses that are none. 0151 libjson. 0152 libString.
+- 0153 libndb: ndbsubstitute. 0154 libplumb: plumbdelattr. 0155 libflate:
+  inflatezlibblock. 0156 libdisk: opendisk with noctl. 0157 libgeometry:
+  lineXsphere. 0158 libcontrol: ctlerror. 0159 libfis, sdodin: strings of drives.
+- 0160 libstdio, ape: scanf's EOF. 0161 libbin: alignment on 32 bit.
+- 0162 libmach: ELF64 of arm64 (9space has riscv64 besides).
+- 0163 libsec: ripemd160 in pieces; asn1encodeRSApriv's order of p and q.
+
+Each applies alone. Written on `upstream` (0132 to 0163: up to `c4a8cf3e0`); exported 2026-12-28.
 
 ## Not included
 

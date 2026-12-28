@@ -1,0 +1,42 @@
+From 774da76c33d3d29871988b0b972439f49d8c81fc Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libcontrol: ctlerror exits with its message, declare
+ alignnames
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/include/control.h        | 2 +-
+ sys/src/libcontrol/control.c | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/sys/include/control.h b/sys/include/control.h
+index 29f2e6548..e9d421285 100644
+--- a/sys/include/control.h
++++ b/sys/include/control.h
+@@ -209,5 +209,5 @@ Control*	createtextbutton3(Controlset*, char*);
+ void		resizecontrolset(Controlset*);
+ 
+ int		_ctlsnarffd;
+-char		*alignnames[];
++extern char		*alignnames[];
+ int		ctldeletequits;
+diff --git a/sys/src/libcontrol/control.c b/sys/src/libcontrol/control.c
+index f83cea089..c7617eb74 100644
+--- a/sys/src/libcontrol/control.c
++++ b/sys/src/libcontrol/control.c
+@@ -321,9 +321,9 @@ ctlerror(char *fmt, ...)
+ 	char buf[256];
+ 
+ 	va_start(arg, fmt);
+-	vfprint(2, fmt, arg);
++	vseprint(buf, buf+sizeof buf, fmt, arg);
+ 	va_end(arg);
+-	write(2, "\n", 1);
++	fprint(2, "%s\n", buf);
+ 	threadexitsall(buf);
+ }
+ 
+-- 
+2.56.1
+

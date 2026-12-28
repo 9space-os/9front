@@ -1,0 +1,37 @@
+From b2831b3ce15aa6f7bff1b825f63189a018d4acee Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libndb: ndbsubstitute leaves no line pointing to the freed
+ tuple
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libndb/ndbsubstitute.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/sys/src/libndb/ndbsubstitute.c b/sys/src/libndb/ndbsubstitute.c
+index 3208e4658..3c9c4087e 100644
+--- a/sys/src/libndb/ndbsubstitute.c
++++ b/sys/src/libndb/ndbsubstitute.c
+@@ -7,7 +7,7 @@
+ Ndbtuple*
+ ndbsubstitute(Ndbtuple *t, Ndbtuple *a, Ndbtuple *b)
+ {
+-	Ndbtuple *nt;
++	Ndbtuple *nt, *next;
+ 
+ 	if(a == b){
+ 		ndbsetmalloctag(t, getcallerpc(&t));
+@@ -20,7 +20,8 @@ ndbsubstitute(Ndbtuple *t, Ndbtuple *a, Ndbtuple *b)
+ 	}
+ 
+ 	/* all pointers to a become pointers to b */
+-	for(nt = t; nt != nil; nt = nt->entry){
++	for(nt = t; nt != nil; nt = next){
++		next = nt->entry;	/* a's successors may point to a too */
+ 		if(nt->line == a)
+ 			nt->line = b;
+ 		if(nt->entry == a)
+-- 
+2.56.1
+

@@ -1,0 +1,27 @@
+From 75d2939e5c317a7e5cc9f9c64873a290b3acd2bb Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Sun, 27 Dec 2026 23:26:15 +0100
+Subject: [PATCH] libplumb: plumbdelattr of a name that is not there keeps the
+ list
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/libplumb/mesg.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/src/libplumb/mesg.c b/sys/src/libplumb/mesg.c
+index 9353cbdb0..f51196530 100644
+--- a/sys/src/libplumb/mesg.c
++++ b/sys/src/libplumb/mesg.c
+@@ -304,7 +304,7 @@ plumbdelattr(Plumbattr *attr, char *name)
+ 		prev = l;
+ 	}
+ 	if(l == nil)
+-		return nil;
++		return attr;
+ 	if(prev)
+ 		prev->next = l->next;
+ 	else
+-- 
+2.56.1
+
