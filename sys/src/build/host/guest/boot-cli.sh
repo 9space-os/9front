@@ -227,6 +227,9 @@ fi
 # scripted: serial console on a pty, type the commands, collect output
 qmp=()
 [ -z "$SCREENSHOT" ] || { rm -f "$CLI_DIR/qmp.sock"; qmp=(-qmp "unix:$CLI_DIR/qmp.sock,server,nowait"); }
+# empty now: the background job may empty it only after the loop below has
+# read the previous boot's pty from it
+: > "$CLI_DIR/qemu.log"
 "${qemu[@]}" -serial pty "${qmp[@]}" $QEMU_EXTRA > "$CLI_DIR/qemu.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 50); do
