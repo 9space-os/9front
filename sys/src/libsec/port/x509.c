@@ -2879,10 +2879,10 @@ encode_rsaprivkey(RSApriv *k)
 		mkel(mkbigint(pk->n),
 		mkel(mpsignif(pk->ek)<32 ? mkint(mptoi(pk->ek)) : mkbigint(pk->ek),
 		mkel(mkbigint(k->dk),
+		mkel(mkbigint(k->q),	/* c2 is p's inverse mod q: PKCS#1's p is our q */
 		mkel(mkbigint(k->p),
-		mkel(mkbigint(k->q),
-		mkel(mkbigint(k->kp),
 		mkel(mkbigint(k->kq),
+		mkel(mkbigint(k->kp),
 		mkel(mkbigint(k->c2),
 		nil))))))))));
 	encode(e, &b);
