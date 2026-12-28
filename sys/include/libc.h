@@ -3,7 +3,11 @@
 
 #define	nelem(x)	(sizeof(x)/sizeof((x)[0]))
 #define	offsetof(s, m)	(ulong)(uintptr)(&(((s*)0)->m))	/* GCC port: through uintptr, a pointer's width (no pointer-to-int-cast) */
+#ifdef __GNUC__
+#define	assert(x)	if(x){}else _assert(#x)	/* kencc puts x into the string itself */
+#else
 #define	assert(x)	if(x){}else _assert("x")
+#endif
 
 /*
  * mem routines

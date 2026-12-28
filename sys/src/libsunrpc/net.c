@@ -26,11 +26,11 @@ sunNetListen(void *v)
 		close(lcfd);
 		if(fd < 0)
 			continue;
-		if(!sunSrvFd(a->srv, fd))
+		if(sunSrvFd(a->srv, fd) < 0)
 			close(fd);
 	}
-	free(a);
 	close(a->fd);
+	free(a);
 }
 
 int
@@ -39,8 +39,10 @@ sunSrvNet(SunSrv *srv, char *addr)
 	Arg *a;
 
 	a = emalloc(sizeof(Arg));
-	if((a->fd = announce(addr, a->adir)) < 0)
+	if((a->fd = announce(addr, a->adir)) < 0){
+		free(a);
 		return -1;
+	}
 	a->srv = srv;
 
 	proccreate(sunNetListen, a, SunStackSize);

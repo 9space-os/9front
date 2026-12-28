@@ -68,8 +68,7 @@ sunUdpWrite(void *v)
 		msg->msg.count += Udphdrsize;
 		if(write(arg.fd, buf, msg->msg.count) != msg->msg.count)
 			fprint(2, "udpWrite: %r\n");
-		free(msg->msg.data);
-		free(msg);
+		sunMsgDrop(&msg->msg);
 	}
 }
 

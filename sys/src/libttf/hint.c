@@ -35,6 +35,11 @@ static TTGState defstate = {
 	.mindist = 64,
 };
 
+enum {
+	MAXLEVEL = 64,		/* calls in calls */
+	MAXINS = 1<<20,		/* a program that runs longer hangs */
+};
+
 struct Hint {
 	TTFont *f;
 	TTGlyph *g;
@@ -42,6 +47,7 @@ struct Hint {
 	u32int *stack;
 	int sp, nstack;
 	int level;
+	int nins;
 	char err[ERRMAX];
 	jmp_buf jmp;
 };
@@ -81,14 +87,16 @@ herror(Hint *h, char *fmt, ...)
 static void
 push(Hint *h, u32int w)
 {
-	assert(h->sp < h->nstack);
+	if(h->sp >= h->nstack)
+		herror(h, "stack overflow");
 	h->stack[h->sp++] = w;
 }
 
 static u32int
 pop(Hint *h)
 {
-	assert(h->sp > 0);
+	if(h->sp <= 0)
+		herror(h, "stack underflow");
 	return h->stack[--h->sp];
 }
 
@@ -352,8 +360,11 @@ h_fdef(Hint *h)
 	i = pop(h);
 	if((uint)i >= h->f->u->maxFunctionDefs)
 		herror(h, "function identifier out of range");
+	if(h->level > 0)
+		herror(h, "FDEF in a function");
 	sp = h->ip;
 	skip(h, 0);
+	free(f->func[i].pgm);
 	f->func[i].npgm = h->ip - sp;
 	f->func[i].pgm = mallocz(f->func[i].npgm, 1);
 	if(f->func[i].pgm == nil)
@@ -565,7 +576,7 @@ h_rs(Hint *h)
 	
 	n = pop(h);
 	if((uint)n >= h->f->u->maxStorage)
-		herror(h, "RS[%d] out of bounds");
+		herror(h, "RS[%d] out of bounds", n);
 	push(h, h->f->storage[n]);
 }
 
@@ -578,7 +589,7 @@ h_ws(Hint *h)
 	v = pop(h);
 	n = pop(h);
 	if((uint)n >= h->f->u->maxStorage)
-		herror(h, "WS[%d] out of bounds");
+		herror(h, "WS[%d] out of bounds", n);
 	h->f->storage[n] = v;
 }
 
@@ -1315,6 +1326,8 @@ h_iup(Hint *h)
 	TTPoint *p;
 	void (*iupp)(Hint *, int, int, int, int);
 
+	if(h->g == nil)
+		herror(h, "access to glyph zone from FPGM/CVT");
 	iupp = (h->ip[-1] & 1) != 0 ? iup1 : iup0;
 	for(i = 0; i < h->g->ncon; i++){
 		t0 = t1 = -1;
@@ -1618,12 +1631,15 @@ pointfmt(Fmt *f)
 static void
 run(Hint *h)
 {
+	if(h->level > MAXLEVEL)
+		herror(h, "calls nested too deep");
 	while(h->ip < h->ehint){
 		if(debug) debugprint(h, 0);
+		if(++h->nins > MAXINS)
+			herror(h, "hint program does not end");
 		if(itable[*h->ip] == nil)
-			sysfatal("unknown hint instruction %#.2x", *h->ip);
-		else
-			itable[*h->ip++](h);
+			herror(h, "unknown hint instruction %#.2x", *h->ip);
+		itable[*h->ip++](h);
 	}
 }
 
@@ -1639,7 +1655,7 @@ runpg(TTFont *f, TTGlyph *g, uchar *buf, int n)
 	}
 	memset(&h, 0, sizeof(Hint));
 	if(setjmp(h.jmp) != 0){
-		errstr(h.err, sizeof(h.err));
+		werrstr("%s", h.err);
 		return -1;
 	}
 	h.g = g;

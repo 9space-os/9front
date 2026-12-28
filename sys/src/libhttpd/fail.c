@@ -20,7 +20,7 @@ Error errormsg[] =
 		"The object %s is currently inaccessible.<p>Please try again later."},
 	[HUnimp]	{"501 Not implemented", "Command not implemented",
 		"This server does not implement the %s command."},
-	[HUnkVers]	{"501 Not Implemented", "Unknown http version",
+	[HUnkVers]	{"505 HTTP Version Not Supported", "Unknown http version",
 		"This server does not know how to respond to http version %s."},
 	[HBadCont]	{"501 Not Implemented", "Impossible format",
 		"This server cannot produce %s in any of the formats your client accepts."},

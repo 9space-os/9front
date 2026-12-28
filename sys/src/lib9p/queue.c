@@ -8,12 +8,14 @@ static void
 _reqqueueproc(void *v)
 {
 	Reqqueue *q;
+	Queueelem *end;
 	Req *r;
 	void (*f)(Req *);
 	int fd;
 	char *buf;
 
 	q = v;
+	end = q;	/* the Queueelem in it: gcc converts in an assignment, not in == */
 	rfork(RFNOTEG);
 
 	buf = smprint("/proc/%lud/ctl", (ulong)getpid());
@@ -26,7 +28,7 @@ _reqqueueproc(void *v)
 		if(fd >= 0)
 			write(fd, "nointerrupt", 11);
 		q->cur = nil;
-		while(q->next == q)
+		while(q->next == end)
 			rsleep(&q->Rendez);
 		r = (Req*)(((char*)q->next) - ((char*)&((Req*)0)->qu));
 		r->qu.next->prev = r->qu.prev;

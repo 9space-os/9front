@@ -1,6 +1,6 @@
 .TH STRING 2
 .SH NAME
-s_alloc, s_append, s_array, s_copy, s_error, s_free, s_incref, s_memappend, s_nappend, s_new, s_newalloc, s_parse, s_reset, s_restart, s_terminate, s_tolower, s_putc, s_unique, s_grow, s_read, s_read_line, s_getline \- extensible strings
+s_alloc, s_append, s_array, s_copy, s_error, s_free, s_incref, s_memappend, s_nappend, s_new, s_newalloc, s_parse, s_reset, s_restart, s_terminate, s_tolower, s_putc, s_unique, s_grow, s_read, s_read_line, s_getline, s_allocinstack, s_rdinstack, s_freeinstack \- extensible strings
 .SH SYNOPSIS
 .B #include <u.h>
 .br
@@ -71,6 +71,15 @@ char*	s_read_line(Biobuf *b, String *s)
 .br
 .B
 char*	s_getline(Biobuf *b, String *s)
+.br
+.B
+Sinstack*	s_allocinstack(char *file)
+.br
+.B
+char*	s_rdinstack(Sinstack *sp, String *s)
+.br
+.B
+void		s_freeinstack(Sinstack *sp)
 .SH DESCRIPTION
 .PP
 These routines manipulate extensible strings.  
@@ -225,11 +234,20 @@ The string is null terminated.
 reads up to the next newline and returns
 a pointer to the beginning of the bytes read.  Leading
 spaces and tabs and the trailing newline are all discarded.
-.I S_getline
-will recursively read through files included with
-.B #include
-and discard all other lines beginning with
-.BR # .
+Empty lines and lines beginning with
+.B #
+are skipped, and a backslash before a newline continues the line.
+.PP
+.I S_rdinstack
+reads lines the same way from
+.IR file ,
+which
+.I s_allocinstack
+opens, and in addition continues in the file named by a line
+.BI "#include " name\f1.
+Files nest at most 32 deep; more ends the program.
+.I S_freeinstack
+closes the files and frees the stack.
 .SH SOURCE
 .B /sys/src/libString
 .SH SEE ALSO

@@ -34,6 +34,23 @@ printstring(Fmt *f, char *s)
 	return n;
 }
 
+/* as few digits as give the same number again */
+static int
+printnumber(Fmt *f, double d)
+{
+	char s[64];
+	int i;
+
+	if(isNaN(d) || isInf(d, 0))
+		return fmtstrcpy(f, "null");
+	for(i = 15; i <= 17; i++){
+		snprint(s, sizeof s, "%.*g", i, d);
+		if(strtod(s, nil) == d)
+			break;
+	}
+	return fmtstrcpy(f, s);
+}
+
 static int
 printarray(Fmt *f, JSON *j, int indent)
 {
@@ -68,8 +85,9 @@ printobject(Fmt *f, JSON *j, int indent)
 	r = fmtprint(f, "{\n");
 	for(jl = j->first; jl != nil; jl = jl->next){
 		for(i = 0; i < indent; i++)
-			fmtprint(f, "\t");
-		r += fmtprint(f, "\"%s\": ", jl->name);
+			r += fmtprint(f, "\t");
+		r += printstring(f, jl->name);
+		r += fmtprint(f, ": ");
 		r += printjson(f, jl->val, indent);
 		r += fmtprint(f, "%s\n", jl->next != nil ? "," : "");
 	}
@@ -90,7 +108,7 @@ printjson(Fmt *f, JSON *j, int indent)
 		return fmtprint(f, "%s", j->n ? "true" : "false");
 		break;
 	case JSONNumber:
-		return fmtprint(f, "%f", j->n);
+		return printnumber(f, j->n);
 		break;
 	case JSONString:
 		return printstring(f, j->s);

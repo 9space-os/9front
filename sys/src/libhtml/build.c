@@ -1356,13 +1356,8 @@ getitems(ItemSource* is, uchar* data, int datalen)
 
 			// <!ELEMENT OPTION - O (	//PCDATA)>
 			case Toption:
-				if(is->curform == nil || is->curform->fields == nil) {
-					if(warn)
-						fprint(2, "warning: <OPTION> not in <SELECT>\n");
-					continue;
-				}
-				field = is->curform->fields;
-				if(field->ftype != Fselect) {
+				field = is->curfield;
+				if(is->curform == nil || field == nil || field->ftype != Fselect) {
 					if(warn)
 						fprint(2, "warning: <OPTION> not in <SELECT>\n");
 					continue;
@@ -2561,8 +2556,11 @@ finish_table(Table* t)
 	// Reverse cells just so they are drawn in source order.
 	// Also, trim their contents so they don't end in whitespace.
 	t->cells = (Tablecell*)_revlist((List*)t->cells);
-	for(c = t->cells; c != nil; c= c->next)
+	t->ncell = 0;
+	for(c = t->cells; c != nil; c= c->next){
+		t->ncell++;
 		trim_cell(c);
+	}
 	t->grid = (Tablecell***)emalloc(nrow * sizeof(Tablecell**));
 	for(i = 0; i < nrow; i++)
 		t->grid[i] = (Tablecell**)emalloc(ncol * sizeof(Tablecell*));

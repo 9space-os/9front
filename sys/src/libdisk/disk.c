@@ -69,14 +69,17 @@ partitiongeometry(Disk *disk)
 	 * look for an MBR first in the /dev/sdXX/data partition, otherwise
 	 * attempt to fall back on the current partition.
 	 */
-	rawname = malloc(strlen(disk->prefix) + 5);	/* prefix + "data" + nul */
-	if(rawname == nil)
-		return -1;
+	rawfd = -1;
+	if(disk->type == Tsd){	/* a file has no data beside it, and no prefix without a ctl */
+		rawname = malloc(strlen(disk->prefix) + 5);	/* prefix + "data" + nul */
+		if(rawname == nil)
+			return -1;
 
-	strcpy(rawname, disk->prefix);
-	strcat(rawname, "data");
-	rawfd = open(rawname, OREAD);
-	free(rawname);
+		strcpy(rawname, disk->prefix);
+		strcat(rawname, "data");
+		rawfd = open(rawname, OREAD);
+		free(rawname);
+	}
 	if(rawfd >= 0
 	&& seek(rawfd, 0, 0) >= 0
 	&& readn(rawfd, buf, 512) == 512
@@ -319,8 +322,10 @@ opendisk(char *disk, int rdonly, int noctl)
 			d->rdonly = 1;
 	}
 
-	if(noctl)
+	if(noctl){
+		d->type = Tfile;
 		return openfile(d);
+	}
 
 	p = malloc(strlen(disk) + 4);	/* 4: slop for "ctl\0" */
 	if(p == nil)

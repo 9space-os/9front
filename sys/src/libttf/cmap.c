@@ -72,7 +72,7 @@ ttfenumchar(TTFont *fx, Rune r, Rune *rp)
 				*rp = r;
 			return rv;
 		}
-		while(r < p->end){
+		for(; r <= p->end; r++){
 			rv = r + p->delta;
 			if((p->flags & TTCDELTA16) != 0)
 				rv = (u16int) rv;
@@ -186,7 +186,7 @@ cmap4(TTFontU *f)
 	}
 	ttfunpack(f, "w6", &ncmap);
 	ncmap /= 2;
-	if(len < 16 + 8 * ncmap){
+	if(ncmap == 0 || len < 16 + 8 * ncmap){
 		werrstr("character table too short");
 		return -1;
 	}
@@ -250,7 +250,7 @@ cmap6(TTFontU *f)
 		return -1;
 	f->ncmap = 1;
 	f->cmap->start = first;
-	f->cmap->end = first + len - 1;
+	f->cmap->end = first + cnt - 1;
 	f->cmap->tab = mallocz(cnt * sizeof(int), 1);
 	if(f->cmap->tab == nil)
 		return -1;
@@ -282,7 +282,7 @@ cmap12(TTFontU *f)
 		return -1;
 	}
 	ttfunpack(f, "l", &ncmap);
-	if(len < 16 + 12 * ncmap){
+	if(ncmap == 0 || ncmap > (len - 16) / 12){
 		werrstr("character table too short");
 		return -1;
 	}

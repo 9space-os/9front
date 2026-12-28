@@ -304,7 +304,7 @@ plumbdelattr(Plumbattr *attr, char *name)
 		prev = l;
 	}
 	if(l == nil)
-		return nil;
+		return attr;
 	if(prev)
 		prev->next = l->next;
 	else

@@ -87,6 +87,7 @@ struct TTFontU {
 	int ref;
 
 	Biobuf *bin;
+	int eof;	/* ttfunpack was at the end of the file */
 
 	TTTable *tab;
 	u16int ntab;

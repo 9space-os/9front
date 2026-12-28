@@ -181,7 +181,8 @@ sunRpcReplyThread(void *v)
 
 	while((m = recvp(srv->creply)) != nil){
 		/* could record in cache here? */
-		sendp(m->creply, m);
+		if(sendp(m->creply, m) < 0)	/* the connection is closed */
+			sunMsgDrop(m);
 	}	
 }
 
@@ -268,10 +269,15 @@ sunMsgReply(SunMsg *m, SunCall *c)
 int
 sunMsgDrop(SunMsg *m)
 {
+	SunConn *c;
+
+	c = m->conn;
 	free(m->data);
 	free(m->call);
 	memset(m, 0xFB, sizeof *m);
 	free(m);
+	if(c != nil)
+		sunConnDrop(c);
 	return 0;
 }
 
