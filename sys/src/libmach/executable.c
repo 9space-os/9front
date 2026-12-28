@@ -585,8 +585,10 @@ elf64dotout(int fd, Fhdr *fp, ExecHdr *hp)
 	ep->type = swab(ep->type);
 	ep->machine = swab(ep->machine);
 	ep->version = swal(ep->version);
-	if(ep->type != EXEC || ep->version != CURRENT)
+	if(ep->type != EXEC || ep->version != CURRENT){
+		werrstr("not an ELF executable: type %d version %d", ep->type, (int)ep->version);
 		return 0;
+	}
 	ep->elfentry = swav(ep->elfentry);
 	ep->phoff = swav(ep->phoff);
 	ep->shoff = swav(ep->shoff);
@@ -716,8 +718,10 @@ elf32dotout(int fd, Fhdr *fp, ExecHdr *hp)
 	ep->shentsize = swab(ep->shentsize);
 	ep->shnum = swab(ep->shnum);
 	ep->shstrndx = swab(ep->shstrndx);
-	if(ep->type != EXEC || ep->version != CURRENT)
+	if(ep->type != EXEC || ep->version != CURRENT){
+		werrstr("not an ELF executable: type %d version %d", ep->type, (int)ep->version);
 		return 0;
+	}
 
 	/* we could definitely support a lot more machines here */
 	fp->magic = ELF_MAG;
