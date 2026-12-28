@@ -2613,3 +2613,4 @@ Wunsch des Nutzers. `sys/src/tests/lib` hat jetzt für jede Bibliothek aus `sys/
 - **Offen:** `t_mach` überspringt drei Fälle: libmach kennt die ELF-Symbole nicht, die gcc schreibt (acid ebenso, dist/docs/open.md).
 - **gencmds.py** bindet Bibliotheken aus dem `#pragma lib` eines Systemheaders ein, die nicht in `LIBS` stehen (ui.h: libui).
 - **Durchsicht („Hole von GitHub“):** `v4parseip` ließ nach einem Fehler alte Bytes in `to`, manche Aufrufer prüfen das Ergebnis nicht; jetzt steht dort 0. `parseether` nimmt ein einstelliges letztes Byte nach einem `:`.
+- **Auf den anderen Architekturen gefunden:** libbins erster Block war auf 32 Bit nur auf 4 Byte ausgerichtet (auch 9front). libmachs `crackhdr` kannte ELF64 nur von amd64 und power64: auf arm64 und riscv64 lehnte es jedes gcc-Programm ab, ohne Fehlertext (nm, size, strip, db, acid); die Symbole fehlen dort weiter wie auf amd64.
