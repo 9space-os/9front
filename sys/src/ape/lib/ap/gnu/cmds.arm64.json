@@ -27,6 +27,7 @@
 			"getentropy.c",
 			"getopt_long.c",
 			"getpagesize.c",
+			"glob.c",
 			"gnuext.c",
 			"hwcap.c",
 			"inttypes.c",

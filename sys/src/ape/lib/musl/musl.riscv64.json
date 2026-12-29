@@ -481,6 +481,7 @@
 			"src/regex/regexec.c",
 			"src/regex/regerror.c",
 			"src/regex/tre-mem.c",
+			"src/regex/fnmatch.c",
 			"ape/lctrans.c"
 		]
 	},

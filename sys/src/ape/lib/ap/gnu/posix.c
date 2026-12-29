@@ -3,6 +3,7 @@
  * APE's own. fsync and getsockopt under link names of their own (<unistd.h>,
  * <sys/socket.h>): APE's stay as they are for the tree's programs.
  */
+#include <sys/limits.h>
 #include <sys/types.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -258,7 +259,8 @@ getrlimit(int r, struct rlimit *l)
 	rlim_t stack;
 
 	stack = __plan9_thread_spawn != NULL ? 64ULL << 20 : 16ULL << 20;
-	l->rlim_cur = l->rlim_max = r == RLIMIT_STACK ? stack : RLIM_INFINITY;
+	l->rlim_cur = l->rlim_max = r == RLIMIT_STACK ? stack :
+		r == RLIMIT_NOFILE ? OPEN_MAX : RLIM_INFINITY;	/* as sysconf(_SC_OPEN_MAX) */
 	return 0;
 }
 

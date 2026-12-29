@@ -19,6 +19,7 @@ OFILES=\
 	getentropy.$O\
 	getopt_long.$O\
 	getpagesize.$O\
+	glob.$O\
 	gnuext.$O\
 	hwcap.$O\
 	inttypes.$O\

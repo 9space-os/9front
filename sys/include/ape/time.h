@@ -88,6 +88,8 @@ extern "C" {
 #define CLOCK_THREAD_CPUTIME_ID		3
 #define CLOCK_MONOTONIC_RAW		4	/* 9front-ng: CLOCK_MONOTONIC's (never slewed) */
 #define TIME_UTC	1
+#define TIMER_ABSTIME	1
+extern int	clock_nanosleep(clockid_t, int, const struct timespec *, struct timespec *);	/* 9space */
 extern int	clock_gettime(clockid_t, struct timespec *);
 extern int	clock_getres(clockid_t, struct timespec *);
 extern int	timespec_get(struct timespec *, int);

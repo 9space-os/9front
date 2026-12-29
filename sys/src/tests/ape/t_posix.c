@@ -245,6 +245,71 @@ waiter(void *a)
 }
 
 /* 9space, for CPython and OpenSSL: addresses of 32 bits, getrusage, the user list, nl_langinfo, timegm */
+CASE(nofile, "getrlimit and sysconf agree on the open files")
+{
+	struct rlimit l;
+
+	check("getrlimit", getrlimit(RLIMIT_NOFILE, &l) == 0 && l.rlim_cur != RLIM_INFINITY
+		&& (long)l.rlim_cur == sysconf(_SC_OPEN_MAX), "%ld, %ld", (long)l.rlim_cur, sysconf(_SC_OPEN_MAX));
+}
+
+CASE(glob, "fnmatch and glob")
+{
+	static struct { char *p, *s; int f, r; } v[] = {
+		{"*.c", "a.c", 0, 0}, {"*.c", "a.h", 0, 1}, {"?", "\303\244", 0, 0}, {"[a-c]x", "bx", 0, 0},
+		{"[!a-c]x", "bx", 0, 1}, {"a*b", "a/b", FNM_PATHNAME, 1}, {"a*b", "a/b", 0, 0},
+		{"*", ".x", FNM_PERIOD, 1}, {"\\*", "*", 0, 0}, {"\\*", "x", 0, 1}, {"[[:digit:]]", "7", 0, 0},
+		{"ABC", "abc", FNM_CASEFOLD, 0}, {"a[\303\266\303\244]", "a\303\244", 0, 0},
+	};
+	static char *names[] = {"b.c", "a.c", "c.h", ".hid.c", "d1", "d2"};
+	glob_t g;
+	char d[] = "/tmp/globXXXXXX", p[200], all[600];
+	int i, r;
+
+	for(i = 0; i < sizeof v/sizeof v[0]; i++){
+		r = fnmatch(v[i].p, v[i].s, v[i].f);
+		check("fnmatch", (r != 0) == v[i].r, "%s, %s, %d: %d", v[i].p, v[i].s, v[i].f, r);
+	}
+	if(mktemp(d)[0] == 0 || mkdir(d, 0700) < 0){
+		check("the directory", 0, "%s", strerror(errno));
+		return;
+	}
+	for(i = 0; i < 6; i++){
+		snprintf(p, sizeof p, "%s/%s", d, names[i]);
+		if(i < 4)
+			close(creat(p, 0666));
+		else{
+			mkdir(p, 0777);
+			strcat(p, "/x.c");
+			close(creat(p, 0666));
+		}
+	}
+	snprintf(p, sizeof p, "%s/*.c", d);
+	r = glob(p, 0, NULL, &g);
+	check("*.c, sorted, no dot file", r == 0 && g.gl_pathc == 2 && strcmp(g.gl_pathv[0]+strlen(d), "/a.c") == 0
+		&& strcmp(g.gl_pathv[1]+strlen(d), "/b.c") == 0 && g.gl_pathv[2] == NULL, "%d, %d", r, (int)g.gl_pathc);
+	snprintf(p, sizeof p, "%s/*/?.c", d);
+	r = glob(p, GLOB_APPEND, NULL, &g);
+	check("appended, through directories", r == 0 && g.gl_pathc == 4 && strcmp(g.gl_pathv[3]+strlen(d), "/d2/x.c") == 0, "%d, %d", r, (int)g.gl_pathc);
+	globfree(&g);
+	snprintf(p, sizeof p, "%s/[cd]*", d);
+	r = glob(p, GLOB_MARK, NULL, &g);
+	all[0] = 0;
+	for(i = 0; r == 0 && i < g.gl_pathc; i++)
+		strcat(strcat(all, g.gl_pathv[i]+strlen(d)), " ");
+	check("directories marked", strcmp(all, "/c.h /d1/ /d2/ ") == 0, "%d: %s", r, all);
+	if(r == 0)
+		globfree(&g);
+	snprintf(p, sizeof p, "%s/none*", d);
+	check("no match", glob(p, 0, NULL, &g) == GLOB_NOMATCH, "found");
+	r = glob(p, GLOB_NOCHECK, NULL, &g);
+	check("no match: the pattern", r == 0 && g.gl_pathc == 1 && strcmp(g.gl_pathv[0], p) == 0, "%d", r);
+	if(r == 0)
+		globfree(&g);
+	snprintf(p, sizeof p, "rm -r %s", d);
+	system(p);
+}
+
 NETCASE(python, "what CPython needs")
 {
 	struct { unsigned char a[4]; unsigned char after[12]; } b;
@@ -416,6 +481,19 @@ NETCASE(python, "what CPython needs")
 		check("inet_ntop shortens zeros", e && inet_ntop(AF_INET6, &b, path, sizeof path) != NULL && strcmp(path, "2001:db8::1:0:0:7") == 0, "%s", path);
 		memset(&b, 0, sizeof b);
 		check("inet_ntop of ::", inet_ntop(AF_INET6, &b, path, sizeof path) != NULL && strcmp(path, "::") == 0, "%s", path);
+		{
+			static struct { char *a; int un, lo, mapped, compat; } v[] = {
+				{"::", 1, 0, 0, 0}, {"::1", 0, 1, 0, 0}, {"::2", 0, 0, 0, 1},
+				{"::1.2.3.0", 0, 0, 0, 1}, {"::ffff:1.2.3.4", 0, 0, 1, 0},
+				{"::fffe:1.2.3.4", 0, 0, 0, 0}, {"1::", 0, 0, 0, 0}, {"fe80::1", 0, 0, 0, 0},
+			};
+			int k;
+
+			for(k = 0; k < sizeof v/sizeof v[0]; k++)
+				check("IN6_IS_ADDR", inet_pton(AF_INET6, v[k].a, &b) == 1 && !IN6_IS_ADDR_UNSPECIFIED(&b) == !v[k].un
+					&& !IN6_IS_ADDR_LOOPBACK(&b) == !v[k].lo && !IN6_IS_ADDR_V4MAPPED(&b) == !v[k].mapped
+					&& !IN6_IS_ADDR_V4COMPAT(&b) == !v[k].compat, "%s", v[k].a);
+		}
 	}
 	setlocale(LC_ALL, "C");
 	check("setlocale: the names", strcmp(setlocale(LC_ALL, NULL), "C") == 0 && strcmp(setlocale(LC_MESSAGES, "POSIX"), "C") == 0
@@ -465,6 +543,8 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, getoptlong);
 	ATF_TP_ADD_TC(tp, gnuext);
 	ATF_TP_ADD_TC(tp, regex);
+	ATF_TP_ADD_TC(tp, nofile);
+	ATF_TP_ADD_TC(tp, glob);
 	ATF_TP_ADD_TC(tp, python);
 	return atf_no_error();
 }

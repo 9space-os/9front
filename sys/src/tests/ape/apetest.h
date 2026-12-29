@@ -32,6 +32,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <glob.h>
+#include <fnmatch.h>
 #include <langinfo.h>
 #include <pwd.h>
 #include <grp.h>

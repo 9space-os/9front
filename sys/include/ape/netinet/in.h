@@ -186,6 +186,34 @@ extern int		inet_pton(int af, const char *src, void *dst);
 
 #if defined(__GNUC__) || defined(_APE_GNU)
 /* GCC port: the IPv6 address tests of RFC 3493 APE has not had */
+#ifndef IN6_IS_ADDR_UNSPECIFIED	/* 9space: these four */
+#define IN6_IS_ADDR_UNSPECIFIED(a)	__in6_head((const unsigned char *)(a), 0, 0)
+#endif
+#ifndef IN6_IS_ADDR_LOOPBACK
+#define IN6_IS_ADDR_LOOPBACK(a)	__in6_head((const unsigned char *)(a), 0, 1)
+#endif
+#ifndef IN6_IS_ADDR_V4MAPPED
+#define IN6_IS_ADDR_V4MAPPED(a)	__in6_head((const unsigned char *)(a), 1, 0)
+#endif
+#ifndef IN6_IS_ADDR_V4COMPAT
+#define IN6_IS_ADDR_V4COMPAT(a)	__in6_head((const unsigned char *)(a), 2, 0)
+#endif
+/* kind 0: all zeros, the last byte last; 1: ::ffff:a.b.c.d; 2: ::a.b.c.d but not :: or ::1 */
+static __inline__ int
+__in6_head(const unsigned char *a, int kind, int last)
+{
+	int i;
+
+	for(i = 0; i < 10; i++)
+		if(a[i] != 0)
+			return 0;
+	if(kind == 1)
+		return a[10] == 0xff && a[11] == 0xff;
+	if(a[10] != 0 || a[11] != 0)
+		return 0;
+	i = a[12] != 0 || a[13] != 0 || a[14] != 0;
+	return kind == 2 ? i || a[15] > 1 : !i && a[15] == last;
+}
 #ifndef IN6_IS_ADDR_LINKLOCAL
 #define IN6_IS_ADDR_LINKLOCAL(a) \
 	(((const unsigned char *)(a))[0] == 0xfe && (((const unsigned char *)(a))[1] & 0xc0) == 0x80)

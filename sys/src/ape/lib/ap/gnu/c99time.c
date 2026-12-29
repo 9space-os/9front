@@ -1,5 +1,5 @@
 /*
- * clock_gettime, clock_getres (POSIX), timespec_get (C11), usleep,
+ * clock_gettime, clock_getres, clock_nanosleep (POSIX), timespec_get (C11), usleep,
  * sched_yield, which APE lacks.
  *
  * The clocks are 9front's /dev/bintime (cons(3), port/tod.c): big-endian
@@ -161,6 +161,40 @@ clock_getres(clockid_t id, struct timespec *ts)
 		goto cputime;
 	errno = EINVAL;
 	return -1;
+}
+
+/*
+ * 9space: an error is returned, not in errno; TIMER_ABSTIME: until the clock says
+ * that time (looked at again after each sleep: CLOCK_REALTIME may have been set)
+ */
+int
+clock_nanosleep(clockid_t id, int flags, const struct timespec *req, struct timespec *rem)
+{
+	struct timespec now, ts;
+	long long left;
+
+	if(id != CLOCK_REALTIME && id != CLOCK_MONOTONIC && id != CLOCK_MONOTONIC_RAW)
+		return id == CLOCK_PROCESS_CPUTIME_ID ? ENOTSUP : EINVAL;
+	if(req->tv_nsec < 0 || req->tv_nsec >= 1000000000 || ((flags & TIMER_ABSTIME) == 0 && req->tv_sec < 0))
+		return EINVAL;
+	if((flags & TIMER_ABSTIME) == 0)
+		return nanosleep(req, rem) < 0 ? errno : 0;
+	for(;;){
+		if(clock_gettime(id, &now) < 0)
+			return errno;
+		if(req->tv_sec < now.tv_sec)
+			return 0;
+		left = req->tv_sec - now.tv_sec;
+		if(left > 1000000)
+			left = 1000000;
+		left = left * 1000000000 + req->tv_nsec - now.tv_nsec;
+		if(left <= 0)
+			return 0;
+		ts.tv_sec = left / 1000000000;
+		ts.tv_nsec = left % 1000000000;
+		if(nanosleep(&ts, NULL) < 0)
+			return errno;
+	}
 }
 
 int

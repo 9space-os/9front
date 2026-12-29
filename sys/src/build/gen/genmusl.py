@@ -3,7 +3,7 @@
 sys/src/ape/lib/musl/musl[.386|.arm64|.riscv64].json: what musl gives APE (C99's float
 and long double math, <fenv.h>, <complex.h>, the wide string functions and
 <wctype.h>; and the engine of C99's printf and scanf, bridged to APE's FILE),
-appended to libap.a; POSIX's regex (TRE). Not built by 9front's own compilers (C99 in musl's
+appended to libap.a; POSIX's regex (TRE) and fnmatch. Not built by 9front's own compilers (C99 in musl's
 headers): gcc only, as 9front's gcc port's toolchain had it (its compat).
 
 The sources per architecture are sys/src/build/gen/musl/<objtype>.list: musl's file
@@ -91,7 +91,7 @@ for n in ('fprintf', 'fscanf', 'fwrite', 'fwrite_unlocked', 'snprintf', 'strtod'
 # stores 16 bits); regerror's message untranslated (ape/lctrans.c)
 REGEX = [
 	'src/regex/regcomp.c', 'src/regex/regexec.c', 'src/regex/regerror.c',
-	'src/regex/tre-mem.c', 'ape/lctrans.c',
+	'src/regex/tre-mem.c', 'src/regex/fnmatch.c', 'ape/lctrans.c',
 ]
 # strftime and strptime, with APE's one locale (ape/strftime.c); the zones and what
 # sets errno are APE's (ap/gnu/calendar.c)

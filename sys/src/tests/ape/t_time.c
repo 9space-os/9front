@@ -61,8 +61,52 @@ CASE(time, "clocks, strftime, strptime, timegm")
 	}
 }
 
+static double
+since(clockid_t id, struct timespec *t)
+{
+	struct timespec n;
+
+	clock_gettime(id, &n);
+	return n.tv_sec - t->tv_sec + (n.tv_nsec - t->tv_nsec)/1e9;
+}
+
+CASE(nanosleep, "clock_nanosleep: relative, until a time, errors")
+{
+	static clockid_t ids[] = {CLOCK_REALTIME, CLOCK_MONOTONIC};
+	struct timespec t0, ts;
+	double d;
+	int i, r;
+
+	for(i = 0; i < 2; i++){
+		ts.tv_sec = 0;
+		ts.tv_nsec = 50000000;
+		clock_gettime(ids[i], &t0);
+		r = clock_nanosleep(ids[i], 0, &ts, NULL);
+		d = since(ids[i], &t0);
+		check("50 ms", r == 0 && d > 0.045 && d < 2, "%d, %g s", r, d);
+		clock_gettime(ids[i], &t0);
+		ts = t0;
+		ts.tv_nsec += 950000000;	/* the sum carries */
+		if(ts.tv_nsec >= 1000000000){
+			ts.tv_nsec -= 1000000000;
+			ts.tv_sec++;
+		}
+		r = clock_nanosleep(ids[i], TIMER_ABSTIME, &ts, NULL);
+		d = since(ids[i], &ts);
+		check("until a time", r == 0 && d >= 0 && d < 2, "%d, %g s after it", r, d);
+		r = clock_nanosleep(ids[i], TIMER_ABSTIME, &t0, NULL);
+		check("a time gone by", r == 0 && since(ids[i], &ts) < 2, "%d", r);
+	}
+	ts.tv_sec = 0;
+	ts.tv_nsec = 1000000000;
+	errno = 0;
+	check("EINVAL is returned, not in errno", clock_nanosleep(CLOCK_REALTIME, 0, &ts, NULL) == EINVAL
+		&& clock_nanosleep(99, 0, &t0, NULL) == EINVAL && errno == 0, "errno %d", errno);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, time);
+	ATF_TP_ADD_TC(tp, nanosleep);
 	return atf_no_error();
 }
