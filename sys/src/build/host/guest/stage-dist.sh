@@ -158,19 +158,17 @@ python3 "$ROOT/sys/src/build/host/guest/proto.py" -s "$VIEW" -d "$OUT" \
 objtype=$A python3 "$ROOT/sys/src/build/step/check-install.py" -l > "$OUT/sys/src/build/check-install.$A"
 printf 'sys/src/build/check-install.%s\t664\tsys\tsys\n' "$A" >> "$OUT.list"
 LC_ALL=C sort -u -o "$OUT.list" "$OUT.list"
-# the CA roots, with Rust or Go: /sys/lib/tls/ca.pem, where Go's crypto/x509 and our
-# crates (rustls-native-certs, curl-sys) look; cargo and go reach crates.io and the
-# module proxy over https with them. Mozilla's list as curl extracts it (MPL-2.0):
-# like firmware a file of its own, not in the tree (DISTFILES, dist/distfiles.list)
-if [ -n "$RUST_OUT" ] || [ -n "$GO_OUT" ]; then
-	ca=$(ls "$DISTFILES"/cacert-*.pem 2>/dev/null | sort | tail -1)
-	if [ -n "$ca" ]; then
-		mkdir -p "$OUT/sys/lib/tls"
-		install -m 644 "$ca" "$OUT/sys/lib/tls/ca.pem"
-		echo "stage-dist: CA roots $(basename "$ca") as /sys/lib/tls/ca.pem" >&2
-	else
-		echo "stage-dist: no CA roots ($DISTFILES/cacert-*.pem, dist/bin/fetch): cargo and go cannot reach https" >&2
-	fi
+# the CA roots, always: /sys/lib/tls/ca.pem, by which webfs(4) checks servers (without it
+# no https), and where Go's crypto/x509 and our crates (rustls-native-certs, curl-sys)
+# look. Mozilla's list as curl extracts it (MPL-2.0): like firmware a file of its own, not
+# in the tree (DISTFILES, dist/distfiles.list)
+ca=$(ls "$DISTFILES"/cacert-*.pem 2>/dev/null | sort | tail -1)
+if [ -n "$ca" ]; then
+	mkdir -p "$OUT/sys/lib/tls"
+	install -m 644 "$ca" "$OUT/sys/lib/tls/ca.pem"
+	echo "stage-dist: CA roots $(basename "$ca") as /sys/lib/tls/ca.pem" >&2
+else
+	echo "stage-dist: no CA roots ($DISTFILES/cacert-*.pem, dist/bin/fetch): no https on the system (webfs, cargo, go)" >&2
 fi
 # for the guest's disk/mkfs (sys/src/build/host/guest/boot/mkdisk.rc); no proto lists it,
 # so it stays off the disk
