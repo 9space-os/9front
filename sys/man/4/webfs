@@ -4,7 +4,7 @@ webfs \- world wide web file system
 .SH SYNOPSIS
 .B webfs
 [
-.B -Dd
+.B -Ddi
 ] [
 .B -A
 .I useragent
@@ -37,6 +37,26 @@ The
 flag enables general debug printing to standard error while the
 .B -D
 flag enables 9P debug prints.
+.PP
+The certificate of an
+.B https
+server must be signed by way of a CA in
+.B /sys/lib/tls/ca.pem
+for the name in the URL, or be listed in
+.BR /sys/lib/tls/webfs ,
+a file of
+.IR thumbprint (6)s;
+otherwise the request fails, and the error string has the reason and the
+certificate's thumbprint.
+The same holds for a proxy reached by
+.BR https .
+Both files are read when
+.I webfs
+starts.
+The
+.B -i
+flag accepts any certificate:
+the connection is encrypted, but may be with anyone.
 .PP
 If the environment variable
 .B httpproxy
@@ -210,11 +230,24 @@ the request.
 .SH EXAMPLE
 .B /rc/bin/hget
 is a simple client.
+.SH FILES
+.TF /sys/lib/tls/webfs.exclude
+.TP
+.B /sys/lib/tls/ca.pem
+CAs trusted
+.TP
+.B /sys/lib/tls/webfs
+servers trusted without one
+.TP
+.B /sys/lib/tls/webfs.exclude
+thumbprints not to take from that file
 .SH SOURCE
 .B /sys/src/cmd/webfs
 .SH "SEE ALSO"
 .IR webcookies (4),
-.IR hget (1)
+.IR hget (1),
+.IR pushtls (2),
+.IR thumbprint (6)
 .SH DIAGNOSTICS
 For cookies to work,
 .IR webcookies (4),
