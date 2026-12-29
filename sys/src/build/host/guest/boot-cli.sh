@@ -231,13 +231,23 @@ qmp=()
 # read the previous boot's pty from it
 : > "$CLI_DIR/qemu.log"
 "${qemu[@]}" -serial pty "${qmp[@]}" $QEMU_EXTRA > "$CLI_DIR/qemu.log" 2>&1 &
-pids+=($!)
-for _ in $(seq 50); do
+qemupid=$!
+pids+=($qemupid)
+# up to 30 s: on a busy host QEMU takes longer than 5 now and then
+for _ in $(seq 300); do
 	pts=$(grep -oE "/dev/pts/[0-9]+" "$CLI_DIR/qemu.log" | head -1)
 	[ -n "$pts" ] && break
+	kill -0 $qemupid 2>/dev/null || break
 	sleep 0.1
 done
-[ -n "$pts" ] || die "no QEMU serial pty (log: $CLI_DIR/qemu.log)"
+if [ -z "$pts" ]; then
+	# keep what QEMU said (the next boot overwrites qemu.log) and why it stopped
+	cp "$CLI_DIR/qemu.log" "$CLI_DIR/qemu-nopty.log"
+	if kill -0 $qemupid 2>/dev/null; then why="still running after 30 s"
+	else why=0; wait $qemupid || why=$?; why="exited with status $why"; fi
+	tail -5 "$CLI_DIR/qemu-nopty.log" | sed 's/^/boot-cli: qemu: /' >&2
+	die "no QEMU serial pty: QEMU $why (log: $CLI_DIR/qemu-nopty.log)"
+fi
 stty -F "$pts" raw -echo
 # empty now, not in the background job: the prompt checks below must
 # not see the previous boot's log
