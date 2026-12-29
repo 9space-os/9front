@@ -27,7 +27,7 @@ struct Hconn
 	int	cancel;
 	int	tunnel;
 	int	len;
-	char	addr[128];
+	char	addr[Domlen+64];	/* scheme!host!port */
 	char	buf[IOUNIT+2];
 };
 
@@ -61,6 +61,23 @@ static Hauth *hauth;
 
 static void hclose(Hconn *h);
 
+static PEMChain *roots;		/* the CAs trusted */
+static Thumbprint *trusted;	/* and servers without one */
+
+/* once, before there are other processes; when both fail https does */
+void
+tlsinit(void)
+{
+	if(insecure)
+		return;
+	roots = readcertchain("/sys/lib/tls/ca.pem");
+	if(roots == nil && debug)
+		fprint(2, "%s: %r\n", argv0);
+	trusted = initThumbprints("/sys/lib/tls/webfs", "/sys/lib/tls/webfs.exclude", "x509");
+	if(trusted == nil)
+		fprint(2, "%s: thumbprints: %r\n", argv0);
+}
+
 static int
 tlstrace(char *fmt, ...)
 {
@@ -76,14 +93,26 @@ static int
 tlswrap(int fd, char *servername)
 {
 	TLSconn conn;
+	int ofd;
 
+	ofd = fd;
 	memset(&conn, 0, sizeof(conn));
+	if(!insecure){
+		if(roots == nil && trusted == nil){
+			close(fd);
+			werrstr("no CA certificates to check the server by");
+			return -1;
+		}
+		conn.roots = roots;
+		conn.trusted = trusted;
+	}
 	if(debug)
 		conn.trace = tlstrace;
 	if(servername != nil)
 		conn.serverName = smprint("%N", servername);
 	if((fd = tlsClient(fd, &conn)) < 0){
 		if(debug) fprint(2, "tlsClient: %r\n");
+		close(ofd);
 	}
 	free(conn.cert);
 	free(conn.sessionID);
@@ -94,16 +123,21 @@ tlswrap(int fd, char *servername)
 static Hconn*
 hdial(Url *u, int cached)
 {
-	char addr[128];
+	char addr[Domlen+64], key[Domlen+64];
 	Hconn *h, *p;
 	int fd, ctl;
 
+	/* with the scheme: no https over what was dialed for http */
+	if(snprint(key, sizeof(key), "%s!%s!%s", u->scheme, u->host, u->port ? u->port : "") >= sizeof(key)-1){
+		werrstr("host name too long");
+		return nil;
+	}
 	snprint(addr, sizeof(addr), "tcp!%s!%s", u->host, u->port ? u->port : u->scheme);
 
 	qlock(&hpool);
 	if(cached){
 		for(p = nil, h = hpool.chead; h; p = h, h = h->next){
-			if(strcmp(h->addr, addr) == 0){
+			if(strcmp(h->addr, key) == 0){
 				if(p)
 					p->next = h->next;
 				else
@@ -149,11 +183,9 @@ hdial(Url *u, int cached)
 	h->fd = fd;
 	h->ctl = ctl;
 
-	if(proxy){
+	if(proxy)
 		h->tunnel = strcmp(u->scheme, "https") == 0;
-		snprint(addr, sizeof(addr), "tcp!%s!%s", u->host, u->port ? u->port : u->scheme);
-	}
-	nstrcpy(h->addr, addr, sizeof(h->addr));
+	nstrcpy(h->addr, key, sizeof(h->addr));
 
 	return h;
 }
