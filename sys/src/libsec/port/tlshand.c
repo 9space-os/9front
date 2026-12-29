@@ -361,7 +361,7 @@ static TlsConnection *tlsServer2(int ctl, int hand,
 static TlsConnection *tlsClient2(int ctl, int hand,
 	uchar *cert, int certlen,
 	char *pskid, uchar *psk, int psklen,
-	uchar *ext, int extlen, int (*trace)(char*fmt, ...));
+	uchar *ext, int extlen, int (*trace)(char*fmt, ...), TLSconn *conn);
 static void	msgClear(Msg *m);
 static char* msgPrint(char *buf, int n, Msg *m);
 static int	msgRecv(TlsConnection *c, Msg *m);
@@ -599,7 +599,7 @@ tlsClient(int fd, TLSconn *conn)
 	tls = tlsClient2(ctl, hand,
 		conn->cert, conn->certlen, 
 		conn->pskID, conn->psk, conn->psklen,
-		ext, n, conn->trace);
+		ext, n, conn->trace, conn);
 	free(ext);
 	close(hand);
 	close(ctl);
@@ -1035,12 +1035,46 @@ tlsSecECDHEc(TlsSec *sec, int curve, Bytes *Ys)
 	return Yc;
 }
 
+/*
+ * is the server's certificate one the caller trusts? asked before anything
+ * secret goes to the server; without roots and trusted the caller looks itself
+ */
+static int
+checkcerts(TLSconn *conn, Bytes **certs, int ncert)
+{
+	PEMChain *chain;
+	char hash[ERRMAX], err[ERRMAX];
+	int i, r;
+
+	if(conn->roots == nil && conn->trusted == nil)
+		return 0;
+	hash[0] = 0;
+	if(conn->trusted != nil){
+		if(okCertificate(certs[0]->data, certs[0]->len, conn->trusted))
+			return 0;
+		rerrstr(hash, sizeof(hash));	/* sha256=..., as the list has it */
+	}
+	chain = emalloc(ncert * sizeof(PEMChain));
+	for(i = 0; i < ncert; i++){
+		chain[i].pem = certs[i]->data;
+		chain[i].pemlen = certs[i]->len;
+		chain[i].next = i+1 < ncert? &chain[i+1]: nil;
+	}
+	r = X509verifychain(chain, conn->roots, conn->serverName, time(nil));
+	free(chain);
+	if(r < 0 && hash[0] != 0){
+		rerrstr(err, sizeof(err));
+		werrstr("%s: %s", hash, err);	/* the hash first: ERRMAX cuts the end */
+	}
+	return r;
+}
+
 static TlsConnection *
 tlsClient2(int ctl, int hand,
 	uchar *cert, int certlen,
 	char *pskid, uchar *psk, int psklen,
 	uchar *ext, int extlen,
-	int (*trace)(char*fmt, ...))
+	int (*trace)(char*fmt, ...), TLSconn *conn)
 {
 	int creq, dhx, cipher;
 	TlsConnection *c;
@@ -1120,6 +1154,10 @@ tlsClient2(int ctl, int hand,
 	if(m.tag == HCertificate){
 		if(m.u.certificate.ncert < 1) {
 			tlsError(c, EIllegalParameter, "runt certificate");
+			goto Err;
+		}
+		if(checkcerts(conn, m.u.certificate.certs, m.u.certificate.ncert) < 0){
+			tlsError(c, EBadCertificate, "%r");
 			goto Err;
 		}
 		c->cert = makebytes(m.u.certificate.certs[0]->data, m.u.certificate.certs[0]->len);

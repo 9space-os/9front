@@ -68,6 +68,7 @@
 			"port/tlshand.c",
 			"port/thumb.c",
 			"port/readcert.c",
+			"port/x509chain.c",
 			"port/aes_xts.c",
 			"port/ecc.c",
 			"port/jacobian.c",
