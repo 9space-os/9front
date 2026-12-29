@@ -135,9 +135,17 @@ Rune	kbdchar;
 #define	button(num)	(mc->buttons == (1<<((num)-1)))
 
 Mousectl	*mc;
-Keyboardctl	*kc;
 Channel		*hc[2];
+Channel		*kbdc;
 Consstate	cs[1];
+
+enum{
+	Mshift	= 1<<31,
+	Malt	= 1<<30,
+	Mctl	= 1<<29,
+	Mmeta	= 1<<28,
+	Mmod	= Mshift | Malt | Mctl | Mmeta,
+};
 
 int	nocolor;
 int	logfd = -1;
@@ -228,6 +236,51 @@ sendnchars(int n, char *p)
 }
 
 static void
+kbdproc(void *)
+{
+	char buf[128];
+	int fd, n, mod;
+	Rune r;
+
+	if((fd = open("/dev/kbd", OREAD)) < 0)
+		sysfatal("can't open kbd: %r");
+	buf[0] = 0;
+	mod = 0;
+	for(;;){
+		if(buf[0] != 0){
+			n = strlen(buf)+1;
+			memmove(buf, buf+n, sizeof(buf)-n);
+		}
+		if(buf[0] == 0){
+			n = read(fd, buf, sizeof(buf)-1);
+			if(n <= 0)
+				break;
+			buf[n-1] = 0;
+			buf[n] = 0;
+		}
+		switch(buf[0]){
+		case 'c':
+			chartorune(&r, buf+1);
+			if(r){
+				r |= mod;
+				send(kbdc, &r);
+			}
+			/* wet floor */
+		default:
+			continue;
+		case 'k':
+		case 'K':
+			if(utfrune(buf+1, Kshift) != nil)
+				mod |= Mshift;
+			else
+				mod &= ~Mshift;
+			break;
+		}
+	}
+	threadexits(nil);
+}
+
+static void
 shutdown(void)
 {
 	send_interrupt();
@@ -306,8 +359,10 @@ threadmain(int argc, char **argv)
 		sysfatal("inidraw failed: %r");
 	if((mc = initmouse("/dev/mouse", screen)) == nil)
 		sysfatal("initmouse failed: %r");
-	if((kc = initkeyboard("/dev/cons")) == nil)
-		sysfatal("initkeyboard failed: %r");
+	if((kbdc = chancreate(sizeof(Rune), 1)) == nil)
+		sysfatal("chancreate: %r");
+	if(proccreate(kbdproc, nil, 4096) < 0)
+		sysfatal("proccreate: %r");
 
 	hc[0] = chancreate(sizeof(char*), 256);	/* input to host */
 	hc[1] = chancreate(sizeof(Rune*), 256);	/* output from host */
@@ -643,23 +698,26 @@ canon(char *ep, Rune c)
 }
 
 char*
-lookfk(struct funckey *fk, char *name)
+lookfk(struct funckey *fk, Rune r)
 {
 	int i;
+	Rune m;
 
-	for(i=0; fk[i].name; i++){
-		if(strcmp(name, fk[i].name)==0)
-			return fk[i].sequence;
+	m = r & Mmod;
+	r &= ~Mmod;
+	for(i=0; fk[i].sequence; i++){
+		if(fk[i].r == r)
+			return (m & Mshift) && fk[i].shifted != nil ? fk[i].shifted : fk[i].sequence;
 	}
 	return nil;
 }
 
 int
-sendfk(char *name)
+sendfk(Rune r)
 {
-	char *s = lookfk(appfk != nil ? appfk : fk, name);
+	char *s = lookfk(appfk != nil ? appfk : fk, r);
 	if(s == nil && appfk != nil)
-		s = lookfk(fk, name);
+		s = lookfk(fk, r);
 	if(s != nil){
 		sendnchars(strlen(s), s);
 		return 1;
@@ -710,81 +768,34 @@ Again:
 		if(blocked)
 			resize_flag = 1;
 		if(cs->raw) {
-			switch(kbdchar){
+			switch(kbdchar & ~Mmod){
 			case Kins:
-				if(!sendfk("insert"))
-					goto Send;
-				break;
 			case Kdel:
-				if(!sendfk("delete"))
-					goto Send;
-				break;
 			case Khome:
-				if(!sendfk("home"))
-					goto Send;
-				break;
 			case Kend:
-				if(!sendfk("end"))
+				if(!sendfk(kbdchar))
 					goto Send;
 				break;
-
 			case Kpgup:
-				sendfk("page up");
-				break;
 			case Kpgdown:
-				sendfk("page down");
-				break;
-
 			case Kup:
-				sendfk("up key");
-				break;
 			case Kdown:
-				sendfk("down key");
-				break;
 			case Kleft:
-				sendfk("left key");
-				break;
 			case Kright:
-				sendfk("right key");
-				break;
-
 			case KF|1:
-				sendfk("F1");
-				break;
 			case KF|2:
-				sendfk("F2");
-				break;
 			case KF|3:
-				sendfk("F3");
-				break;
 			case KF|4:
-				sendfk("F4");
-				break;
 			case KF|5:
-				sendfk("F5");
-				break;
 			case KF|6:
-				sendfk("F6");
-				break;
 			case KF|7:
-				sendfk("F7");
-				break;
 			case KF|8:
-				sendfk("F8");
-				break;
 			case KF|9:
-				sendfk("F9");
-				break;
 			case KF|10:
-				sendfk("F10");
-				break;
 			case KF|11:
-				sendfk("F11");
-				break;
 			case KF|12:
-				sendfk("F12");
+				sendfk(kbdchar);
 				break;
-
 			case '\n':
 				echobuf[0] = '\r';
 				sendnchars(1, echobuf);
@@ -795,11 +806,12 @@ Again:
 				break;
 			default:
 			Send:
+				kbdchar &= ~Mmod;
 				sendnchars(runetochar(echobuf, &kbdchar), echobuf);
 				break;
 			}
 		} else {
-			switch(canon(echobuf, kbdchar)){
+			switch(canon(echobuf, kbdchar & ~Mmod)){
 			case SCROLL:
 				if(!blocked)
 					bigscroll();
@@ -811,7 +823,7 @@ Again:
 		blocked = 0;
 		kbdchar = 0;
 		goto Again;
-	} else if(nbrecv(kc->c, &kbdchar))
+	} else if(nbrecv(kbdc, &kbdchar))
 		goto Again;
 	if(!blocked){
 		if(host_avail())
@@ -847,7 +859,7 @@ waitio(void)
 	Alt a[AEND+1] = {
 		{ mc->c, &mc->Mouse, CHANRCV },
 		{ mc->resizec, nil, CHANRCV },
-		{ kc->c, &kbdchar, CHANRCV },
+		{ kbdc, &kbdchar, CHANRCV },
 		{ hc[0], &hostin, CHANSND },
 		{ hc[1], &hostbuf, CHANRCV },
 		{ nil, nil, CHANEND },
