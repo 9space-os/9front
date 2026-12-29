@@ -52,12 +52,15 @@ PEMChain *
 readcertchain(char *filename)
 {
 	char *chfile;
+	PEMChain *chain;
 
 	chfile = readfile(filename);
 	if (chfile == nil) {
 		werrstr("can't read %s: %r", filename);
 		return nil;
 	}
-	return decodepemchain(chfile, "CERTIFICATE");
+	chain = decodepemchain(chfile, "CERTIFICATE");
+	free(chfile);
+	return chain;
 }
 

@@ -525,6 +525,8 @@ typedef struct TLSconn{
 	char	*sessionConst;
 	char	*serverName;
 	char	*pskID;
+	PEMChain*roots;	/* CAs the client trusts: then the server's certificate must be good for serverName */
+	Thumbprint*trusted;	/* or it must be one of these */
 } TLSconn;
 
 /* tlshand.c */
@@ -540,6 +542,7 @@ int	okCertificate(uchar *cert, int len, Thumbprint *ok);
 /* readcert.c */
 uchar	*readcert(char *filename, int *pcertlen);
 PEMChain*readcertchain(char *filename);
+int	X509verifychain(PEMChain *chain, PEMChain *roots, char *name, vlong when);
 
 typedef struct ECpoint{
 	int inf;

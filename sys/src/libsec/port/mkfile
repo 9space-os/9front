@@ -19,7 +19,7 @@ CFILES = des.c desmodes.c desECB.c desCBC.c des3ECB.c des3CBC.c\
 	eggen.c egencrypt.c egdecrypt.c egalloc.c egprivtopub.c \
 	egsign.c egverify.c \
 	dsagen.c dsaalloc.c dsaprivtopub.c dsasign.c dsaverify.c \
-	tlshand.c thumb.c readcert.c \
+	tlshand.c thumb.c readcert.c x509chain.c \
 	aes_xts.c  \
 	ecc.c\
 	jacobian.c\

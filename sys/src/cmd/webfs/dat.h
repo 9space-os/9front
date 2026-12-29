@@ -67,6 +67,7 @@ struct Buq
 int	debug;
 Url	*proxy;
 int	timeout;
+int	insecure;	/* -i: any certificate will do */
 char	*whitespace;
 
 enum {
