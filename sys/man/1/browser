@@ -14,7 +14,7 @@ browser, servoshell, webfs-rs \- web browser
 .PP
 .B webfs-rs
 [
-.B -dD
+.B -dDi
 ] [
 .B -A
 .I useragent
@@ -92,6 +92,30 @@ Against a
 without the extensions,
 .I servoshell
 refuses its requests, once, with an error.
+.PP
+As
+.IR webfs (4),
+.I webfs-rs
+takes passwords from
+.IR factotum (4)
+(Basic and Digest; not for a client with
+.BR "redirect off" ,
+as Servo, which asks its user itself), has
+.B preauth
+and
+.BR flushauth ,
+and goes through the proxy in
+.BR $httpproxy .
+A server needs a certificate that leads to a CA in
+.BR /sys/lib/tls/ca.pem ,
+or a line in
+.B /sys/lib/tls/webfs
+.RI ( thumbprint (6);
+.B /sys/lib/tls/webfs.exclude
+takes some out);
+the error for one that has neither names its thumbprint.
+.B -i
+takes any certificate.
 .PP
 It needs the network configured
 .RI ( ipconfig (8))
