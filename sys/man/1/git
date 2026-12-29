@@ -173,6 +173,11 @@ git/pull, git/rm, git/serve, git/hist \- manage git repositories
 .B -r
 .I path
 ]
+[
+.B -h
+.I op
+.I url
+]
 .PP
 .B git/walk
 [
@@ -249,11 +254,7 @@ Valid options are
 .BR sha256 .
 .PP
 .I Git/clone
-will take an existing repository, served over either the
-.B git://
-or
-.B ssh://
-protocols.
+will clone an existing repository, served over a supoorted protocol.
 The first argument is the repository to clone.
 The second argument, optionally, specifies the location to clone into.
 If not specified, the repository will be cloned into the last path component
@@ -307,17 +308,49 @@ instead of the configured origin.
 .PP
 .I Git/serve
 serves repositories using the
-.B git://
+.I git
 protocol over stdin.
-By default, it serves them read-only.
-The 
+This protocol can be served raw,
+tunnelled over TLS,
+or handled with HTTP.
+By default, it disallows pushing into repos..
+When given the
 .B -w
-flag, it allows pushing into repositories.
+flag is given, pushing is enabled.
 The
 .B -r
 .I path
 flag serves repositories relative to
 .IR path .
+The
+.B -h
+.I op repo
+flag serves
+.I repo
+in a format suitable for HTTP.
+.I Op
+must be one of
+.I git-receive-pack
+and
+.IR git-upload-pack ,
+and the
+.I repo
+must be the path to a valid git repo.
+If the
+.B -r
+.I path
+flag is provided,
+.I repo
+must be relative to
+.I path
+.
+HTTP clones require the participation of the HTTP server.
+The server which launches
+.I git/serve
+for
+.I "https://$host/$repo/$service"
+is also responsible for providing the list of refs on
+.IR "https://$host/$repo/info/refs?service=$op" .
 .PP
 .I Git/fs 
 serves a file system on
