@@ -2625,3 +2625,10 @@ Wunsch des Nutzers. `sys/src/tests/lib` hat jetzt für jede Bibliothek aus `sys/
 - **Gefunden und behoben, webfs:** nach einem gescheiterten Handshake blieb der fd offen; der Verbindungsspeicher unterschied http und https nicht. libsec: `readcertchain` gab die Datei nicht frei.
 - **ufs** (Host): Gäste schrieben mit 200 KB/s, weil Nagle im Gast auf das verzögerte ACK des Hosts wartete (40 ms je Nachricht). ufs setzt jetzt nach jedem Lesen `TCP_QUICKACK`: `cp` von 5,3 MB 0,41 s statt 26,65 s. Ältere Messungen von Ladezeiten im Gast sind damit nicht vergleichbar.
 - **boot-cli.sh** wartet 30 s statt 5 s auf QEMUs serielle Leitung: auf einem belasteten Host fehlte sie („no QEMU serial pty“).
+
+## 2026-12-29: APE für Nim, Nim auf der CD
+Nim 2.4.4 liegt in `toolchain/nim` (eigene NOTES.md); `stage-dist.sh` nimmt es mit `DEV=nim` oder `all` als `/$objtype/nim` auf (`boot/nimproto`). `all` lässt auf 386 OCaml weg, das es dort nicht gibt: vorher brach es ab.
+- **APE neu:** `glob.h` (`ap/gnu/glob.c`, musls, aber mit dem Dateityp aus APEs `struct dirent`), `fnmatch.h` (musls Datei unverändert, im Manifest von regex), `clock_nanosleep`, `IN6_IS_ADDR_*`. Tests in `ape/t_posix` und `ape/t_time`.
+- **Gefunden und behoben:** `getrlimit(RLIMIT_NOFILE)` meldete „unbegrenzt“, APE hört aber bei `OPEN_MAX` (5000) auf, wie `sysconf` sagt. Nims Selektoren machten daraus -1.
+- **Der eigene Programmpfad:** `/proc/n/text` öffnen und `fd2path` fragen; der Name ist der, unter dem das Programm gestartet wurde.
+- **opam-Overlay:** liegt jetzt mit in `/$objtype/ocaml/opam-repo`, `opam init` nimmt es von selbst.
