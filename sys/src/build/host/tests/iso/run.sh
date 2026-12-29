@@ -48,6 +48,8 @@ cdfirmware(){
 if [ "${FIRMWARE:-1}" = 1 ]; then
 	check "the CD holds firmware.list's firmware (/lib/firmware; FIRMWARE=0: none)" cdfirmware
 fi
+check "the CA roots on the CD (/sys/lib/tls/ca.pem: webfs has no https without)" bash -c "
+	xorriso -osirrox on -indev '$IMG' -find /sys/lib/tls/ca.pem 2>/dev/null | grep -q ."
 if [ "${BROWSER:-0}" = 1 ]; then
 	check "the browser on the CD (BROWSER=1): servoshell, webfs-rs, browser, its licences and source offer, the CA roots" bash -c "
 		for f in /${objtype:-amd64}/bin/servoshell /${objtype:-amd64}/bin/webfs-rs /rc/bin/browser \

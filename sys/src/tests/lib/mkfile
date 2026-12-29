@@ -43,6 +43,7 @@ TARG=\
 	t_ui\
 	t_venti\
 	t_wpa\
+	t_x509chain\
 
 LIB=/$objtype/lib/libatf.a
 BIN=/$objtype/tests/lib
