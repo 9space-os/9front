@@ -8,6 +8,7 @@
 // apart), so the host dropped the connection of a laptop asleep for more
 // than ~150 s, and its root with it (suspend to RAM). A client
 // that is gone for good is noticed at its next request instead.
+// And what arrives is acknowledged at once (quickack below).
 // And fixes in the vendored package: protocol/server.go reads a message's
 // header whole (io.ReadFull), not by one Read that TCP may cut short;
 // filesystem/filesystem.go removes a file opened or created with ORCLOSE
@@ -24,6 +25,7 @@ import (
 	"flag"
 	"log"
 	"net"
+	"syscall"
 
 	ufs "github.com/Harvey-OS/ninep/filesystem"
 	"github.com/Harvey-OS/ninep/protocol"
@@ -33,6 +35,38 @@ var (
 	ntype = flag.String("ntype", "tcp4", "network type")
 	naddr = flag.String("addr", ":5640", "network address")
 )
+
+// quickack acknowledges what it read at once. A guest's 8 KB write comes through
+// QEMU's user network as two pieces: the first, and the rest once the first is
+// acknowledged (Nagle). Linux delays that by 40 ms, so every write took 40 ms:
+// 200 KB/s. The option does not last: set after each read.
+type quickack struct {
+	net.Conn
+	raw syscall.RawConn
+}
+
+func (c quickack) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.raw.Control(func(fd uintptr) {
+		syscall.SetsockoptInt(int(fd), syscall.IPPROTO_TCP, syscall.TCP_QUICKACK, 1)
+	})
+	return n, err
+}
+
+type listener struct{ net.Listener }
+
+func (l listener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if t, ok := c.(*net.TCPConn); ok {
+		if raw, err := t.SyscallConn(); err == nil {
+			return quickack{c, raw}, nil
+		}
+	}
+	return c, nil
+}
 
 func main() {
 	flag.Parse()
@@ -49,7 +83,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := srv.Serve(ln); err != nil {
+	if err := srv.Serve(listener{ln}); err != nil {
 		log.Fatal(err)
 	}
 }
