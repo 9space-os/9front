@@ -1,0 +1,80 @@
+#!/bin/rc
+# vt(1) in a window, run by wsys -x -i: it reads /dev/kbd (wsys' of the window), so
+# what is typed, the shift modifier of xterm mode's function keys and Del are looked
+# at from a shell in it. Prints ok/FAIL lines and "vt: all passed".
+fn fail { echo FAIL $*; exit fail }
+fn wait1 { # cmd...: until it succeeds, 10 s at most
+	n=0
+	while(! $* >[2]/dev/null && test $n -lt 100){ sleep 0.1; n=`{echo $n+1 | hoc} }
+	$* >[2]/dev/null
+}
+fn key { aux/kbdtype $1 }
+fn nl { aux/kbdtype '
+' }
+fn special { # rune: a key that is no text pressed and let go (kbdfs makes its c message)
+	aux/kbdtype -p $1
+	aux/kbdtype -r $1
+}
+fn runs { ps | grep -s ' '^$1^'$' }
+fn gone { ! runs $1 }
+echo A 1020 760 0 >/dev/mousein
+rm -f /tmp/vt.*
+
+# what vt gives a program in raw mode, byte for byte
+cat >/tmp/vt.raw <<'EOF'
+#!/bin/rc
+{
+	echo rawon >[1=3]
+	echo raw >/tmp/vt.ready
+	dd -bs 1 -count $1 -quiet 1 >/tmp/vt.got
+} >[3]/dev/consctl
+echo done >/tmp/vt.done
+EOF
+echo '#!/bin/rc
+exec vt -x rc >[2]/tmp/vt.err' >/tmp/vt.run
+chmod +x /tmp/vt.raw /tmp/vt.run
+window -r 100 100 700 500 /tmp/vt.run
+wait1 test -d /mnt/wsys/1 || fail no window
+wait1 runs vt || fail no vt: `{cat /tmp/vt.err}
+sleep 1
+
+# text, shifted text too (kbdfs has shifted it already)
+key 'echo Hello, vt >/tmp/vt.text'; nl
+wait1 grep -s '^Hello, vt$' /tmp/vt.text || fail typed text: `{cat /tmp/vt.text /tmp/vt.err}
+echo ok typed: `{cat /tmp/vt.text}
+
+# function keys, shift held and let go: xterm's sequences
+awk 'BEGIN{e = sprintf("%c", 27); printf "%s[A%s[1;2A%s[A%s[15~%s[15;2~aB", e, e, e, e, e}' >/tmp/vt.want
+len=`{wc -c </tmp/vt.want}
+key '/tmp/vt.raw '^$len; nl
+wait1 test -e /tmp/vt.ready || fail raw mode: `{cat /tmp/vt.err}
+sleep 0.3
+special f00e
+aux/kbdtype -p f016
+special f00e
+aux/kbdtype -r f016
+special f00e
+special f005
+aux/kbdtype -p f016
+special f005
+aux/kbdtype -r f016
+key aB
+wait1 test -e /tmp/vt.done || fail keys: `{xd -c /tmp/vt.got}
+cmp /tmp/vt.want /tmp/vt.got || fail keys: `{xd -c /tmp/vt.got}
+echo ok Up, F5 plain and with shift: $len bytes as xterm sends them
+
+# Del interrupts what runs in it
+key 'sleep 100'; nl
+wait1 runs sleep || fail no sleep
+key `{awk 'BEGIN{printf "%c", 127}'}
+wait1 gone sleep || fail Del did not interrupt sleep
+echo ok Del interrupted sleep
+
+key 'echo still here >/tmp/vt.after'; nl
+wait1 grep -s here /tmp/vt.after || fail the shell after Del
+echo ok the shell goes on
+# (vt keeps its window when its command ends: its text can still be read)
+echo delete >/mnt/wsys/1/wctl
+wait1 gone vt || fail vt runs on without its window
+echo ok its window deleted ends vt
+echo vt: all passed

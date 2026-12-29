@@ -18,7 +18,8 @@
 # (Esc), plumb (a plumber with plumbrules, started before wsys). term.rc: term
 # (sys/src/cmd/term) with rc on a pty of ptyfs, typed into (its screen's text
 # from TERMDEBUG=screen), button 1, 2 and the wheel; termrestart.rc: term in a
-# window of a wsys killed twice goes on in the next one (p9win); theme.rc: the
+# window of a wsys killed twice goes on in the next one (p9win); vt.rc: vt(1) typed
+# into, its function keys with shift; theme.rc: the
 # theme changed through /mnt/wsys/theme, the screen's colours read back; desk.rc,
 # title.rc, wbar.rc, full.rc, wdock.rc, hidpi.rc (wsys -S 2). Their output
 # goes to files until the end: the kernel's console draws on the screen the test reads.
@@ -46,6 +47,7 @@ cp "$ROOT/$objtype/bin/wsys" "$HERE/root/tests/wsys"
 cp "$ROOT/$objtype/bin/term" "$HERE/root/tests/term"
 cp "$HERE/term.rc" "$HERE/root/tests/termtest"
 cp "$HERE/termrestart.rc" "$HERE/root/tests/termrestart"
+cp "$HERE/vt.rc" "$HERE/root/tests/vttest"
 cp "$HERE/theme.rc" "$HERE/root/tests/themetest"
 cp "$HERE/desk.rc" "$HERE/root/tests/desktest"
 cp "$HERE/title.rc" "$HERE/root/tests/titletest"
@@ -62,7 +64,7 @@ cp "$HERE/menu3.rc" "$HERE/root/tests/menu3"
 cp "$HERE/scroll.rc" "$HERE/root/tests/scroll"
 cp "$HERE/hold.rc" "$HERE/root/tests/hold"
 cp "$HERE/plumbrules" "$HERE/root/tests/plumbrules"
-chmod +x "$HERE/root/tests/termtest" "$HERE/root/tests/termrestart" "$HERE/root/tests/themetest" "$HERE/root/tests/desktest" "$HERE/root/tests/titletest" "$HERE/root/tests/wbartest" "$HERE/root/tests/fulltest" "$HERE/root/tests/wdocktest" "$HERE/root/tests/hidpitest" "$HERE/root/tests/rio4" "$HERE/root/tests/text" "$HERE/root/tests/sel" "$HERE/root/tests/menu3" "$HERE/root/tests/scroll" "$HERE/root/tests/hold"
+chmod +x "$HERE/root/tests/vttest" "$HERE/root/tests/termtest" "$HERE/root/tests/termrestart" "$HERE/root/tests/themetest" "$HERE/root/tests/desktest" "$HERE/root/tests/titletest" "$HERE/root/tests/wbartest" "$HERE/root/tests/fulltest" "$HERE/root/tests/wdocktest" "$HERE/root/tests/hidpitest" "$HERE/root/tests/rio4" "$HERE/root/tests/text" "$HERE/root/tests/sel" "$HERE/root/tests/menu3" "$HERE/root/tests/scroll" "$HERE/root/tests/hold"
 
 # WSYSFLAGS: more flags for wsys (-d: its own devdraw)
 boot(){
@@ -79,6 +81,7 @@ boot(){
 		"plumber -p /tests/plumbrules >/dev/null >[2=1] </dev/null; /tests/wsys ${WSYSFLAGS:-} -x -i /tests/hold >/tmp/hold.log >[2=1] </dev/null; cat /tmp/hold.log" \
 		"/tests/wsys ${WSYSFLAGS:-} -x -i /tests/termtest >/tmp/termtest.log >[2=1]; cat /tmp/termtest.log" \
 		"/tests/termrestart >/tmp/termrestart.log >[2=1]; cat /tmp/termrestart.log" \
+		"/tests/wsys ${WSYSFLAGS:-} -x -i /tests/vttest >/tmp/vttest.log >[2=1]; cat /tmp/vttest.log" \
 		"/tests/wsys ${WSYSFLAGS:-} -x -i /tests/themetest >/tmp/themetest.log >[2=1]; cat /tmp/themetest.log" \
 		"/tests/wsys ${WSYSFLAGS:-} -x -i /tests/desktest >/tmp/desktest.log >[2=1]; cat /tmp/desktest.log" \
 		"/tests/wsys ${WSYSFLAGS:-} -x -i /tests/titletest >/tmp/titletest.log >[2=1]; cat /tmp/titletest.log" \
@@ -106,6 +109,7 @@ check "double clicks (word, line, brackets) and the scroll bar (1 held, 3, 2): a
 check "look, hold mode and plumb (the plumber started before wsys): all passed" grep -q '^hold: all passed' "$TMPD/log"
 check "term: rc on a pty typed into, colours, size, Del, alternate screen, select, paste, scroll back, exit: all passed" grep -q '^term: all passed' "$TMPD/log"
 check "term outlives its wsys: its window again in the next (p9win), twice: all passed" grep -q '^termrestart: all passed' "$TMPD/log"
+check "vt: typed text, function keys plain and with shift, Del, its window deleted: all passed" bash -c "grep -q '^vt: all passed' '$TMPD/log' || { grep -E '^(ok|FAIL) ' '$TMPD/log' | tail -5; false; }"
 check "theme: classic, modern written to /mnt/wsys/theme at once, read back, a wrong line refused, one line: all passed" grep -q '^theme: all passed' "$TMPD/log"
 check "desk: wsys/ in a window, winwatch, Mod4+Tab and back, Tab without Mod4: all passed" bash -c "grep -q '^desk: all passed' '$TMPD/log' || { grep -E '^(ok|FAIL) ' '$TMPD/log' | tail -5; false; }"
 check "title bars: frame and content, moved by the bar, double click and max, min, x, title 0 and 1: all passed" bash -c "grep -q '^title: all passed' '$TMPD/log' || { grep -E '^(ok|FAIL) ' '$TMPD/log' | tail -5; false; }"
