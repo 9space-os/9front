@@ -77,6 +77,7 @@
 			"../../../../libsec/port/tlshand.c",
 			"../../../../libsec/port/thumb.c",
 			"../../../../libsec/port/readcert.c",
+			"../../../../libsec/port/x509chain.c",
 			"../../../../libsec/port/aes_xts.c",
 			"../../../../libsec/port/ecc.c",
 			"../../../../libsec/port/jacobian.c",

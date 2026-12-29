@@ -1,6 +1,6 @@
 .TH PUSHTLS 2
 .SH NAME
-pushtls, tlsClient, tlsServer, initThumbprints, freeThumbprints, okThumbprint, okCertificate, readcert, readcertchain \- attach TLS1 or SSL3 encryption to a communication channel
+pushtls, tlsClient, tlsServer, initThumbprints, freeThumbprints, okThumbprint, okCertificate, readcert, readcertchain, X509verifychain \- attach TLS1 or SSL3 encryption to a communication channel
 .SH SYNOPSIS
 .B #include <u.h>
 .br
@@ -39,6 +39,9 @@ int	okThumbprint(uchar *hash, int len, Thumbprint *table)
 .PP
 .B
 int	okCertificate(uchar *cert, int len, Thumbprint *table)
+.PP
+.B
+int	X509verifychain(PEMChain *chain, PEMChain *roots, char *name, vlong when)
 .SH DESCRIPTION
 Transport Layer Security (TLS) comprises a record layer protocol,
 doing message digesting and encrypting in the kernel,
@@ -113,6 +116,8 @@ typedef struct TLSconn {
 	char	*sessionConst;	/* opt IN  session constant */
 	char	*serverName;	/* opt IN  server name */
 	char	*pskID;		/* opt IN  pre-shared key ID */
+	PEMChain *roots;		/* opt IN  trusted CAs */
+	Thumbprint *trusted;	/* opt IN  trusted certificates */
 } TLSconn;
 .EE
 .PP
@@ -142,6 +147,50 @@ which allocate and free, respectively, a table of hashes
 from files of known trusted and revoked certificates.
 .I okThumbprint
 confirms that a particular hash is in the table.
+.PP
+A client that sets
+.I roots
+or
+.I trusted
+has the certificate checked during the handshake, before it sends any secret:
+.I tlsClient
+fails unless the certificate is in the table
+.I trusted
+or
+.I X509verifychain
+accepts it for
+.IR serverName ,
+the CAs in
+.I roots
+and the present time.
+With neither set,
+.I tlsClient
+accepts any certificate and the check is the caller's.
+.PP
+.I X509verifychain
+checks that the first certificate of
+.I chain
+is good for a TLS server called
+.I name
+at the time
+.IR when ,
+in seconds since the epoch:
+one of its alternative names is
+.IR name ,
+a domain name or an IP address, where
+.L *
+stands for one whole first label;
+it has not expired;
+and signatures lead from it, by way of the other certificates of
+.IR chain ,
+in any order, to a certificate in
+.IR roots .
+Every issuer must be a CA, within its limits on use, length of the chain and names.
+It returns 0 if all this holds, else \-1 with the reason in the error string.
+The usual
+.I roots
+are those of
+.BR readcertchain("/sys/lib/tls/ca.pem") .
 .PP
 .I TlsClient
 will optionally compute a session key for use
@@ -233,7 +282,10 @@ fd = tlsServer(fd, conn);
 \fI...application begins...\fP
 .EE
 .SH FILES
-.TF /sys/lib/tls
+.TF /sys/lib/tls/ca.pem
+.TP
+.B /sys/lib/tls/ca.pem
+certificates of trusted CAs
 .TP 
 .B /sys/lib/tls
 thumbprints of trusted services
@@ -252,6 +304,11 @@ PEM certificate files
 .SH DIAGNOSTICS
 Return \-1 on failure.
 .SH BUGS
+.I X509verifychain
+does not ask whether a certificate was revoked.
+It refuses signatures with MD5, SHA-1 and RSA-PSS,
+RSA keys below 2048 bits, and the curve P-521.
+.PP
 Note that
 .IR pushtls ,
 .IR tlsClient

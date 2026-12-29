@@ -788,7 +788,7 @@ Srv fs =
 void
 usage(void)
 {
-	fprint(2, "usage: %s [-Dd] [-A useragent] [-T timeout] [-m mtpt] [-s service]\n", argv0);
+	fprint(2, "usage: %s [-Ddi] [-A useragent] [-T timeout] [-m mtpt] [-s service]\n", argv0);
 	exits("usage");
 }
 
@@ -831,6 +831,9 @@ main(int argc, char *argv[])
 	case 'd':
 		debug++;
 		break;
+	case 'i':
+		insecure = 1;
+		break;
 	default:
 		usage();
 	} ARGEND;
@@ -848,6 +851,7 @@ main(int argc, char *argv[])
 		free(s);
 	}
 
+	tlsinit();
 	postmountsrv(&fs, service, mtpt, MREPL);
 	exits(nil);
 }
