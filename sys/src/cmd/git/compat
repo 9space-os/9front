@@ -40,9 +40,9 @@ fn cmd_clone{
 		}
 		shift
 	}
-	git/clone $opts $args
 	if(~ $#branch 1)
-		git/branch -n -b $1 origin/$1
+		opts=($opts -b $branch)
+	git/clone $opts $args
 }
 
 fn cmd_pull{
@@ -74,10 +74,10 @@ fn cmd_fetch{
 
 fn cmd_checkout{
 	if(~ $1 -*)
-		die unknown command pull $*
+		die unknown command checkout $*
 	if(~ $#* 0)
 		die git checkout branch
-	git/branch $b
+	git/branch $1
 }
 
 fn cmd_submodule {
