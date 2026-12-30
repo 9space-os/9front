@@ -253,6 +253,117 @@ CASE(nofile, "getrlimit and sysconf agree on the open files")
 		&& (long)l.rlim_cur == sysconf(_SC_OPEN_MAX), "%ld, %ld", (long)l.rlim_cur, sysconf(_SC_OPEN_MAX));
 }
 
+/* the output of a program that posix_spawn starts, its exit status in *st */
+static int
+spawned(char *cmd, posix_spawnattr_t *t, posix_spawn_file_actions_t *more, char **env, char *buf, int n, int *st)
+{
+	char *av[] = {"sh", "-c", cmd, NULL};
+	posix_spawn_file_actions_t fa, *a;
+	int p[2], r, m, i;
+	pid_t pid;
+
+	a = more != NULL ? more : &fa;
+	if(more == NULL)
+		posix_spawn_file_actions_init(a);
+	pipe(p);
+	for(i = 0; i < 2; i++){	/* above the descriptors the actions in more take */
+		m = fcntl(p[i], F_DUPFD, 40);
+		close(p[i]);
+		p[i] = m;
+	}
+	posix_spawn_file_actions_adddup2(a, p[1], 1);
+	posix_spawn_file_actions_addclose(a, p[0]);
+	posix_spawn_file_actions_addclose(a, p[1]);
+	r = posix_spawn(&pid, "/bin/ape/sh", a, t, av, env);
+	posix_spawn_file_actions_destroy(a);
+	close(p[1]);
+	for(m = 0; m < n-1 && (i = read(p[0], buf+m, n-1-m)) > 0; m += i)
+		;
+	buf[m] = 0;
+	close(p[0]);
+	*st = -1;
+	if(r == 0)
+		waitpid(pid, st, 0);
+	return r;
+}
+
+CASE(spawn, "posix_spawn")
+{
+	static char *env[] = {"SPAWNED=yes", "PATH=/bin/ape:/bin", NULL};
+	char *av[] = {"echo", "x", NULL}, buf[200], d[] = "/tmp/spawnXXXXXX", p[100];
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t t;
+	sigset_t set;
+	pid_t pid;
+	short f;
+	int r, st, i, fd, before, after;
+
+	r = spawned("echo $SPAWNED; exit 3", NULL, NULL, env, buf, sizeof buf, &st);
+	check("output, environment, status", r == 0 && strcmp(buf, "yes\n") == 0 && WIFEXITED(st) && WEXITSTATUS(st) == 3, "%d: %s, %#x", r, buf, st);
+
+	before = dup(0);
+	close(before);
+	errno = 0;
+	for(i = 0; i < 20; i++){
+		r = posix_spawn(&pid, "/bin/no/such", NULL, NULL, av, env);
+		if(r != ENOENT)
+			break;
+	}
+	check("a program that is not there: ENOENT", r == ENOENT && errno == 0, "%d, errno %d", r, errno);
+	check("and no child left", waitpid(-1, &st, WNOHANG) == -1 && errno == ECHILD, "%s", strerror(errno));
+	after = dup(0);
+	close(after);
+	check("nor a descriptor", before == after, "%d, %d", before, after);
+
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/tmp/no/such", O_RDONLY, 0);
+	r = posix_spawnp(&pid, "echo", &fa, NULL, av, NULL);
+	check("an action that fails is the result", r == ENOENT, "%d", r);
+	posix_spawn_file_actions_destroy(&fa);
+	check("a bad descriptor", posix_spawn_file_actions_addclose(&fa, -1) == EBADF, NULL);
+
+	/* every descriptor the pipe of the errors may have is used by an action */
+	mktemp(d);
+	mkdir(d, 0700);
+	snprintf(p, sizeof p, "%s/out", d);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addchdir(&fa, d);
+	for(i = 3; i < 12; i++)
+		posix_spawn_file_actions_addopen(&fa, i, "out", O_WRONLY|O_CREAT|O_TRUNC, 0600);
+	r = spawned("pwd; echo to nine >&9", NULL, &fa, env, buf, sizeof buf, &st);
+	check("chdir, open onto many descriptors", r == 0 && strncmp(buf, d, strlen(d)) == 0 && st == 0, "%d: %s, %#x", r, buf, st);
+	fd = open(p, O_RDONLY);
+	r = fd < 0 ? 0 : read(fd, buf, sizeof buf-1);
+	buf[r > 0 ? r : 0] = 0;
+	check("what it wrote there", strcmp(buf, "to nine\n") == 0, "%s", buf);
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+	lseek(fd, 0, SEEK_SET);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fd, fd);
+	snprintf(buf, sizeof buf, "cat <&%d", fd);
+	r = spawned(buf, NULL, &fa, env, buf, sizeof buf, &st);
+	check("dup2 onto itself clears close-on-exec", r == 0 && strcmp(buf, "to nine\n") == 0, "%d: %s", r, buf);
+	close(fd);
+	unlink(p);
+	rmdir(d);
+
+	posix_spawnattr_init(&t);
+	check("flags", posix_spawnattr_setflags(&t, 0x4000) == EINVAL
+		&& posix_spawnattr_setflags(&t, POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK) == 0
+		&& posix_spawnattr_getflags(&t, &f) == 0 && f == (POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK), "%#x", f);
+	signal(SIGTERM, SIG_IGN);
+	sigemptyset(&set);
+	posix_spawnattr_setsigmask(&t, &set);
+	r = spawned("kill -TERM $$; echo alive", NULL, NULL, env, buf, sizeof buf, &st);
+	check("an ignored signal stays ignored", r == 0 && strcmp(buf, "alive\n") == 0, "%d: %s", r, buf);
+	sigaddset(&set, SIGTERM);
+	posix_spawnattr_setsigdefault(&t, &set);
+	r = spawned("kill -TERM $$; sleep 1; echo alive", &t, NULL, env, buf, sizeof buf, &st);
+	check("SETSIGDEF: not here", r == 0 && buf[0] == 0 && st != 0, "%d: %s, %#x", r, buf, st);
+	signal(SIGTERM, SIG_DFL);
+	posix_spawnattr_destroy(&t);
+}
+
 CASE(glob, "fnmatch and glob")
 {
 	static struct { char *p, *s; int f, r; } v[] = {
@@ -545,6 +656,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, regex);
 	ATF_TP_ADD_TC(tp, nofile);
 	ATF_TP_ADD_TC(tp, glob);
+	ATF_TP_ADD_TC(tp, spawn);
 	ATF_TP_ADD_TC(tp, python);
 	return atf_no_error();
 }

@@ -1,6 +1,6 @@
 /*
- * 9front-ng: Linux's signalfd for APE: declared (libwayland's event loop
- * refers to it), not there: signalfd fails with ENOSYS (ap/gnu/epoll.c)
+ * 9space: Linux's signalfd for APE (ap/gnu/signalfd.c). Of the record: ssi_signo
+ * and, for SIGCHLD, ssi_pid and ssi_status of the child that ended last
  */
 #ifndef _SYS_SIGNALFD_H
 #define _SYS_SIGNALFD_H

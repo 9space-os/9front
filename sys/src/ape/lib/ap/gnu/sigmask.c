@@ -142,18 +142,25 @@ __sigpend(int sig)
 			_SEMRELEASE(&waiters[i].sem, 1);
 }
 
+/* somebody waits for sig (sigwait, signalfd) */
+int
+__sigwaited(int sig)
+{
+	int i;
+
+	for(i = 0; i < Nwaiter; i++)
+		if(LOAD(&waiters[i].pid) > 0 && (LOAD(&waiters[i].set) & BIT(sig)))
+			return 1;
+	return 0;
+}
+
 /* a note for sig: 1 if this proc blocks it (then it is kept) */
 int
 __sigheld(int sig)
 {
-	int i;
-
 	if(sig == SIGKILL || !(__sigmask_get() & BIT(sig)))
 		return 0;
-	for(i = 0; i < Nwaiter; i++)
-		if(LOAD(&waiters[i].pid) > 0 && (LOAD(&waiters[i].set) & BIT(sig)))
-			break;
-	if(i == Nwaiter && __pthread_sigforward && __pthread_sigforward(sig))
+	if(!__sigwaited(sig) && __pthread_sigforward && __pthread_sigforward(sig))
 		return 1;
 	__sigpend(sig);
 	return 1;
@@ -212,10 +219,12 @@ sigsuspend(const sigset_t *set)
 /*
  * wait for a signal of set, at most ms (< 0: for ever): the signal, or 0 with
  * errno EAGAIN (time), EINTR (another signal's handler ran). The set
- * counts as blocked meanwhile: POSIX leaves it open what happens if it is not
+ * counts as blocked meanwhile: POSIX leaves it open what happens if it is not.
+ * signalfd's thread (signalfd.c) has quit: its set may change, __sigwake tells
+ * it; *quit != 0: 0 with errno ECANCELED
  */
 static int
-waitsig(const sigset_t *set, long ms)
+waitsig(const sigset_t *set, long ms, int *quit)
 {
 	struct timespec ts;
 	long long end, left;
@@ -243,7 +252,15 @@ waitsig(const sigset_t *set, long ms)
 	STORE(&waiters[i].pid, _procpid());
 	setmask(_procpid(), old | (*set & ~BIT(SIGKILL)));
 	for(;;){
-		p = LOAD(&pending) & *set;
+		if(quit != NULL){
+			if(LOAD(quit)){
+				sig = 0;
+				errno = ECANCELED;
+				break;
+			}
+			STORE(&waiters[i].set, LOAD(set));
+		}
+		p = LOAD(&pending) & LOAD(set);
 		for(sig = 1; sig <= MAXSIG; sig++)
 			if((p & BIT(sig)) && (ANDN(&pending, BIT(sig)) & BIT(sig)))
 				break;
@@ -274,12 +291,37 @@ waitsig(const sigset_t *set, long ms)
 	return sig;
 }
 
+/* signalfd's thread: the next signal of *set; 0 when *quit */
+int
+__sigwaitfd(const sigset_t *set, int *quit)
+{
+	int s;
+
+	while((s = waitsig(set, -1, quit)) == 0)
+		if(errno == ECANCELED)
+			return 0;
+		else if(errno != EINTR)
+			_SLEEP(100);	/* too many wait */
+	return s;
+}
+
+/* the waiting thread pid looks at its set again */
+void
+__sigwake(int pid)
+{
+	int i;
+
+	for(i = 0; i < Nwaiter; i++)
+		if(LOAD(&waiters[i].pid) == pid)
+			_SEMRELEASE(&waiters[i].sem, 1);
+}
+
 int
 sigwait(const sigset_t *set, int *sig)
 {
 	int s;
 
-	while((s = waitsig(set, -1)) == 0)
+	while((s = waitsig(set, -1, NULL)) == 0)
 		if(errno != EINTR)
 			return errno;
 	*sig = s;
@@ -295,7 +337,7 @@ sigtimedwait(const sigset_t *set, siginfo_t *si, const struct timespec *ts)
 		errno = EINVAL;
 		return -1;
 	}
-	if((s = waitsig(set, ts == NULL ? -1 : ts->tv_sec*1000 + (ts->tv_nsec+999999)/1000000)) == 0)
+	if((s = waitsig(set, ts == NULL ? -1 : ts->tv_sec*1000 + (ts->tv_nsec+999999)/1000000, NULL)) == 0)
 		return -1;
 	if(si != NULL){
 		memset(si, 0, sizeof *si);

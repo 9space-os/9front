@@ -15,6 +15,7 @@ OFILES=\
 	c99time.$O\
 	dlfcn.$O\
 	epoll.$O\
+	signalfd.$O\
 	flock.$O\
 	getentropy.$O\
 	getopt_long.$O\
@@ -38,6 +39,7 @@ OFILES=\
 	semaphore.$O\
 	sigchld.$O\
 	sigmask.$O\
+	spawn.$O\
 	stdlib.$O\
 	string.$O\
 	syslog.$O\

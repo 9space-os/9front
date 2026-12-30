@@ -40,7 +40,6 @@ extern unsigned long __fdgen(int);	/* plan9/close.c */
 #include <sys/epoll.h>
 #include <sys/timerfd.h>
 #include <sys/eventfd.h>
-#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include "../plan9/lib.h"
 
@@ -104,8 +103,8 @@ nsts(long long ns, struct timespec *t)
 }
 
 /* a pipe: the read end for the caller, the write end kept */
-static int
-mkpipe(int *w, int flags)
+int
+__mkpipe(int *w, int flags)
 {
 	int p[2];
 
@@ -196,7 +195,7 @@ epoll_create1(int flags)
 		errno = ENOMEM;
 		return -1;
 	}
-	if((fd = mkpipe(&w, flags)) < 0){
+	if((fd = __mkpipe(&w, flags)) < 0){
 		free(e);
 		return -1;
 	}
@@ -482,7 +481,7 @@ timerfd_create(int clock, int flags)
 		errno = ENOMEM;
 		return -1;
 	}
-	if((fd = mkpipe(&w, flags)) < 0){
+	if((fd = __mkpipe(&w, flags)) < 0){
 		free(t);
 		return -1;
 	}
@@ -624,7 +623,7 @@ eventfd(unsigned int initval, int flags)
 		errno = ENOMEM;
 		return -1;
 	}
-	if((fd = mkpipe(&w, flags)) < 0){
+	if((fd = __mkpipe(&w, flags)) < 0){
 		free(t);
 		return -1;
 	}
@@ -680,16 +679,6 @@ eventfd_write(int fd, eventfd_t v)
 		return -1;
 	}
 	return write(w, &v, sizeof v) == sizeof v ? 0 : -1;
-}
-
-int
-signalfd(int fd, const sigset_t *mask, int flags)
-{
-	(void)fd;
-	(void)mask;
-	(void)flags;
-	errno = ENOSYS;
-	return -1;
 }
 
 int

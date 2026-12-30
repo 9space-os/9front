@@ -317,10 +317,131 @@ CASE(sleep, "sleep, alarm, pause")
 	unlink("/tmp/setfl");
 }
 
+/* waitid: WNOWAIT leaves the child for the next wait, with SIGCHLD's watcher and without */
+static void
+waitidonce(const char *how)
+{
+	siginfo_t si;
+	int pid, st, r;
+
+	if((pid = fork()) == 0){
+		usleep(100000);
+		_exit(5);
+	}
+	memset(&si, 1, sizeof si);
+	r = waitid(P_PID, pid, &si, WEXITED|WNOHANG);
+	check("waitid WNOHANG while the child runs: 0, si_pid 0", r == 0 && si.si_pid == 0, "%s: %d %d", how, r, si.si_pid);
+	r = waitid(P_PID, pid, &si, WEXITED|WNOWAIT);
+	check("waitid WNOWAIT: pid, CLD_EXITED, 5", r == 0 && si.si_pid == pid && si.si_signo == SIGCHLD && si.si_code == CLD_EXITED && si.si_status == 5, "%s: %d %d %d %d", how, r, si.si_pid, si.si_code, si.si_status);
+	memset(&si, 0, sizeof si);
+	r = waitid(P_ALL, 0, &si, WEXITED|WNOWAIT|WNOHANG);
+	check("the same again, of any child", r == 0 && si.si_pid == pid && si.si_status == 5, "%s: %d %d", how, r, si.si_pid);
+	st = 0;
+	r = waitpid(pid, &st, 0);
+	check("waitpid still has it", r == pid && WIFEXITED(st) && WEXITSTATUS(st) == 5, "%s: %d %x", how, r, st);
+	errno = 0;
+	r = waitid(P_PID, pid, &si, WEXITED|WNOHANG);
+	check("then none: ECHILD", r == -1 && errno == ECHILD, "%s: %d %d", how, r, errno);
+	errno = 0;
+	check("waitid without a kind: EINVAL", waitid(P_ALL, 0, &si, WNOHANG) == -1 && errno == EINVAL, "%d", errno);
+}
+
+CASE(waitid, "waitid")
+{
+	struct sigaction sa;
+	siginfo_t si;
+	int pid, r;
+
+	signal(SIGCHLD, SIG_DFL);
+	waitidonce("no handler");
+	if((pid = fork()) == 0){
+		pause();
+		_exit(0);
+	}
+	usleep(100000);
+	kill(pid, SIGKILL);
+	r = waitid(P_PID, pid, &si, WEXITED);
+	check("a killed child: CLD_KILLED, SIGKILL", r == 0 && si.si_pid == pid && si.si_code == CLD_KILLED && si.si_status == SIGKILL, "%d %d %d", r, si.si_code, si.si_status);
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = onchld;
+	sigaction(SIGCHLD, &sa, NULL);
+	waitidonce("handler");
+	signal(SIGCHLD, SIG_DFL);
+}
+
+/* fd's next record within ms: its signal, 0 if there is none */
+static int
+sfdnext(int fd, struct signalfd_siginfo *si, int ms)
+{
+	struct pollfd p;
+
+	p.fd = fd;
+	p.events = POLLIN;
+	p.revents = 0;
+	if(poll(&p, 1, ms) != 1 || read(fd, si, sizeof *si) != sizeof *si)
+		return 0;
+	return si->ssi_signo;
+}
+
+static volatile int nterm;
+
+static void onterm(int s) { (void)s; nterm++; }
+
+CASE(signalfd, "signalfd")
+{
+	struct signalfd_siginfo si;
+	sigset_t set, old;
+	int fd, pid, r, i;
+
+	check("a record has 128 bytes", sizeof si == 128, "%d", (int)sizeof si);
+	signal(SIGTERM, onterm);
+	sigemptyset(&set);
+	sigaddset(&set, SIGTERM);
+	sigprocmask(SIG_BLOCK, &set, &old);
+	kill(getpid(), SIGTERM);	/* pending before signalfd */
+	fd = signalfd(-1, &set, SFD_NONBLOCK|SFD_CLOEXEC);
+	check("signalfd", fd >= 0, "%s", strerror(errno));
+	check("FD_CLOEXEC", fcntl(fd, F_GETFD) & FD_CLOEXEC, NULL);
+	r = sfdnext(fd, &si, 2000);
+	check("a signal pending before it", r == SIGTERM, "%d", r);
+	errno = 0;
+	r = read(fd, &si, sizeof si);
+	check("no other: EAGAIN", r == -1 && errno == EAGAIN, "%d %d", r, errno);
+	kill(getpid(), SIGTERM);
+	r = sfdnext(fd, &si, 2000);
+	check("one that comes after", r == SIGTERM && nterm == 0, "%d, handler %d", r, nterm);
+
+	sigaddset(&set, SIGCHLD);
+	sigprocmask(SIG_BLOCK, &set, NULL);
+	check("another set for it", signalfd(fd, &set, 0) == fd, "%s", strerror(errno));
+	if((pid = fork()) == 0){
+		usleep(100000);
+		_exit(3);
+	}
+	r = sfdnext(fd, &si, 3000);
+	check("SIGCHLD with pid and status", r == SIGCHLD && si.ssi_pid == pid && si.ssi_code == CLD_EXITED && si.ssi_status == 3, "%d %d %d", r, si.ssi_pid, si.ssi_status);
+	check("the child is still there for waitpid", waitpid(pid, &r, 0) == pid && WEXITSTATUS(r) == 3, "%x", r);
+
+	close(fd);
+	errno = 0;
+	check("signalfd for a closed one: EINVAL", signalfd(fd, &set, 0) == -1 && errno == EINVAL, "%d", errno);
+	usleep(100000);
+	kill(getpid(), SIGTERM);
+	usleep(100000);
+	check("closed: the signal stays pending", nterm == 0, "%d", nterm);
+	sigprocmask(SIG_SETMASK, &old, NULL);
+	for(i = 0; i < 100 && nterm == 0; i++)
+		usleep(10000);
+	check("and reaches the handler when unblocked", nterm == 1, "%d", nterm);
+	signal(SIGTERM, SIG_DFL);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, sigchldearly);
 	ATF_TP_ADD_TC(tp, sigchld);
+	ATF_TP_ADD_TC(tp, waitid);
+	ATF_TP_ADD_TC(tp, signalfd);
 	ATF_TP_ADD_TC(tp, masks);
 	ATF_TP_ADD_TC(tp, sleep);
 	return atf_no_error();

@@ -79,7 +79,7 @@ __sigchld_none(int pid)
 }
 
 Waitmsg*
-__sigchld_take(int pid, int nohang, int *gone)
+__sigchld_take(int pid, int nohang, int keep, int *gone)
 {
 	*gone = 1;
 	return 0;

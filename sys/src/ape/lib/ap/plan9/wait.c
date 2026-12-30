@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include "sys9.h"
 #include "dir.h"
@@ -53,8 +54,8 @@ addpid(Waitmsg *msg)
 	wd = w;
 }
 
-static int
-waitstatus(Waitmsg *w)
+int
+_waitstatus(Waitmsg *w)
 {
 	int r, t;
 	char *bp, *ep;
@@ -113,32 +114,43 @@ wait3(int *status, int options, struct rusage *res)
 	return wait4(-1, status, options, res);
 }
 
-pid_t
-wait4(pid_t wpid, int *status, int options, struct rusage *res)
+/*
+ * the message of an ended child, wpid's (<= 0: any): nil with errno, or with
+ * *none set (WNOHANG: none has ended yet). *kept: it came by the watcher
+ * (a copy with WNOWAIT)
+ */
+static Waitmsg *
+take(pid_t wpid, int options, int *nonep, int *kept)
 {
 	char pname[50];
 	Dir *d;
 	Waitmsg *w;
 
+	*nonep = 0;
+	*kept = 0;
 	w = lookpid(wpid);
 	if(w != nil)
-		goto Got;
+		return w;
 	/* GCC port: the watcher reads the wait messages, for SIGCHLD or a program with threads (gnu/sigchld.c) */
 	{
 		extern int __sigchld_watching(int);
-		extern Waitmsg *__sigchld_take(int, int, int*);
+		extern Waitmsg *__sigchld_take(int, int, int, int*);
 		int gone;
 
 		if(__sigchld_watching(wpid)){
-			w = __sigchld_take(wpid, options & WNOHANG, &gone);
+			w = __sigchld_take(wpid, options & WNOHANG, options & WNOWAIT, &gone);
 			if(w == nil){
+				if(!gone && !(options & WNOHANG))
+					return nil;	/* no memory for the copy */
 				if(gone){
 					errno = ECHILD;	/* no such child left: the reap loop ends */
-					return -1;
+					return nil;
 				}
-				return 0;	/* WNOHANG: none has ended yet */
+				*nonep = 1;	/* WNOHANG: none has ended yet */
+				return nil;
 			}
-			goto Got;
+			*kept = 1;
+			return w;
 		}
 	}
 	if(w == nil){
@@ -158,10 +170,12 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 					free(d);
 					if(none){
 						errno = ECHILD;	/* POSIX's error, was 0 */
-						return -1;
+						return nil;
 					}
-					if(!__sigchld_none(wpid))
-						return 0;
+					if(!__sigchld_none(wpid)){
+						*nonep = 1;
+						return nil;
+					}
 					/* it may have ended just now: its message came before it left /proc */
 					none = 1;
 					continue;
@@ -171,7 +185,7 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 			w = _WAIT();
 			if(w == nil){
 				_syserrno();
-				return -1;
+				return nil;
 			}
 			{
 				extern void __sigchld_reaped(int);
@@ -183,12 +197,64 @@ wait4(pid_t wpid, int *status, int options, struct rusage *res)
 			addpid(w);
 		}
 	}
-Got:
+	return w;
+}
+
+pid_t
+wait4(pid_t wpid, int *status, int options, struct rusage *res)
+{
+	Waitmsg *w;
+	int none, kept;
+
+	w = take(wpid, options, &none, &kept);
+	if(w == nil)
+		return none ? 0 : -1;
 	if(res != nil)
 		waitresource(res, w);
 	if(status != nil)
-		*status = waitstatus(w);
+		*status = _waitstatus(w);
 	wpid = w->pid;
 	free(w);
 	return wpid;
+}
+
+/*
+ * 9space: POSIX's waitid. A child here only ends: WSTOPPED and WCONTINUED alone
+ * find none. WNOWAIT: its message stays for the next wait
+ */
+int
+waitid(idtype_t type, id_t id, siginfo_t *si, int options)
+{
+	Waitmsg *w;
+	int none, kept, st;
+
+	if((options & ~(WNOHANG|WEXITED|WSTOPPED|WCONTINUED|WNOWAIT)) != 0
+	|| (options & (WEXITED|WSTOPPED|WCONTINUED)) == 0
+	|| (type != P_ALL && type != P_PID) || (type == P_PID && id <= 0)){
+		errno = EINVAL;	/* P_PGID: groups are the kernel's note groups, which wait does not tell */
+		return -1;
+	}
+	if(!(options & WEXITED)){
+		errno = ECHILD;
+		return -1;
+	}
+	w = take(type == P_ALL ? -1 : id, options, &none, &kept);
+	if(w == nil && !none)
+		return -1;
+	if(si != nil)
+		memset(si, 0, sizeof *si);
+	if(w == nil)
+		return 0;	/* si_pid is 0 */
+	if(si != nil){
+		st = _waitstatus(w);
+		si->si_signo = SIGCHLD;
+		si->si_pid = w->pid;
+		si->si_code = WIFEXITED(st) ? CLD_EXITED : CLD_KILLED;
+		si->si_status = WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st);
+	}
+	if((options & WNOWAIT) && !kept)
+		addpid(w);
+	else
+		free(w);
+	return 0;
 }

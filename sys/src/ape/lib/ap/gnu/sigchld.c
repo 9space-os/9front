@@ -115,7 +115,11 @@ dropkid(int parent, int pid)
 extern long __sigmaskof(int);
 extern void __sigpend(int);
 
+extern int __sigwaited(int);
+extern int _waitstatus(Waitmsg*);	/* plan9/wait.c */
+
 static Msg *msgs, **lastmsg = &msgs;
+static int lastpid, laststatus;	/* the child that ended last (signalfd.c) */
 
 /* the note "child" to pid (SIGCHLD) */
 static void
@@ -252,12 +256,14 @@ watch(void *a)
 		m->next = NULL;
 		pthread_mutex_lock(&lk);
 		dropkid(pid, w->pid);
+		lastpid = w->pid;
+		laststatus = _waitstatus(w);
 		*lastmsg = m;
 		lastmsg = &m->next;
 		pthread_cond_broadcast(&more);
 		pthread_mutex_unlock(&lk);
 		/* blocked: kept for sigprocmask's unblocking or sigwait (a note would interrupt a system call now) */
-		if(__sigmaskof(pid) & (2<<SIGCHLD)){
+		if((__sigmaskof(pid) & (2<<SIGCHLD)) || __sigwaited(SIGCHLD)){
 			__sigpend(SIGCHLD);
 			continue;
 		}
@@ -370,10 +376,11 @@ __sigchld_watching(int pid)
 /*
  * a child's wait message the watcher kept: pid's (<= 0: any); nil if none
  * and nohang, or (*gone set) if no such child is left: ECHILD; else
- * waits for the next
+ * waits for the next. keep: a copy, the message stays (waitid's WNOWAIT; not
+ * taken and put back: another thread's wait would see no child meanwhile)
  */
 Waitmsg *
-__sigchld_take(int pid, int nohang, int *gone)
+__sigchld_take(int pid, int nohang, int keep, int *gone)
 {
 	Msg **l, *m;
 	Waitmsg *w;
@@ -397,6 +404,16 @@ __sigchld_take(int pid, int nohang, int *gone)
 		}
 		pthread_cond_wait(&more, &lk);
 	}
+	if(keep){
+		w = malloc(sizeof *w + strlen(m->w->msg) + 1);
+		if(w != NULL){
+			*w = *m->w;
+			w->msg = strcpy((char*)(w+1), m->w->msg);
+		}else
+			errno = ENOMEM;
+		pthread_mutex_unlock(&lk);
+		return w;
+	}
 	*l = m->next;
 	if(lastmsg == &m->next)
 		lastmsg = l;
@@ -404,6 +421,26 @@ __sigchld_take(int pid, int nohang, int *gone)
 	w = m->w;
 	free(m);
 	return w;
+}
+
+/* signalfd wants SIGCHLD: the watcher, also for children forked before */
+void
+__sigchld_want(void)
+{
+	pthread_mutex_lock(&lk);
+	if(watched == 0)
+		startwatch(__pthread_mainpid() != 0 ? __pthread_mainpid() : _procpid());
+	pthread_mutex_unlock(&lk);
+}
+
+void
+__sigchld_last(int *pid, int *status)
+{
+	pthread_mutex_lock(&lk);
+	*pid = lastpid;
+	*status = laststatus;
+	lastpid = 0;	/* told once */
+	pthread_mutex_unlock(&lk);
 }
 
 /* an exec: the new program's children are not the old one's watcher's */

@@ -13,6 +13,7 @@ typedef short		uid_t;
 typedef short		gid_t;
 typedef short		nlink_t;
 typedef int		pid_t;
+typedef int		id_t;	/* 9space: waitid's */
 
 #ifndef _SIZE_T
 #define _SIZE_T

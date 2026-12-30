@@ -10,6 +10,16 @@
 /* flag bits for third argument of waitpid */
 #define WNOHANG		0x1
 #define WUNTRACED	0x2
+/* 9space: waitid's */
+#define WSTOPPED	0x2
+#define WEXITED		0x4
+#define WCONTINUED	0x8
+#define WNOWAIT		0x1000000
+#define CLD_EXITED	1
+#define CLD_KILLED	2
+#define CLD_DUMPED	3
+
+typedef enum { P_ALL, P_PID, P_PGID } idtype_t;
 
 /* macros for examining status returned */
 #ifndef WIFEXITED
@@ -27,6 +37,8 @@ extern "C" {
 
 pid_t wait(int *);
 pid_t waitpid(pid_t, int *, int);
+struct __siginfo;	/* siginfo_t, <signal.h> */
+int waitid(idtype_t, id_t, struct __siginfo *, int);
 #ifdef _BSD_EXTENSION
 struct rusage;
 pid_t wait3(int *, int, struct rusage *);

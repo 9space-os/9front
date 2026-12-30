@@ -33,6 +33,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <glob.h>
+#include <spawn.h>
 #include <fnmatch.h>
 #include <langinfo.h>
 #include <pwd.h>
@@ -55,6 +56,7 @@
 #include <pty.h>
 #include <termios.h>
 #include <sys/epoll.h>
+#include <sys/signalfd.h>
 #include <sys/un.h>
 #include <sys/un.h>	/* 9space: twice, it had no guard */
 #include <atf-c.h>
