@@ -36,10 +36,10 @@ boot(){
 		"execac -c $ac /bin/rc -c 'while(){}' & l=\$apid; sleep 1; echo stop > /proc/\$l/ctl; st=\`{cat /proc/\$l/status}; echo stopped \$st(3); r=\`{cat /proc/\$l/regs | wc -c}; echo regs \$r; echo start > /proc/\$l/ctl; sleep 1; st=\`{cat /proc/\$l/status}; c=\`{cat /proc/\$l/core}; echo started \$st(3) core \$c(1); echo kill > /proc/\$l/note" \
 		"execac -c $ac /bin/rc -c 'while(){ cat /dev/null }' & l=\$apid; sleep 1; ratrace \$l > /tmp/rt >[2=1] & t=\$apid; sleep 2; echo kill > /proc/\$t/note; echo kill > /proc/\$l/ctl; sleep 1; n=\`{grep -c ' Rfork ' /tmp/rt}; echo traced \$n; grep '^$ac ' /dev/nixctl" \
 		'cat /dev/nixctl' \
-		"echo ac $rt > /dev/nixctl; grep -c ' AC\$' /dev/sysstat" \
+		"echo ac $rt > /dev/nixctl; sleep 1; grep -c ' AC\$' /dev/sysstat" \
 		"execac -c $rt /tests/nixtest $rt | grep -c '^ok'" \
 		'ls /bin | wc -l' \
-		"echo tc $rt > /dev/nixctl; grep -c ' AC\$' /dev/sysstat" \
+		"echo tc $rt > /dev/nixctl; sleep 1; grep -c ' AC\$' /dev/sysstat" \
 		"execac -c $rt /bin/echo x" \
 		"echo kc 1 > /dev/nixctl; k=(); for(i in 1 2 3) { rc -c 'while(){}' & k=(\$k \$apid) }; sleep 4; awk '\$1 == 1 {print \"kc\", \$8} \$1 == 0 {print \"tc\", \$8}' /dev/sysstat; for(i in \$k) echo kill > /proc/\$i/note; echo tc 1 > /dev/nixctl" \
 		> "$TMPD/console" 2>&1
@@ -48,11 +48,13 @@ boot(){
 }
 check "boot with *nixac=$NAC on $NCPU processors" boot || { done_tests; exit; }
 L=$TMPD/log
+# the kernel's own messages ("cpu2: time-sharing core") can break into any line: the
+# counts come from /dev/nixctl and /dev/sysstat, a second after a change
 out(){ grep -A1 -F "# $1" "$L" | tail -1; }
 # the last output line of a command (kernel messages may come first)
 last(){ awk -v c="# $1" 'f && /# / {exit} f {l=$0} index($0, c) {f=1} END {print l}' "$L"; }
 
-check "$NAC application cores (cpu$ntc-cpu$ac)" test "$(sed '/^init: starting/q' "$L" | grep -c '^cpu[0-9]*: application core')" -eq $NAC
+check "$NAC application cores (cpu$ntc-cpu$ac)" test "$(grep -A$((NCPU+1)) -F '# cat /dev/nixctl' "$L" | grep -c '^[0-9]* AC ')" -eq $NAC
 check "/dev/sysstat lists all $NCPU cores" test "$(out 'cat /dev/sysstat | wc -l' | tr -d ' ')" -eq $NCPU
 check "/dev/sysstat: $NAC with role AC" test "$(out "grep -c ' AC\$' /dev/sysstat" | tr -d ' ')" -eq $NAC
 check "/proc/n/status: 15 fields (3 NIX counters)" test "$(out "execac -c $ac /bin/rc -c 'awk" | tr -d ' ')" = 15
