@@ -1882,8 +1882,7 @@ serve9p2(Msgbuf* mb)
 		error = fs_stat(chan, &f, &r, data->data);
 		break;
 	case Twstat:
-		data = mballoc(chan->msize, chan, Mbreply1);
-		error = fs_wstat(chan, &f, &r, (char*)data->data);
+		error = fs_wstat(chan, &f, &r, (char*)mb->data);
 		break;
 	}
 

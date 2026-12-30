@@ -611,6 +611,10 @@ updatepiv(Tree *t, Path *up, Path *p, Path *pp)
 	for(i = 0; i < b->nval; i++){
 		if(pp != nil && i == p->midx){
 			copyup(n, pp, nil);
+			/*
+			 * Rotations and merges lead to two children
+			 * being modified, so we need to skip both.
+			 */
 			if(pp->op == POrot || pp->op == POmerge)
 				i++;
 		}else{
@@ -1020,6 +1024,11 @@ trybalance(Tree *t, Path *p, Path *pp, int idx)
 
 	if(p->idx == -1 || pp == nil || pp->nl == nil)
 		return;
+	/*
+	 * It gets confusing to consider all the cases
+	 * when we modified two adjacent nodes, so let's
+	 * leave rebalancing alone in this case. 
+	 */
 	if(pp->op != POmod && pp->op != POmerge)
 		return;
 
