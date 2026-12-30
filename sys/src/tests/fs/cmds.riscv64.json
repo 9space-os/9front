@@ -119,7 +119,7 @@
 		"Name": "tests-fs-install",
 		"Install": "",
 		"Post": [
-			"python3 /sys/src/build/step/mkinstall.py tests/fs -- t_dossrv.rcinstall t_exportfs.rcinstall t_ext4srv.rcinstall t_gefs.rcinstall t_hjfs.rcinstall t_ramfs.rcinstall fs.libinstall"
+			"python3 /sys/src/build/step/mkinstall.py tests/fs -- t_cwfs.rcinstall t_dossrv.rcinstall t_exportfs.rcinstall t_ext4srv.rcinstall t_gefs.rcinstall t_hjfs.rcinstall t_ramfs.rcinstall fs.libinstall"
 		]
 	}
 ]

@@ -1,0 +1,32 @@
+#!/bin/rc
+# cwfs(4), a new file system without a worm: cwfs64x, 9front's usual one
+needs=(cwfs64x)
+perms=no	# the console's allow
+fn serve {
+	image 96
+	dd -if /dev/zero -of /tmp/img/conf -bs 1024k -count 1 -quiet 1
+	{
+		echo service cwfs
+		echo config /tmp/img/conf
+		echo noauth
+		echo filsys main '(/tmp/img/disk)'
+		echo ream main
+		echo end
+	} | cwfs64x -n atfcw.$pid -f /tmp/img/conf -C -c
+	{
+		echo users default
+		echo newuser $user
+		echo newuser adm +$user
+		echo newuser sys +$user
+		echo cfs main
+		echo allow
+		sleep 2
+	} >>/srv/atfcw.$pid.cmd
+	mounted atfcw.$pid
+}
+fn halt {
+	echo halt >>/srv/atfcw.$pid.cmd
+	rm -f /srv/atfcw.$pid.cmd
+}
+. /$cputype/tests/fs/fs.rc
+atfmain $*

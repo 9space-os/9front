@@ -6,6 +6,7 @@ TARG=\
 	t_ext4\
 
 RC=\
+	t_cwfs\
 	t_dossrv\
 	t_exportfs\
 	t_ext4srv\
