@@ -2632,3 +2632,11 @@ Nim 2.4.4 liegt in `toolchain/nim` (eigene NOTES.md); `stage-dist.sh` nimmt es m
 - **Gefunden und behoben:** `getrlimit(RLIMIT_NOFILE)` meldete „unbegrenzt“, APE hört aber bei `OPEN_MAX` (5000) auf, wie `sysconf` sagt. Nims Selektoren machten daraus -1.
 - **Der eigene Programmpfad:** `/proc/n/text` öffnen und `fd2path` fragen; der Name ist der, unter dem das Programm gestartet wurde.
 - **opam-Overlay:** liegt jetzt mit in `/$objtype/ocaml/opam-repo`, `opam init` nimmt es von selbst.
+
+## 2026-12-30: APE und git für nimble
+nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
+- **APE neu:** `spawn.h` (`posix_spawn`, `ap/gnu/spawn.c`: fork, der Fehler des exec kommt durch eine Pipe zurück; keine Prioritäten), `waitid` (`plan9/wait.c`; mit `WNOWAIT` bleibt die Meldung, beim Watcher eine Kopie unter der Sperre, damit ein anderer Thread nicht kurz ECHILD sieht), `signalfd` (`ap/gnu/signalfd.c`, bisher ENOSYS: ein Thread wartet wie `sigwait` und schreibt die Datensätze in eine Pipe), `id_t` in `sys/types.h`. Signale zählen nicht: enden zwei Kinder zugleich, kommt ein Datensatz, wie bei Linux. Tests in `ape/t_posix` und `ape/t_signal`.
+- **git/compat** kennt jetzt die Aufrufe von nimble (`-C`, `tag`, `config`, `reset --hard`, `checkout --force`, `ls-tree`, `ls-files`, `rev-parse`, `show REV:DATEI`, …) und startet mit `git/compat KOMMANDO` ein Programm mit diesem git. Test: `9front/t_git:compat`. Submodule und flache Klone gibt es nicht.
+- **Gefunden und behoben, auch in 9front:** `git/serve` nannte keine Tags und bei abgekoppeltem HEAD einen Hash aus Nullen; `git/repack` ließ die Objekte annotierter Tags weg; `git/pull` rief in einem leeren Repository `git/query` ohne Argument auf; `git/compat`: `checkout` benutzte eine leere Variable, `fetch` las seine Argumente nie.
+- **Falle:** ein von einem rc-Skript gestartetes `git/fs` hält die Ausgabe des Aufrufers offen; wer auf deren Ende wartet (`` `{git …} ``, nimble), wartet ewig. git/compat startet es ohne sie und in einem eigenen Namensraum.
+- Nach der Änderung an `sys/types.h` und `sys/wait.h` müssen die nativen gcc und clang neu gebaut werden.
