@@ -12,8 +12,7 @@ in `git format-patch` form, one change per patch, without the port's
 They stay on the branch they come from as well (marked there) until
 9front has taken or declined them.
 
-- Base: `front` at `dea566aeb` ("stats: fix typo in height check for
-  drawing labels").
+- Base: `front` at `de0f71ba8` ("gefs: improve comments").
 - Source: branch `upstream` of this repository (worktree
   `../tree-upstream`, see `dist/docs/upstream.md`), one commit per patch on top of `origin/front`.
 - The numbers stay: a patch keeps its number for good (they are quoted in
@@ -43,7 +42,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`; 0132 to 0163 on them at `dea566aeb` (2026-12-28, commits on `upstream`); 0164 to 0167 at `786b39611` (2026-12-30, commits on `upstream`; each applies alone to `de0f71ba8` too).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`; 0132 to 0163 on them at `dea566aeb` (2026-12-28, commits on `upstream`); 0164 to 0167 at `786b39611` (2026-12-30, commits on `upstream`; each applies alone to `de0f71ba8` too); after the rebase onto `de0f71ba8` (2026-12-30) the whole series with `git am --3way`, the result equal to `upstream`.
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -1598,5 +1597,5 @@ with the same change, is). Written on `upstream` (`47aeb2469`); exported 2026-12
 - 0167 git/compat: checkout used a variable nobody sets, clone -b failed.
 
 9space's `git/compat` has much more (its test: `cmd/git/test/compat.rc`); that is not in
-these patches. Each applies alone. Written on `upstream` (up to `ce3f257d7`); exported
-2026-12-30.
+these patches. Each applies alone. Written on `upstream` (up to `ce3f257d7`, before
+the rebase onto `de0f71ba8`); exported 2026-12-30.

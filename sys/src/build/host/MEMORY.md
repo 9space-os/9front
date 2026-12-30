@@ -2640,3 +2640,10 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Gefunden und behoben, auch in 9front:** `git/serve` nannte keine Tags und bei abgekoppeltem HEAD einen Hash aus Nullen; `git/repack` ließ die Objekte annotierter Tags weg; `git/pull` rief in einem leeren Repository `git/query` ohne Argument auf; `git/compat`: `checkout` benutzte eine leere Variable, `fetch` las seine Argumente nie.
 - **Falle:** ein von einem rc-Skript gestartetes `git/fs` hält die Ausgabe des Aufrufers offen; wer auf deren Ende wartet (`` `{git …} ``, nimble), wartet ewig. git/compat startet es ohne sie und in einem eigenen Namensraum.
 - Nach der Änderung an `sys/types.h` und `sys/wait.h` müssen die nativen gcc und clang neu gebaut werden.
+
+## 2026-12-30: 9front de0f71ba8
+- **Merge ohne Konflikte** in alle Branches: cwfs dekodiert `wstat` im Eingangspuffer statt in einem eigenen, gefs bekam einen Kommentar. `upstream` umgesetzt, die Patches ergeben mit `git am --3way` genau diesen Stand.
+- **Neuer Test `fs/t_cwfs`:** die Fälle der Dateiserver auf einem frischen cwfs64x ohne Worm (eine Konfigurationsdatei, ein Abbild von 96 MB). `perms=no`, weil `allow` an der Konsole die Rechteprüfung abschaltet.
+- **Geprüft:** `gcc`, `nix` (amd64, 386, arm64 gebaut), `main` (alle vier), `riscv` (riscv64); static, build, guest, boot; die Dateiserver-Tests auch auf 386, arm64 und riscv64. Nicht gelaufen: `check -gpu` (nichts davon geändert).
+- **Falle:** `ONLY='fs/'` nennt die Fälle `fs//t_dossrv:…`, dann passt die Liste `known` nicht und die fünf bekannten Abweichungen zählen als Fehler; `ONLY=fs` ist richtig.
+- **nix:** zwei Prüfungen fielen einmal durch, weil Kernelmeldungen mitten in der Konsolenzeile standen („u2:time-fsharingcore“); der Test zählt jetzt aus `/dev/nixctl`, eine Sekunde nach dem Umschalten (nur auf `nix`).
