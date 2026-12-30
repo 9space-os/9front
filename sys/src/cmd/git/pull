@@ -9,18 +9,16 @@ fn update{
 	dflag=()
 	if(! ~ $#debug 0)
 		dflag='-d'
+	# safe to split in awk, branch names may not
+	# have spaces or newlines.
 	heads=`$nl{
-		# safe to split in awk, branch names may not
-		# have spaces or newlines.
-		git/query `$nl{
-			cd .git/refs && \
-			walk -f -emp heads remotes | \
-			sort -rn | \
-			awk '{print $2}'
-		}
+		cd .git/refs && \
+		walk -f -emp heads remotes | \
+		sort -rn | \
+		awk '{print $2}'
 	}
 	if(! ~ $#heads 0)
-		heads='-h'^$heads
+		heads='-h'^`$nl{git/query $heads}
 	{git/get $dflag -u $upstream $heads $url || die $status} | awk '
 	/^remote refs\/(heads|tags)\//{
 		ref=$2

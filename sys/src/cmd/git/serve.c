@@ -34,8 +34,12 @@ gethead(Hash *h, char *ref, int nref)
 		return nil;
 	ref[n] = 0;
 	strip(ref);
-	if(strncmp(ref, "ref: ", 5) != 0)
+	if(strncmp(ref, "ref: ", 5) != 0){
+		/* detached: a hash, no branch */
+		if(hparse(h, ref) == -1)
+			memset(h, 0, sizeof(Hash));
 		return nil;
+	}
 	s = ref+5;
 	if(resolveref(h, s) == -1)
 		return nil;
@@ -56,14 +60,18 @@ showrefs(Conn *c)
 
 	if(dohttp)
 		return 0;
-	if((s = gethead(&head,  buf, sizeof(buf))) == nil)
-		memset(&head, 0, sizeof(Hash));
-	if(fmtpkt(c, "%H HEAD%csymref=HEAD:%s no-thin object-format=%s\n", head, 0, s, hashfmt) == -1)
+	memset(&head, 0, sizeof(Hash));
+	s = gethead(&head, buf, sizeof(buf));
+	if(s == nil && !hasheq(&head, &Zhash)){
+		if(fmtpkt(c, "%H HEAD%cno-thin object-format=%s\n", head, 0, hashfmt) == -1)
+			goto error;
+	}else if(fmtpkt(c, "%H HEAD%csymref=HEAD:%s no-thin object-format=%s\n", head, 0, s, hashfmt) == -1)
 		goto error;
 	if((nrefs = listrefs(&refs, &names)) == -1)
 		fail(c, "listrefs: %r");
 	for(i = 0; i < nrefs; i++){
-		if(strncmp(names[i], "heads/", strlen("heads/")) != 0)
+		if(strncmp(names[i], "heads/", strlen("heads/")) != 0
+		&& strncmp(names[i], "tags/", strlen("tags/")) != 0)
 			continue;
 		if(fmtpkt(c, "%H refs/%s\n", refs[i], names[i]) == -1)
 			goto error;

@@ -3,6 +3,7 @@
 TEST=\
 	add\
 	basic\
+	compat\
 	diff\
 	export\
 	ftype\

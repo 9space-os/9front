@@ -1,4 +1,7 @@
 #!/bin/rc
+# git for programs that call it (go, nimble): git/compat [command ...] runs the
+# command, or a shell, with this file as git. Not there: shallow clones (every
+# clone has the whole history), submodules.
 
 rfork e
 
@@ -7,42 +10,149 @@ args=()
 nl='
 '
 
+# the commit of $1, a tag's too; nothing and a status if there is none
+fn rev{
+	r=$1
+	if(~ $r *'^{'*'}')
+		r=`$nl{echo $r | sed 's/\^\{[a-z]*\}$//'}
+	if(~ $r '@')
+		r=HEAD
+	h=()
+	if(! ~ $r -* '')
+		h=`{git/query $r >[2]/dev/null}
+	if(! ~ $#h 1)
+		status='no such revision'
+	if not {
+		# an annotated tag is an object of its own
+		while(test -f $gitroot/.git/fs/object/$h)
+			h=`{sed -n '1s/^object //p' $gitroot/.git/fs/object/$h}
+		echo $h
+		status=''
+	}
+}
+
+# a path as the repository's root has it; $1 is relative to the caller's directory
+fn relpath{
+	p=`$nl{cleanname -d $wdir $1}
+	if(~ $p $gitroot)
+		echo .
+	if not
+		echo $p | sed 's@^'$gitroot'/@@'
+}
+
+# the files of the index
+fn tracked{
+	awk '{
+		s = $1
+		sub(/^[^ ]+ +[^ ]+ +[^ ]+ +/, "")
+		st[$0] = s
+	}
+	END{
+		for(f in st)
+			if(st[f] != "R")
+				print f
+	}' $gitroot/.git/INDEX9 | sort
+}
+
+# the files and the index as in commit $1, whatever they are now; not HEAD
+fn settree{@{
+	cd $gitroot || die $gitroot: $status
+	tree=.git/fs/object/$1/tree
+	test -d $tree || die no tree for $1
+	@{builtin cd $tree && walk -f | sort} > .git/compat.new
+	for(f in `$nl{tracked | comm -23 - .git/compat.new}){
+		rm -f $f
+		d=`$nl{basename -d $f}
+		while(! ~ $d . '' && rm $d >[2]/dev/null)
+			d=`$nl{basename -d $d}
+	}
+	@{builtin cd $tree && tar cif /fd/1 .} | @{tar xf /fd/0} || die checkout failed: $status
+	sed 's/^/T NOQID 0 /' .git/compat.new > .git/INDEX9
+	rm -f .git/compat.new
+}}
+
+fn needclean{
+	if(! ~ `$nl{cd $gitroot && git/walk -cfRMA} '')
+		die local changes would be overwritten
+}
+
+# HEAD, the index and the files to branch, tag or commit $1; -f in $2: also over changes
+fn switchto{
+	b=()
+	if(test -f $gitroot/.git/refs/heads/$1)
+		b=$1
+	if not if(test -f $gitroot/.git/refs/remotes/origin/$1){
+		b=$1
+		mkdir -p `$nl{basename -d $gitroot/.git/refs/heads/$b}
+		cp $gitroot/.git/refs/remotes/origin/$b $gitroot/.git/refs/heads/$b
+	}
+	h=`{rev $1} || die $1: no such branch or revision
+	~ $2 -f || needclean
+	settree $h || exit $status
+	if(~ $#b 1)
+		echo ref: refs/heads/$b > $gitroot/.git/HEAD
+	if not
+		echo $h > $gitroot/.git/HEAD
+}
+
 fn cmd_init{
 	while(! ~ $#* 0){
 		switch($1){
-		case --bare
+		case --bare -q --quiet
 			# ignore
+		case -b --initial-branch
+			opts=($opts -b $2)
+			shift
+		case --initial-branch'='*
+			opts=($opts -b `{echo $1 | sed 's/^[^=]*=//'})
 		case -- 
 			# go likes to use these
 		case -*
-			die unknown command init $*
+			die unknown option for init $1
 		case *
 			args=($args $1)
 		}
 		shift
 	}
-	git/init $opts $args
+	git/init $opts $args || die $status
 }
 
 fn cmd_clone{
 	branch=()
 	while( ! ~ $#* 0){
 		switch($1){
-		case -b
+		case -b --branch
 			branch=$2
 			shift
+		case --branch'='*
+			branch=`{echo $1 | sed 's/^[^=]*=//'}
+		case -c --config --depth
+			# every clone has the whole history; its files are never converted
+			shift
+		case --config'='* --depth'='* -q --quiet --single-branch --no-tags
+			# ignore
+		case --recurse-submodules --recursive
+			# cmd_submodule says that there are none
 		case --
 			# go likes to use these
 		case -*
-			die unknown command clone $*
+			die unknown option for clone $1
 		case *
 			args=($args $1)
 		}
 		shift
 	}
-	git/clone $opts $args
-	if(~ $#branch 1)
-		git/branch -n -b $1 origin/$1
+	if(test -d $args(1))	# git/clone looks at it from the new directory
+		args=(`$nl{cleanname -d $wdir $args(1)} $args(2-))
+	git/clone $opts $args || die $status
+	if(~ $#branch 1){
+		dir=$args(2)
+		if(~ $#dir 0)
+			dir=`$nl{basename `$nl{echo $args(1) | sed 's@/*$@@'} .git}
+		cd $dir || die $dir: $status
+		startfs
+		switchto $branch -f
+	}
 }
 
 fn cmd_pull{
@@ -52,53 +162,356 @@ fn cmd_pull{
 }
 
 fn cmd_fetch{
-	while(~ $#* 0){
+	remotes=()
+	while(! ~ $#* 0){
 		switch($1){
 		case --all
-			opts=($opts -a)
-		case -f
-			opts=($opts -u $2)
+			remotes=`$nl{cmd_remote}
+		case --depth
 			shift
+		case --depth'='* -f --force -t --tags -p --prune -q --quiet --unshallow --recurse-submodules --no-recurse-submodules
+			# always so, or not there
 		case --
- 			# go likes to use these
+			# go likes to use these
 		case -*
-			die unknown command clone $*
+			die unknown option for fetch $1
 		case *
 			args=($args $1)
 		}
 		shift
-	}	
-	git/pull -f $opts
+	}
+	if(~ $#remotes 0)
+		remotes=$args(1)
+	if(~ $#remotes 0)
+		remotes=origin
+	if(! ~ $remotes(1) .)
+		for(up in $remotes)
+			@{cd $gitroot && git/pull -f -u $up >[1=2]} || die $up: $status
+	up=$remotes(1)
+	# what was asked for: into FETCH_HEAD, and where src:dst says
+	first=()
+	for(spec in $args(2-)){
+		src=`$nl{echo $spec | sed 's/^\+//; s/:.*//'}
+		dst=`$nl{echo $spec | sed 's/^[^:]*:?//'}
+		name=`$nl{echo $src | sed 's@^refs/(heads|tags)/@@'}
+		h=()
+		if(~ $src *'*'*)	# all of them came
+			h=pattern
+		if not for(r in refs/remotes/$up/$name refs/remotes/THEM/$name refs/tags/$name $src)
+			if(~ $#h 0)
+				h=`{rev $r}
+		if(~ $#h 0)
+			die $up has no $src
+		if(! ~ $src *'*'*){
+			if(~ $#first 0)
+				first=$h
+			if(! ~ $#dst 0 && ! ~ $dst ''){
+				if(! ~ $dst refs/*)
+					dst=refs/heads/$dst
+				mkdir -p `$nl{basename -d $gitroot/.git/$dst}
+				echo $h > $gitroot/.git/$dst
+			}
+		}
+	}
+	if(~ $#first 1)
+		echo $first > $gitroot/.git/FETCH_HEAD
 }
 
 
 fn cmd_checkout{
-	if(~ $1 -*)
-		die unknown command pull $*
+	force=()
+	new=()
+	while(~ $1 -*){
+		switch($1){
+		case -f --force
+			force=-f
+		case -q --quiet
+			# ignore
+		case -b -B
+			new=$2
+			shift
+		case --detach
+			h=`{rev HEAD} || die no HEAD
+			echo $h > $gitroot/.git/HEAD
+			exit ''
+		case --
+			shift
+			cmd_checkout HEAD -- $*
+			exit ''
+		case *
+			die unknown option for checkout $1
+		}
+		shift
+	}
+	if(~ $#new 1){
+		if(~ $#* 0)
+			*=HEAD
+		git/branch -n -b $1 $new >[1=2] || die $status
+		exit ''
+	}
 	if(~ $#* 0)
 		die git checkout branch
-	git/branch $b
+	if(~ $2 --){
+		h=`{rev $1} || die $1: no such revision
+		git/revert -c $h $*(3-) || die $status
+	}
+	if not if(! ~ $#* 1)
+		die more than one branch: $*
+	if not
+		switchto $1 $force
+}
+
+fn cmd_reset{
+	hard=()
+	while(~ $1 -*){
+		switch($1){
+		case --hard
+			hard=1
+		case -q --quiet
+			# ignore
+		case *
+			die unknown option for reset $1
+		}
+		shift
+	}
+	if(~ $#hard 0)
+		die only reset --hard is there
+	r=$1
+	if(~ $#r 0)
+		r=HEAD
+	h=`{rev $r} || die $r: no such revision
+	settree $h || exit $status
+	head=`{cat $gitroot/.git/HEAD}
+	if(~ $head(1) ref:){
+		mkdir -p `$nl{basename -d $gitroot/.git/$head(2)}
+		echo $h > $gitroot/.git/$head(2)
+	}
+	if not
+		echo $h > $gitroot/.git/HEAD
+}
+
+fn cmd_branch{
+	what=heads
+	contains=()
+	del=()
+	while(~ $1 -*){
+		switch($1){
+		case --show-current
+			b=`{git/branch}
+			if(~ $b heads/*)
+				echo $b | sed 's@^heads/@@'
+			exit ''
+		case -r --remotes
+			what=remotes
+		case -a --all
+			what=(heads remotes)
+		case --contains
+			contains=`{rev $2} || die $2: no such revision
+			shift
+		case -d -D
+			del=1
+		case -l --list --no-color -q
+			# ignore
+		case *
+			die unknown option for branch $1
+		}
+		shift
+	}
+	if(~ $#del 1){
+		for(b in $*)
+			git/branch -r $b || die $status
+		exit ''
+	}
+	if(! ~ $#* 0){
+		start=$2
+		if(~ $#start 0)
+			start=HEAD
+		git/branch -s -n -b $start $1 >[1=2] || die $status
+		exit ''
+	}
+	cur=`{git/branch}
+	cd $gitroot/.git/refs
+	if(~ $cur heads/* && ! test -f $cur)	# no commit yet
+		exit ''
+	for(b in `$nl{walk -f $what | sort}){
+		ok=1
+		if(~ $#contains 1){
+			base=`{git/query $b $contains @ >[2]/dev/null}
+			~ $"base $contains || ok=0
+		}
+		if(~ $ok 1){
+			if(~ $b $cur)
+				echo '* '^$b | sed 's@heads/@@'
+			if not if(~ $#what 2)
+				echo '  '^$b | sed 's@^  heads/@  @'
+			if not
+				echo '  '^$b | sed 's@^  [^/]*/@  @'
+		}
+	}
+}
+
+fn cmd_tag{
+	del=()
+	while(~ $1 -*){
+		switch($1){
+		case -l --list
+			# as without
+		case -d
+			del=1
+		case *
+			die unknown option for tag $1
+		}
+		shift
+	}
+	tags=$gitroot/.git/refs/tags
+	if(~ $#del 1){
+		for(t in $*)
+			rm $tags/$t || die $t: no such tag
+		exit ''
+	}
+	if(~ $#* 0){
+		if(test -d $tags)
+			@{cd $tags && walk -f | sort}
+		exit ''
+	}
+	test -e $tags/$1 && die $1 exists
+	r=$2
+	if(~ $#r 0)
+		r=HEAD
+	h=`{rev $r} || die $r: no such revision
+	mkdir -p `$nl{basename -d $tags/$1}
+	echo $h > $tags/$1
+}
+
+# section and key of remote.origin.url as 9front's: [remote "origin"], url
+fn cmd_config{
+	file=$gitroot/.git/config
+	op=()
+	while(~ $1 -*){
+		switch($1){
+		case --global
+			file=$home/lib/git/config
+		case --local
+			# as without
+		case --get --unset --add
+			op=$1
+		case *
+			die unknown option for config $1
+		}
+		shift
+	}
+	test -n $"file || die no repository
+	hdr=`$nl{echo $1 | awk '{
+		n = split($0, f, ".")
+		sec = f[1]
+		sub(/^[^.]*\./, "")
+		if(n > 2){
+			sub(/\.[^.]*$/, "")
+			sec = sec " \"" $0 "\""
+		}
+		print sec
+	}'}
+	key=`$nl{echo $1 | sed 's/.*\.//'}
+	~ $1 *.* || die $1: not a key
+	if(~ $#* 1 && ! ~ $op --unset){
+		if(! ~ $file $gitroot/.git/config)
+			opts=(-f $file)
+		v=`$nl{git/conf $opts $hdr^.^$key}
+		~ $#v 0 && exit unset
+		echo $v
+		exit ''
+	}
+	if(! ~ $#* 2 && ! ~ $op --unset)
+		die git config key '[value]'
+	value=$2
+	mkdir -p `$nl{basename -d $file}
+	test -f $file || >$file
+	awk '
+	BEGIN{
+		hdr = "[" ENVIRON["hdr"] "]"
+		key = ENVIRON["key"]
+		op = ENVIRON["op"]
+		line = "\t" key " = " ENVIRON["value"]
+	}
+	function put(){
+		if(!done && op != "--unset")
+			print line
+		done = 1
+	}
+	/^[ \t]*\[/{
+		if(here)
+			put()
+		here = $0
+		gsub(/^[ \t]+|[ \t]+$/, "", here)
+		here = here == hdr
+	}
+	here && op != "--add"{
+		k = $0
+		sub(/^[ \t]+/, "", k)
+		sub(/[ \t]*=.*/, "", k)
+		if(k == key){
+			put()
+			next
+		}
+	}
+	{print}
+	END{
+		if(!done && op != "--unset"){
+			if(!here)
+				print hdr
+			print line
+		}
+	}' $file > $file.new && mv $file.new $file || die $file: $status
+}
+
+fn cmd_ls-tree{
+	names=()
+	rec=()
+	while(~ $1 -*){
+		switch($1){
+		case --name-only
+			names=1
+		case -r
+			rec=1
+		case *
+			die unknown option for ls-tree $1
+		}
+		shift
+	}
+	if(~ 0 $#names $#rec)
+		die only ls-tree -r --name-only is there
+	h=`{rev $1} || die $1: no such revision
+	cd $gitroot/.git/fs/object/$h/tree && walk -f $*(2-) | sed 's@^\./@@' | sort
+}
+
+fn cmd_ls-files{
+	while(~ $1 -*){
+		switch($1){
+		case -- -c --cached
+			# as without
+		case *
+			die unknown option for ls-files $1
+		}
+		shift
+	}
+	if(~ $#* 0)
+		*=.
+	here=`$nl{relpath .}
+	for(f in $*){
+		p=`$nl{relpath $f}
+		tracked | awk '
+		BEGIN{p = ENVIRON["p"]; here = ENVIRON["here"] "/"}
+		p == "." || $0 == p || index($0, p "/") == 1{
+			if(index($0, here) == 1)
+				$0 = substr($0, length(here)+1)
+			print
+		}'
+	}
 }
 
 fn cmd_submodule {
 	if(test -f .gitmodules)
 		die 'submodules unsupported'
-}
-
-fn cmd_rev-parse{
-	while(~ $1 -*){
-		switch($1){
-		case --git-dir
-			echo $gitroot/.git
-			shift
-		case --abbrev-ref
-			echo `{dcmd git9/branch | sed s@^heads/@@g}
-			shift
-		case *
-			die unknown option $opt
-		}
-		shift
-	}
 }
 
 fn cmd_show-ref{
@@ -114,24 +527,73 @@ fn cmd_show-ref{
 }
 
 fn cmd_rev-parse{
-	switch($1){
-	case --git-dir
-		echo `{git/conf -r}^/.git
-	case *
-		die 'unknown rev-parse '$*
+	quiet=()
+	abbrev=()
+	for(a in $*){
+		switch($a){
+		case --git-dir --absolute-git-dir
+			echo $gitroot/.git
+		case --show-toplevel
+			echo $gitroot
+		case --is-inside-work-tree
+			echo true
+		case --verify
+			# as without
+		case -q --quiet
+			quiet=1
+		case --abbrev-ref
+			abbrev=1
+		case -*
+			die unknown option for rev-parse $a
+		case *
+			if(~ $#abbrev 1 && ~ $a HEAD @){
+				b=`{git/branch}
+				if(~ $b heads/*)
+					echo $b | sed 's@^heads/@@'
+				if not
+					echo HEAD
+			}
+			if not {
+				h=`{rev $a}
+				if(~ $#h 0){
+					if(~ $#quiet 1)
+						exit none
+					die $a: no such revision
+				}
+				echo $h
+			}
+		}
 	}
 }
 
 fn cmd_remote{
-	if({! ~ $#* 3 && ! ~ $#* 4} || ! ~ $1 add)
+	if(~ $#* 0)
+		*=list
+	switch($1){
+	case list
+		sed -n 's/^\[remote "(.*)"\].*/\1/p' $gitroot/.git/config
+	case get-url
+		shift
+		while(~ $1 --push --all)
+			shift
+		url=`$nl{git/conf 'remote "'$1'".url'}
+		~ $#url 0 && die no remote $1
+		echo $url
+	case set-url
+		cmd_config remote.$2.url $3
+	case add
+		name=$2
+		url=$3
+		if(~ $3 '--')
+			url=$4
+		~ $#url 1 || die git remote add name url
+		~ $name `$nl{cmd_remote} && die remote $name exists
+		>>$gitroot/.git/config{
+			echo '[remote "'$name'"]'
+			echo '	url='$url
+		}
+	case *
 		die unimplemented remote cmd $*
-	name=$2
-	url=$3
-	if(~ $3 '--')
-		url=$4
-	>>$gitroot/.git/config{
-		echo '[remote "'$name'"]'
-		echo '	url='$url
 	}
 }
 
@@ -155,7 +617,6 @@ fn cmd_log{
 		}
 		shift
 	}
-	@{cd $gitroot && git/fs}
 	switch($format){
 	case ''
 		git/log $count
@@ -170,24 +631,120 @@ fn cmd_log{
 }
 
 fn cmd_show{
-	cmd_log -n1 $*
+	if(~ $#* 1 && ~ $1 *:* && ! ~ $1 -*){
+		r=`$nl{echo $1 | sed 's/:.*//'}
+		f=`$nl{echo $1 | sed 's/^[^:]*://'}
+		h=`{rev $r} || die $r: no such revision
+		test -f $gitroot/.git/fs/object/$h/tree/$f || die $f is not in $r
+		cat $gitroot/.git/fs/object/$h/tree/$f
+	}
+	if not
+		cmd_log -n1 $*
 }
 
 fn cmd_ls-remote{
-	if(~ $1 -q)
+	only='^refs/|^HEAD$'
+	while(~ $1 -*){
+		switch($1){
+		case -q --quiet
+			# ignore
+		case -t --tags
+			only='^refs/tags/'
+		case -h --heads --branches
+			only='^refs/heads/'
+		case --
+			# ignore
+		case *
+			die unknown option for ls-remote $1
+		}
 		shift
-	remote=`$nl{git/conf 'remote "'$1'".url'}
+	}
+	remote=()
+	if(! ~ $#gitroot 0)
+		remote=`$nl{git/conf 'remote "'$1'".url'}
 	if(~ $#remote 0)
 		remote=$1
-	git/get -l $remote | awk '/^remote/{print $3"\t"$2}'
+	if(test -d $remote)
+		remote=`$nl{cleanname -d $wdir $remote}
+	shift
+	# git/get wants a repository
+	tmp=()
+	if(~ $#gitroot 0){
+		tmp=/tmp/gitcompat.$pid
+		mkdir -p $tmp/.git && cd $tmp || die $tmp: $status
+	}
+	refs=`$nl{git/get -l $remote}
+	st=$status
+	~ $#tmp 1 && rm -rf $tmp
+	~ $"st '' || die $remote: $st
+	pat=$"*
+	{for(r in $refs) echo $r} | awk '
+		BEGIN{only = ENVIRON["only"]; n = split(ENVIRON["pat"], pat, " ")}
+		/^remote / && $2 ~ only{
+			ok = n == 0
+			for(i = 1; i <= n; i++)
+				if($2 == pat[i] || substr("/" $2, length($2) - length(pat[i]) + 1) == "/" pat[i])
+					ok = 1
+			if(ok)
+				print $3 "\t" $2
+		}'
+}
+
+fn cmd_for-each-ref{
+	fmt=()
+	while(~ $1 -*){
+		switch($1){
+		case --format'='*
+			fmt=`$nl{echo $1 | sed 's/^--format=//'}
+		case *
+			die unknown option for for-each-ref $1
+		}
+		shift
+	}
+	what=$*
+	if(~ $#what 0)
+		what=refs
+	cd $gitroot/.git
+	for(f in `$nl{walk -f $what >[2]/dev/null | sort}){
+		h=`{cat $f}
+		short=`$nl{echo $f | sed 's@^refs/(heads|tags|remotes)/@@'}
+		up=`{git/conf 'branch "'$short'".remote'}
+		if(~ $#up 0 || ! test -f refs/remotes/$"up/$short)
+			up=''
+		if not
+			up=$up/$short
+		if(~ $#fmt 0)
+			echo $h commit'	'$f
+		if not
+			echo $fmt | awk '{
+				gsub(/%\(objectname\)/, ENVIRON["h"])
+				gsub(/%\(refname:short\)/, ENVIRON["short"])
+				gsub(/%\(refname\)/, ENVIRON["f"])
+				gsub(/%\(upstream:short\)/, ENVIRON["up"])
+				print
+			}'
+	}
 }
 
 fn cmd_version{
 	echo git version 2.2.0
 }
 
+# as status --porcelain
 fn cmd_status{
-	echo
+	what=RMAU
+	while(! ~ $#* 0){
+		switch($1){
+		case --untracked-files'='no -uno
+			what=RMA
+		case --porcelain --porcelain'='v1 -s --short
+			# as without
+		case -*
+			die unknown option for status $1
+		}
+		shift
+	}
+	@{cd $gitroot && git/walk -f $what} | sed 's/^R / D /; s/^M / M /; s/^A /A  /; s/^U /?? /'
 }
 
 fn usage{
@@ -196,30 +753,65 @@ fn usage{
 }
 
 fn die {
-	>[1=2] echo git $_cmdname: $*
-	exit $_cmdname: $*
+	msg=$_cmdname^': '^$"*
+	>[1=2] echo git $msg
+	exit $msg
 }
 
 _cmdname=$1
 if(~ $0 *compat){
-	ramfs -m /n/gitcompat
+	ramfs -m /n/gitcompat </dev/null >/dev/null >[2=1]	# nor may it hold the output
 	touch /n/gitcompat/git
 	bind $0 /n/gitcompat/git
 	path=( /n/gitcompat $path )
-	exec rc
+	# for ape/sh, which would find the directory /bin/git
+	PATH=`$nl{echo $"path | tr ' ' :}
+	if(~ $#* 0)
+		exec rc
+	exec $*
 }
+
+# git/fs goes with this call; it must not hold the caller's output, who waits for its end
+rfork n
 
 if(~ $#gitcompatdebug 1)
 	echo running  $* >>/tmp/gitlog
 
-if(~ $1 -c)
-	shift 2
-if(~ $1 -c*)
-	shift 1
+while(~ $1 -*)
+	switch($1){
+	case -C
+		cd $2 || die $2: no such directory
+		shift 2
+	case -c
+		shift 2
+	case -c* --no-pager
+		shift
+	case --version
+		*=version
+	case *
+		die unknown option $1
+	}
 if(! test -f '/env/fn#cmd_'$1)
-	die git $1: commmand not implemented
-if(! ~ $1 init && ! ~ $1 clone)
-	gitroot=`{git/conf -r} || die repo
+	die $1: command not implemented
+
+# not the shell's status: die says what failed
+wdir=`$nl{pwd}
+fn startfs{
+	gitroot=`$nl{git/conf -r >[2]/dev/null} || die not a repository
+	mkdir -p $gitroot/.git/fs
+	if(! test -e $gitroot/.git/fs/ctl || ! grep -s '^repo '$gitroot'$' $gitroot/.git/fs/ctl)
+		@{cd $gitroot && git/fs </dev/null >/dev/null >[2=1]} || die git/fs: $status
+}
+gitroot=()
+_cmdname=$1
+switch($1){
+case init clone version
+	# no repository
+case ls-remote config
+	gitroot=`$nl{git/conf -r >[2]/dev/null}
+case *
+	startfs
+}
 
 if(~ $#gitcompatdebug 1)
 	cmd_$1 $*(2-) | tee >>/tmp/gitlog

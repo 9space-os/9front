@@ -30,6 +30,7 @@ fn script {
 }
 fn case_add { script add }
 fn case_basic { script basic }
+fn case_compat { script compat }
 fn case_diff { script diff }
 fn case_export { script export }
 fn case_ftype { script ftype }
@@ -38,7 +39,7 @@ fn case_merge { script merge }
 fn case_noam { script noam }
 fn case_range { script range }
 fn case_rebase { script rebase }
-atfcases=(add basic diff export ftype lca merge noam range rebase)
+atfcases=(add basic compat diff export ftype lca merge noam range rebase)
 for(c in $atfcases){
 	eval require_^$c^'=(''progs=git/fs'' ''files=/sys/src/cmd/git/test/util.rc'')'
 	eval timeout_^$c^'=300'

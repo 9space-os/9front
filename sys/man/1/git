@@ -41,6 +41,9 @@ git/pull, git/rm, git/serve, git/hist \- manage git repositories
 ]
 .PP
 .B git/compat
+[
+.I command ...
+]
 .PP
 .B git/conf
 [
@@ -599,7 +602,22 @@ This compatibility stub provides enough of the Unix
 .I git
 commands to run tools like
 .I go get
+and
+.IR nimble ,
 but not much more.
+It runs
+.IR command ,
+or a shell, with a
+.B git
+that takes the options of Unix
+.I git
+in its
+.BR $path .
+Every clone and fetch gets the whole history:
+.B --depth
+is taken and ignored, as are
+.BR --recurse-submodules ;
+there are no submodules.
 .PP
 .I Git/hist
 provides the diffs of specific
@@ -742,9 +760,6 @@ The contents of this file are used as fallbacks for the per-user config.
 Repositories with submodules are effectively read-only.
 .PP
 There are some missing commands, features, and tools.
-.PP
-.I Git/compat
-only works within a git repository.
 .PP
 Sharing git repositories between Plan 9 and Linux leads to indexes going out of sync.
 To work around this, reset the state of the tracked files on Plan 9 with

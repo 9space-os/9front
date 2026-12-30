@@ -1,0 +1,138 @@
+#!/bin/rc
+# git/compat: the calls of programs that want git (go, nimble)
+
+. ./util.rc
+
+wrk=`{pwd}
+rm -fr scratch
+mkdir -p scratch
+git=$wrk/../compat
+fail=()
+
+fn git { $wrk/scratch/git $* }
+fn is {	# what, expected, got
+	if(! ~ $"2 $"3){
+		echo $1: expected $2, got $3
+		fail=1
+	}
+}
+fn all { x=`$nl{$*}; echo $"x }
+nl='
+'
+cp /bin/git/compat scratch/git
+chmod +x scratch/git
+
+q git init scratch/up
+cd scratch/up
+q git config user.name tester
+q git config user.email tester@example.com
+is config tester `$nl{git config --get user.name}
+q git config user.name another
+is 'config, changed' another `$nl{git config user.name}
+is 'config, one line' 1 `{grep -c name .git/config}
+git config --get user.nothing && is 'config, not there' failure success
+echo one > file
+mkdir dir
+echo 'in dir' > 'dir/a file'
+q git/add file 'dir/a file'
+q git/commit -m one file 'dir/a file'
+c1=`{git rev-parse HEAD}
+is 'rev-parse' `{git/query HEAD} $c1
+q git tag v1.0.0
+echo two > file
+echo gone > dir/gone
+q git/add file dir/gone
+q git/commit -m two file dir/gone
+q git tag v1.1.0
+c2=`{git rev-parse --verify HEAD}
+q git/branch -n side
+echo side > file
+q git/commit -m side file
+c3=`{git rev-parse HEAD}
+q git/branch front
+is tag 'v1.0.0 v1.1.0' `$nl{all git tag}
+is 'branch --show-current' front `{git branch --show-current}
+is branch '* front   side' `$nl{all git branch}
+is 'show of a file' one `$nl{git show v1.0.0:file}
+is ls-tree 'dir/a file file' `$nl{all git ls-tree --name-only -r v1.0.0}
+is ls-files 'dir/a file dir/gone file' `$nl{all git ls-files}
+is 'ls-files in a directory' 'a file gone' `$nl{all git -C dir ls-files}
+is 'status, clean' '' `$nl{all git status --porcelain}
+echo changed > file
+echo new > new
+is status ' M file ?? new' `$nl{all git status --porcelain}
+is 'status without new files' ' M file' `$nl{all git status --untracked-files'='no --porcelain}
+rm new
+
+cd $wrk/scratch
+cd /tmp
+is ls-remote $c1'	refs/tags/v1.0.0 '$c2'	refs/tags/v1.1.0' `$nl{all git ls-remote --tags -- $wrk/scratch/up}
+is 'ls-remote of a branch' $c3'	refs/heads/side' `$nl{all git ls-remote $wrk/scratch/up side}
+qq git ls-remote -- $wrk/scratch/nothing && is 'ls-remote, nothing there' failure success
+
+cd $wrk/scratch
+q git clone --config core.autocrlf'='false --config core.eol'='lf --recurse-submodules --depth 1 -b v1.0.0 -- up down
+is 'clone of a tag' $c1 `{git -C down rev-parse HEAD}
+is 'its files' 'dir/a file file' `$nl{all git -C down ls-files}
+is 'its file' one `$nl{cat down/file}
+is 'no branch' '' `$nl{all git -C down branch --show-current}
+is remote origin `{git -C down remote}
+is 'remote get-url' $wrk/scratch/up `{git -C down remote get-url --push origin}
+is 'config --get' $wrk/scratch/up `{git -C down config --get remote.origin.url}
+is 'branch --contains' '  origin/front   origin/side' `$nl{all git -C down branch -r --no-color --contains $c1}
+is 'branch --contains, one' '  origin/side' `$nl{all git -C down branch -r --contains $c3}
+cd down
+q git checkout --force v1.1.0
+is 'checkout of a tag' $c2 `{git rev-parse HEAD}
+is 'its files' two `$nl{cat file}
+test -f dir/gone || is 'a file that came' there gone
+q git checkout $c1
+test -e dir/gone && is 'a file that went' gone there
+is 'clean then' '' `$nl{all git status --porcelain}
+echo local > file
+qq git checkout $c2 && is 'checkout over a change' failure success
+is 'the change' local `$nl{cat file}
+q git checkout --force side
+is 'checkout --force of a branch' side `{git branch --show-current}
+is 'its file' side `$nl{cat file}
+echo local > file
+q git reset --hard $c1
+is 'reset --hard' $c1 `{git rev-parse HEAD}
+is 'its file' one `$nl{cat file}
+is 'the branch stays' side `{git branch --show-current}
+qq git checkout nothing && is 'checkout, not there' failure success
+qq git rev-parse --verify --quiet $c2'^{commit}' || is 'rev-parse ^{commit}' success failure
+qq git rev-parse --verify --quiet nothing'^{commit}' && is 'rev-parse, not there' failure success
+
+cd $wrk/scratch/up
+echo three > file
+q git/commit -m three file
+q git tag v1.2.0
+c4=`{git rev-parse HEAD}
+cd ../down
+q git fetch --tags --force --recurse-submodules
+is 'fetch --tags' 'v1.0.0 v1.1.0 v1.2.0' `$nl{all git tag}
+is 'rev-parse of a tag' $c4 `{git rev-parse v1.2.0}
+
+cd $wrk/scratch
+mkdir rev
+q git -C rev init
+q git -C rev config core.autocrlf false
+q git -C rev remote add origin -- $wrk/scratch/up
+q git -C rev fetch --depth 1 origin $c2
+q git -C rev reset --hard FETCH_HEAD
+is 'one revision' $c2 `{git -C rev rev-parse HEAD}
+is 'its files' 'dir/a file dir/gone file' `$nl{all git -C rev ls-files}
+is 'its file' two `$nl{cat rev/file}
+qq git -C rev fetch origin 1111111111111111111111111111111111111111 && is 'fetch, not there' failure success
+# a clone of a clone with a detached HEAD
+q git -C down checkout $c2
+q git clone down again
+q git -C again checkout --force $c2
+is 'clone of a clone' two `$nl{cat again/file}
+
+cd $wrk
+if(~ $#fail 0)
+	rm -rf scratch
+if not
+	exit fail
