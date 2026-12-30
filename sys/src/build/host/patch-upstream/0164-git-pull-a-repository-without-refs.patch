@@ -1,0 +1,46 @@
+From a036408ef251d139c762d1b22ba5b8ffe5690ec4 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 30 Dec 2026 09:19:41 +0100
+Subject: [PATCH] git/pull: a repository without refs
+
+git/query without an argument exits with its usage; the first pull after
+git/init printed it and asked for nothing.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/git/pull | 16 +++++++---------
+ 1 file changed, 7 insertions(+), 9 deletions(-)
+
+diff --git a/sys/src/cmd/git/pull b/sys/src/cmd/git/pull
+index 487e5d2b9..3b4bc018c 100755
+--- a/sys/src/cmd/git/pull
++++ b/sys/src/cmd/git/pull
+@@ -9,18 +9,16 @@ fn update{
+ 	dflag=()
+ 	if(! ~ $#debug 0)
+ 		dflag='-d'
++	# safe to split in awk, branch names may not
++	# have spaces or newlines.
+ 	heads=`$nl{
+-		# safe to split in awk, branch names may not
+-		# have spaces or newlines.
+-		git/query `$nl{
+-			cd .git/refs && \
+-			walk -f -emp heads remotes | \
+-			sort -rn | \
+-			awk '{print $2}'
+-		}
++		cd .git/refs && \
++		walk -f -emp heads remotes | \
++		sort -rn | \
++		awk '{print $2}'
+ 	}
+ 	if(! ~ $#heads 0)
+-		heads='-h'^$heads
++		heads='-h'^`$nl{git/query $heads}
+ 	{git/get $dflag -u $upstream $heads $url || die $status} | awk '
+ 	/^remote refs\/(heads|tags)\//{
+ 		ref=$2
+-- 
+2.56.1
+

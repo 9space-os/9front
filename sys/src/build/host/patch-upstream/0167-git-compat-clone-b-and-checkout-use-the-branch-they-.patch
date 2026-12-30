@@ -1,0 +1,47 @@
+From ce3f257d7a52922c55b6a5d377c24aa894123cb4 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Wed, 30 Dec 2026 09:19:41 +0100
+Subject: [PATCH] git/compat: clone -b and checkout use the branch they are
+ given
+
+checkout called git/branch with a variable nobody sets, which lists the
+branch; clone -b ran git/branch in the directory above the clone, with
+arguments already shifted away.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sys/src/cmd/git/compat | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/sys/src/cmd/git/compat b/sys/src/cmd/git/compat
+index 9e08e76db..e688a252a 100755
+--- a/sys/src/cmd/git/compat
++++ b/sys/src/cmd/git/compat
+@@ -40,9 +40,9 @@ fn cmd_clone{
+ 		}
+ 		shift
+ 	}
+-	git/clone $opts $args
+ 	if(~ $#branch 1)
+-		git/branch -n -b $1 origin/$1
++		opts=($opts -b $branch)
++	git/clone $opts $args
+ }
+ 
+ fn cmd_pull{
+@@ -74,10 +74,10 @@ fn cmd_fetch{
+ 
+ fn cmd_checkout{
+ 	if(~ $1 -*)
+-		die unknown command pull $*
++		die unknown command checkout $*
+ 	if(~ $#* 0)
+ 		die git checkout branch
+-	git/branch $b
++	git/branch $1
+ }
+ 
+ fn cmd_submodule {
+-- 
+2.56.1
+

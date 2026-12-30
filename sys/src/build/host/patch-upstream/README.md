@@ -43,7 +43,7 @@ all 59 at `cb9e5e7e9` (2026-11-19), 0060 on them there (2026-11-19), 0061 to
 (2026-11-25), as files, unchanged (`git am --3way`); 0067 on `upstream`
 there (2026-11-26); 0068 to 0075 on them there (2026-11-27, the series with
 `git am --3way`); 0076 to 0080 on them there (2026-11-28, commits on
-`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`; 0132 to 0163 on them at `dea566aeb` (2026-12-28, commits on `upstream`).
+`upstream`); 0081 to 0085 on them there (2026-11-28; 0081 withdrawn); 0086 to 0117 on them there (2026-11-28); 0118 to 0120 on them there (2026-11-29); 0121 to 0124 on them there (2026-12-02); 0125 on them there (2026-12-09); after the rebase onto `4bd1d4ba0` (2026-12-17; 0064 and 0065 archived, 0066 and 0118 made anew from the rebased commits) the 114 not archived there, 0126 on them (2026-12-17), the series with `git am --3way`, the result equal to `upstream`. 0127 on them there (2026-12-19, a commit on `upstream`), 0128 on them there (2026-12-24, a commit on `upstream`); after the rebase onto `5f9dfc40f` (2026-12-24; 0036 archived) the 115 not archived there, the series with `git am --3way`, the result equal to `upstream`; 0132 to 0163 on them at `dea566aeb` (2026-12-28, commits on `upstream`); 0164 to 0167 at `786b39611` (2026-12-30, commits on `upstream`; each applies alone to `de0f71ba8` too).
 Each applies alone too, except:
 
 - 0009 needs 0007 (context: `vbump` in `rwstat`),
@@ -91,6 +91,10 @@ made with an AI assistant); drop it if 9front does not want it.
   guest (`build-kencc.sh` with `KENCC_SRC`, 2026-12-28): 677 programs and the
   kernel pc64, no failed target. Built, not run: what runs is the same code in 9space,
   built by gcc.
+- **9front's compilers, 0164 to 0167**: built whole in the same way (2026-12-30, 677
+  programs, the kernel), and run: the git programs of that build, 9front's ten tests in
+  `cmd/git/test` and each fault before and after its patch, in a guest whose kernel
+  gcc built.
 - **Not done**: a kernel and ext4srv built with 9front's compilers and run
   with these patches. The kernel conf (0014), riostart (0015) and the
   dist mkfile (0024) are not compiled code; the gcc branch makes its CD
@@ -1583,3 +1587,16 @@ of 300 tries, none on a mount without the cache). mntopencreate does the closes
 of that file still queued first and waits for one under way. 9space's libctest
 has the case. Not built with 9front's compilers on `front` (9space's kernel,
 with the same change, is). Written on `upstream` (`47aeb2469`); exported 2026-12-26.
+
+### 0164 to 0167: git, found with Nim's nimble (2026-12-30)
+
+- 0164 git/pull: the first pull after git/init ran git/query without an argument.
+- 0165 git/serve: no tags were advertised; a detached HEAD was a hash of zeros with an
+  empty symref.
+- 0166 packs: a ref to an annotated tag was left out with a warning, so git/repack lost
+  the tag's object and git/serve did not send it.
+- 0167 git/compat: checkout used a variable nobody sets, clone -b failed.
+
+9space's `git/compat` has much more (its test: `cmd/git/test/compat.rc`); that is not in
+these patches. Each applies alone. Written on `upstream` (up to `ce3f257d7`); exported
+2026-12-30.
