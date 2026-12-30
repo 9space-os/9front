@@ -1487,10 +1487,42 @@ loadcommit(Metavec *v, Objset *has, Hash h)
 	return r;
 }
 
+/*
+ * a tag's object goes into the pack (v != nil) and *h becomes
+ * what it points at
+ */
+static int
+peeltag(Metavec *v, Objset *has, Hash *h)
+{
+	Object *o;
+	int r;
+
+	while(!hasheq(h, &Zhash)){
+		if((o = readobject(*h)) == nil)
+			return -1;
+		if(o->type != GTag){
+			unref(o);
+			break;
+		}
+		r = -1;
+		if(o->size > 7 && strncmp(o->data, "object ", 7) == 0)
+			r = hparse(h, o->data+7);
+		if(v != nil && !oshas(has, o->hash))
+			addmeta(v, has, o, 0, 0);
+		unref(o);
+		if(r == -1){
+			werrstr("malformed tag");
+			return -1;
+		}
+	}
+	return 0;
+}
+
 static int
 readmeta(Hash *theirs, int ntheirs, Hash *ours, int nours, Meta ***m)
 {
 	Object **obj;
+	Hash *t, *o;
 	Objset has;
 	int i, nobj;
 	Metavec v;
@@ -1500,11 +1532,23 @@ readmeta(Hash *theirs, int ntheirs, Hash *ours, int nours, Meta ***m)
 	v.nmeta = 0;
 	v.metasz = 64;
 	v.meta = eamalloc(v.metasz, sizeof(Meta*));
+	/* the callers keep theirs */
+	t = eamalloc(ntheirs+1, sizeof(Hash));
+	memmove(t, theirs, ntheirs*sizeof(Hash));
+	theirs = t;
+	o = eamalloc(nours+1, sizeof(Hash));
+	if(nours > 0)
+		memmove(o, ours, nours*sizeof(Hash));
+	ours = o;
+	for(i = 0; i < ntheirs; i++)
+		if(peeltag(&v, &has, &theirs[i]) == -1)
+			goto out;
+	for(i = 0; i < nours; i++)
+		if(peeltag(nil, &has, &ours[i]) == -1)
+			goto out;
 	if(findtwixt(theirs, ntheirs, ours, nours, &obj, &nobj) == -1)
 		sysfatal("load twixt: %r");
 
-	if(nobj == 0)
-		return 0;
 	for(i = 0; i < nours; i++)
 		if(!hasheq(&ours[i], &Zhash))
 			if(loadcommit(nil, &has, ours[i]) == -1)
@@ -1513,10 +1557,14 @@ readmeta(Hash *theirs, int ntheirs, Hash *ours, int nours, Meta ***m)
 		if(loadcommit(&v, &has, obj[i]->hash) == -1)
 			goto out;
 	osclear(&has);
+	free(t);
+	free(o);
 	*m = v.meta;
 	return v.nmeta;
 out:
 	osclear(&has);
+	free(t);
+	free(o);
 	free(v.meta);
 	return -1;
 }
