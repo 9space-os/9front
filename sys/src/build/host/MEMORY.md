@@ -2671,3 +2671,6 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Jetzt** (Mesa-Patch 0052): das Ergebnis gehört zur Swapchain, jedes Present wird ausgeführt.
 - **ui** merkte sich auch ein nicht gezeichnetes Bild als gezeigt, die Änderung fehlte im Fenster: `Painter::paint` sagt nun, ob es da ist; sonst wird alles neu gezeichnet (bis fünfmal sofort).
 - **Test:** `gpu/uidamage.rc` ändert die Größe eines zeichnenden Fensters 40-mal: jedes geholte Bild muss angezeigt werden.
+
+## 2026-12-31: notejmp auf riscv64 mit gcc
+- `notejmp` setzte das Ergebnis in r8 (kencc), das mit gcc `s0` ist, und stellte `s0`-`s11` nicht wieder her: `setjmp` kehrte mit falschem Wert zurück. Jetzt wie auf arm64, amd64 und 386. Gefunden durch `kernel/t_segprot:stale`, der auf riscv64 stehen blieb.
