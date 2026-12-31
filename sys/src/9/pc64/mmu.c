@@ -524,6 +524,21 @@ putmmu(uintptr va, uintptr pa, Page *)
 		invlpg(va);
 }
 
+/* 9space: up's pages [from, to), a few of them, unmapped here (flushmmurange, splhi) */
+void
+mmuflushrange(uintptr from, uintptr to)
+{
+	uintptr *pte;
+
+	for(; from < to; from += BY2PG){
+		pte = mmuwalk(m->pml4, from, 0, 0);
+		if(pte != nil && (*pte & PTEVALID) != 0){
+			*pte = 0;
+			invlpg(from);
+		}
+	}
+}
+
 /*
  * Double-check the user MMU.
  * Error checking only.

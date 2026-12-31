@@ -8,7 +8,9 @@
  * keeps them, segbrk's shrinking takes them away; refused for the text
  * and beyond a segment's rights (execute on the stack); rights of a whole
  * segment (a large reservation without access, its accessible part with
- * rights of its own: a wasm memory's guard region).  An access that
+ * rights of its own: a wasm memory's guard region); the mappings a process
+ * has already: gone from the changed pages at once, in it and in those that
+ * share its memory, kept for the others (flushmmurange).  An access that
  * should fault is made in a child, whose note handler exits with the note.
  */
 #include <u.h>
@@ -351,11 +353,212 @@ refused(void)
 	segprot(p, Pg, SEGPDEFAULT);
 }
 
+static jmp_buf stalejmp;
+
+static void
+staletrap(void *u, char *msg)
+{
+	if(strstr(msg, "fault") != nil)
+		notejmp(u, stalejmp, 1);
+	noted(NDFLT);
+}
+
+/* whether this process itself, which has p mapped, faults */
+static int
+selffaults(uchar *p, int how)
+{
+	int r;
+
+	notify(staletrap);
+	r = setjmp(stalejmp);
+	if(r == 0){
+		if(how == Write)
+			*(volatile uchar*)p = 0x77;
+		else
+			sink = *(volatile uchar*)p;
+	}
+	notify(nil);
+	return r;
+}
+
+/* each of p's n pages mapped to write, then with the rights: how faults on each? */
+static void
+staleat(char *name, uchar *p, long n, int prot, int how)
+{
+	long i, bad;
+
+	for(i = 0; i < n; i++)
+		p[i*Pg] = i;
+	if(segprot(p, n*Pg, prot) < 0)
+		fail("%s: segprot: %r", name);
+	bad = 0;
+	for(i = 0; i < n; i++)
+		if(!selffaults(p+i*Pg, how))
+			bad++;
+	atfcheck(nil, bad == 0, "%s: %ld pages, %ld without the fault", name, n, bad);
+	p[-Pg]++;
+	p[n*Pg]++;
+	if(segprot(p, n*Pg, SEGPDEFAULT) < 0)
+		fail("%s: SEGPDEFAULT: %r", name);
+	bad = 0;
+	for(i = 0; i < n; i++)
+		if(selffaults(p+i*Pg, Write) || p[i*Pg] != 0x77)
+			bad++;
+	atfcheck(nil, bad == 0, "%s: given back, %ld pages fault", name, bad);
+}
+
+static void
+stale(void)
+{
+	enum { N = 2048 };	/* two Ptes of the segment and more */
+	uchar *p;
+	long i, bad;
+
+	p = segattach(0, "memory", nil, N*Pg);
+	if(p == (uchar*)-1)
+		sysfatal("segattach: %r");
+	staleat("one page", p+Pg, 1, SEGPREAD, Write);
+	staleat("one page, none", p+7*Pg, 1, SEGPNONE, Read);
+	staleat("few pages", p+250*Pg, 20, SEGPREAD, Write);	/* across a Pte's end */
+	staleat("256 pages", p+300*Pg, 256, SEGPNONE, Read);
+	staleat("257 pages", p+300*Pg, 257, SEGPREAD, Write);
+	staleat("many pages", p+Pg, N-2, SEGPREAD, Write);
+
+	/* segfree: zeroes, not the page the mapping had */
+	for(i = 0; i < 64; i++)
+		p[i*Pg] = 0x31;
+	if(segfree(p+8*Pg, 16*Pg) < 0)
+		fail("segfree: %r");
+	bad = 0;
+	for(i = 0; i < 64; i++)
+		if(p[i*Pg] != (i >= 8 && i < 24 ? 0 : 0x31))
+			bad++;
+	atfcheck(nil, bad == 0, "segfree: %ld pages with other bytes", bad);
+	segdetach(p);
+}
+
+/*
+ * processes sharing the memory that write a page as fast as they can: once
+ * segprot has returned, in this one or in another, no write arrives
+ */
+static void
+staleshared(void)
+{
+	enum { Procs = 3, Rounds = 10 };
+	uchar *p;
+	volatile long *v;
+	long a[Procs], b[Procs], late, ran;
+	int i, r, pid[Procs];
+
+	p = segattach(0, "memory", nil, 8*Pg);
+	if(p == (uchar*)-1)
+		sysfatal("segattach: %r");
+	v = (long*)(p+4*Pg);
+	late = ran = 0;
+	for(r = 0; r < Rounds; r++){
+		for(i = 0; i < Procs; i++){
+			v[i*64] = 0;
+			switch(pid[i] = rfork(RFPROC|RFMEM|RFNOWAIT)){
+			case -1:
+				fail("rfork: %r");
+				break;
+			case 0:
+				notify(trapped);
+				for(;;)
+					v[i*64]++;
+			}
+		}
+		sleep(20);
+		if(segprot(p+4*Pg, Pg, SEGPREAD) < 0)
+			fail("segprot: %r");
+		for(i = 0; i < Procs; i++)
+			a[i] = v[i*64];
+		sleep(20);
+		for(i = 0; i < Procs; i++){
+			b[i] = v[i*64];
+			if(a[i] != b[i])
+				late++;
+			if(a[i] != 0)
+				ran++;
+		}
+		for(i = 0; i < Procs; i++)
+			if(pid[i] > 0)
+				postnote(PNPROC, pid[i], "kill");
+		sleep(5);
+		segprot(p+4*Pg, Pg, SEGPDEFAULT);
+	}
+	atfcheck(nil, ran > 0, "processes writing: %ld of %d", ran, Procs*Rounds);
+	atfcheck(nil, late == 0, "%ld wrote after segprot had returned", late);
+	segdetach(p);
+}
+
+/* the machine's page faults so far (cons(3): sysstat), -1 without them */
+static vlong
+faultcount(void)
+{
+	char buf[8192], *l, *e, *f[8];
+	int fd, n;
+	vlong c;
+
+	if((fd = open("/dev/sysstat", OREAD)) < 0)
+		return -1;
+	n = readn(fd, buf, sizeof buf-1);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	buf[n] = 0;
+	c = 0;
+	for(l = buf; *l != 0; l = e){
+		if((e = strchr(l, '\n')) == nil)
+			break;
+		*e++ = 0;
+		if(tokenize(l, f, nelem(f)) >= 5)
+			c += strtoll(f[4], nil, 10);
+	}
+	return c;
+}
+
+/* a page's rights changed: the other pages do not fault in again */
+static void
+kept(void)
+{
+	enum { N = 1000, Rounds = 100 };
+	uchar *p, *q;
+	vlong c;
+	int i, r;
+
+	if(is("386")){
+		ok("386 has no flush of single pages");
+		return;
+	}
+	p = segattach(0, "memory", nil, N*Pg);
+	q = segattach(0, "memory", nil, Rounds*Pg);
+	if(p == (uchar*)-1 || q == (uchar*)-1)
+		sysfatal("segattach: %r");
+	for(i = 0; i < N; i++)
+		p[i*Pg] = 1;
+	c = faultcount();
+	for(r = 0; r < Rounds; r++){
+		q[r*Pg] = 1;
+		if(segprot(q+r*Pg, Pg, SEGPREAD|SEGPEXEC) < 0)
+			fail("segprot: %r");
+		for(i = 0; i < N; i++)
+			p[i*Pg]++;
+	}
+	c = faultcount() - c;
+	atfcheck(nil, c < N*Rounds/4, "%d pages, %d times segprot: %lld faults", N, Rounds, c);
+	segdetach(p);
+	segdetach(q);
+}
+
 static Atfcase cases[] = {
 	{"segment", "a segment of its own", segment},
 	{"shrink", "segbrk takes the rights away", shrink},
 	{"whole", "a whole segment, its first pages apart", whole},
 	{"bss", "malloc's memory", bss},
+	{"stale", "the process's own mappings after a change", stale},
+	{"staleshared", "those of processes sharing the memory", staleshared},
+	{"kept", "the mappings of the other pages", kept},
 	{"refused", "the text, execute on the stack", refused},
 	{nil},
 };

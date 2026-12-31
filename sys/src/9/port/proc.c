@@ -1560,6 +1560,37 @@ flushmmu(void)
 	splx(x);
 }
 
+enum {
+	Flushpages	= 256,	/* more than that: all of it is cheaper */
+};
+
+/*
+ * 9space: flushmmu for a change of the pages [from, to) alone: the rest
+ * of up's mappings stays.  A program that compiles makes each piece of
+ * its code executable (segprot(2)); it faulted all its pages in again
+ * after each.  Not enough when all of it is to go (newtlb), nor on
+ * machines without mmuflushrange.
+ */
+void
+flushmmurange(uintptr from, uintptr to)
+{
+#ifdef MMUFLUSHRANGE
+	int x;
+
+	from &= ~(BY2PG-1);
+	if(from < to && to - from <= Flushpages*BY2PG){
+		x = splhi();
+		if(up->newtlb == 0){
+			mmuflushrange(from, to);
+			splx(x);
+			return;
+		}
+		splx(x);
+	}
+#endif
+	flushmmu();
+}
+
 /*
  *  wait till all matching processes have comitted to flush their mmu
  */
@@ -1632,6 +1663,18 @@ void
 procflushseg(Segment *s)
 {
 	procflushmmu(s->firstproc, s->lastproc, matchseg, s);
+}
+
+/* 9space: the same without up, which flushes what it changed itself (flushmmurange) */
+static int
+matchsegother(Proc *p, void *a)
+{
+	return p != up && matchseg(p, a);
+}
+void
+procflushsegothers(Segment *s)
+{
+	procflushmmu(s->firstproc, s->lastproc, matchsegother, s);
 }
 
 static int

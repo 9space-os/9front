@@ -2656,3 +2656,11 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Schrift Symbols** (`/lib/font/ttf/Symbols-Regular.ttf`, eigene Zeichnung, `sys/src/build/host/fonts/symbols.py`): ▾ ▴ ▸ ◂ ✕ ❚ ☰ ◫ ⊟ ✦ ✎ ◉ ⌕ ⋮ ⇄, die weder Inter noch Go haben.
 - **git/compat** kann, was die IDE ruft: add, rm, commit -m, diff HEAD --name-status, ls-files --others, log --format, update-ref, push, `-c user.*` und `-c http.extraHeader` (Schlüssel in einem factotum nur für den Aufruf). Test `git/test/compat.rc`.
 - **Tests:** `tests/uiserver/canvas.rc`, auf Prozessor und GPU, allein mit `run.sh canvas`. `uipeek -s` liest `/mnt/wsys/screen`: auf der GPU hat der draw(3)-Schirm die Pixel der GPU-Fenster nicht.
+
+## 2026-12-31: segprot leert nur den betroffenen Bereich
+- **Befund:** die Newspeak-IDE brauchte in 9space doppelt so lang wie unter Linux. `segprot`, `segfree` und `segflush` riefen `flushmmu`: alle Abbildungen des Prozesses weg, bei jeder übersetzten Methode (4460 je Lauf) rund 1000 Seitenfehler, 0,4 ms.
+- **Jetzt:** `flushmmurange(from, to)` (`port/proc.c`): bis 256 Seiten nimmt `mmuflushrange` (`mmu.c` von pc64, arm64, riscv64; `MMUFLUSHRANGE` in `fns.h`) nur diese Seiten heraus, darüber und auf den übrigen Maschinen (386) wie bisher alles. Steht `newtlb`, auch alles.
+- **Geteilte Segmente:** `procflushseg` markierte auch den Aufrufer (`newtlb`), das hätte den Gewinn bei jedem Programm mit Threads aufgehoben; `procflushsegothers` lässt ihn aus, er leert selbst. Die anderen Prozesse leeren weiter alles.
+- **Dabei behoben:** ging `setprot` mitten im Bereich der Speicher aus, blieben bei einem nicht geteilten Segment die alten Abbildungen der schon geänderten Seiten.
+- **Wirkung (Gast, amd64):** „Newspeak Source“ zum ersten Mal öffnen 1,78 → 1,14 s, Start der IDE 1,40 → 0,98 s, Tippen 22 → 12 ms.
+- **Tests:** `kernel/t_segprot` mit `stale`, `staleshared`, `kept`.

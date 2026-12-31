@@ -1,4 +1,5 @@
 #include "../port/portfns.h"
+#define MMUFLUSHRANGE	1	/* mmu.c has mmuflushrange (proc.c) */
 
 /* l.s */
 extern int tas(void *);

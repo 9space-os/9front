@@ -137,6 +137,8 @@ void		fdclose(int, int);
 Chan*		fdtochan(int, int, int, int);
 int		findmount(Chan *volatile*, Mhead *volatile*, int, int, Qid);	/* GCC port: namec's c and m (chan.c) */
 void		flushmmu(void);
+void		flushmmurange(uintptr, uintptr);
+void		mmuflushrange(uintptr, uintptr);	/* with MMUFLUSHRANGE: pc64, arm64, riscv64 (fns.h) */
 void		flockclose(Chan*);
 void		flockctl(int, char*, long);
 void		forceclosefgrp(void);
@@ -287,6 +289,7 @@ ulong		procalarm(ulong);
 void		procctl(void);
 int		procfdprint(Chan*, int, char*, int);
 void		procflushseg(Segment*);
+void		procflushsegothers(Segment*);
 void		procflushpseg(Physseg*);
 void		procflushothers(void);
 int		procindex(ulong);

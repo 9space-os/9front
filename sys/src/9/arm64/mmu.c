@@ -302,6 +302,28 @@ putmmu(uintptr va, uintptr pa, Page *pg)
 	splx(s);
 }
 
+/* 9space: up's pages [from, to), a few of them, unmapped here (flushmmurange, splhi) */
+void
+mmuflushrange(uintptr from, uintptr to)
+{
+	uintptr *table, pte;
+	int i;
+
+	for(; from < to; from += BY2PG){
+		table = m->mmutop;
+		for(i = PTLEVELS-1; i > 0; i--){
+			pte = table[PTLX(from, i)];
+			if((pte & PTEVALID) == 0)
+				break;
+			table = kmapaddr(pte & ~(0xFFFFULL<<48 | BY2PG-1));
+		}
+		if(i > 0 || (table[PTLX(from, 0)] & PTEVALID) == 0)
+			continue;
+		table[PTLX(from, 0)] = 0;
+		flushasidvall((uvlong)up->asid<<48 | from>>12);
+	}
+}
+
 static void
 mmufree(Proc *p)
 {

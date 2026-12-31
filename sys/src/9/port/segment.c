@@ -913,7 +913,7 @@ imagereclaim(ulong pages)
  *
  *  The calling process (up) is responsible for
  *  flushing its own TBL by calling flushmmu()
- *  afterwards when returning a non-zero value
+ *  or flushmmurange() afterwards when returning a non-zero value
  */
 static int
 segfreemap(Segment *s, uintptr from, uintptr to)
@@ -988,7 +988,7 @@ done:
 	 * entries from their TLBs before any pages are freed.
 	 */
 	if(s->Ref.ref > 1)
-		procflushseg(s);
+		procflushsegothers(s);
 
 	freepages(fh, ft, np);
 
@@ -1567,7 +1567,7 @@ segflush1(Segment *s, uintptr from, uintptr to, int)
 
 	s->flushme = 1;
 	if(s->Ref.ref > 1)
-		procflushseg(s);
+		procflushsegothers(s);
 
 	if(s->mapsize == 0)
 		return 1;
@@ -1724,7 +1724,7 @@ setwhole(Segment *s, int v)
 		}
 	}
 	if(flush != 0 && s->Ref.ref > 1)
-		procflushseg(s);
+		procflushsegothers(s);
 	return flush;
 }
 
@@ -1785,7 +1785,7 @@ setprot(Segment *s, uintptr from, uintptr to, int v)
 		}
 	}
 	if(flush != 0 && s->Ref.ref > 1)
-		procflushseg(s);
+		procflushsegothers(s);
 	return flush;
 }
 
@@ -1854,13 +1854,15 @@ withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr, int),
 		s = segref(from, 1);	/* 9front-ng: another of the memory image may detach it */
 		if(s == nil){
 			if(flush)
-				flushmmu();
+				flushmmurange((uintptr)va, from);
 			error(Ebadarg);
 		}
 		top = s->top;
 		r = (*fun)(s, from, to <= top? to: top, arg);
 		qunlock(&s->QLock);
 		segunref(s);
+		if(r == -1)
+			flush = 1;	/* 9space: no memory half way (setprot): what it changed before */
 		if(r < 0)
 			break;
 		flush |= r;
@@ -1870,7 +1872,7 @@ withsegrange(void *va, uintptr len, int (*fun)(Segment*, uintptr, uintptr, int),
 	}
 
 	if(flush)
-		flushmmu();
+		flushmmurange((uintptr)va, to);
 	switch(r){
 	case -1:
 		error(Enomem);

@@ -1,4 +1,5 @@
 #include "../port/portfns.h"
+#define MMUFLUSHRANGE	1	/* mmu.c has mmuflushrange (proc.c) */
 
 Dirtab*	addarchfile(char*, int, long(*)(Chan*,void*,long,vlong), long(*)(Chan*,void*,long,vlong));
 void	archinit(void);
