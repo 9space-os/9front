@@ -39,4 +39,27 @@ p=`{ps | awk '$NF == "ui" {print $2}' | sed 1q}
 echo uidamage: views: `{wc -l </proc/$p/segment} segments, `{echo `{wc -l </proc/$p/fd}^-1 | hoc} fds
 awk '{print $1}' /proc/$p/segment | sort | uniq -c | sed 's/^/uidamage: segments /'
 unmount /mnt/ui
+# a window resized again and again while it draws: every image ui acquires
+# is presented. (venus once gave a new swapchain's first present the old
+# one's "out of date" and dropped it: the image was lost to the window, a
+# later acquire waited its whole timeout, 1 s; Mesa patch 0052)
+mount -c $wsys /n/wsys
+window -r 100 100 600 500 'rc -c ''WSI_PLAN9_DEBUG=1 /tests/ui -s uirsz >/tmp/uirsz.log >[2=1]'''
+n=0
+while(! test -e /srv/uirsz && test $n -lt 100){ sleep 0.1; n=`{echo $n+1 | hoc} }
+mount /srv/uirsz /mnt/ui || { echo uidamage: no /srv/uirsz: `{cat /tmp/uirsz.log}; exit }
+echo 'new p progress
+set p value 0' >/mnt/ui/ctl
+sleep 1
+w=`{ls -p /n/wsys | grep '^[0-9]+$' | sort -n | tail -1}
+for(i in `{seq 1 40}){
+	echo rect 100 100 `{echo 600+$i%2*40 | hoc} `{echo 500+$i%2*30 | hoc} >/n/wsys/$w/ctl
+	for(j in 1 2 3 4){
+		echo set p value `{echo '('$i*4+$j')%100/100' | hoc} >/mnt/ui/ctl
+		sleep 0.03
+	}
+}
+sleep 2
+unmount /mnt/ui
+echo uidamage: resized: swapchains `{grep -c 'wsys has the buffers' /tmp/uirsz.log} acquired `{grep -c 'plan9: acquired ' /tmp/uirsz.log} presented `{grep -c 'plan9: present ' /tmp/uirsz.log} failed `{grep -c 'ui: render: ' /tmp/uirsz.log}
 echo uidamage: done

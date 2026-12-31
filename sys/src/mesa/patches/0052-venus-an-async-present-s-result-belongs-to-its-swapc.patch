@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stefan Hertenberger <erde74@gmail.com>
+Date: Thu, 31 Dec 2026 15:52:03 +0100
+Subject: [PATCH] venus: an async present's result belongs to its swapchain; no
+ present dropped
+
+The result was kept per queue and reported at the queue's next present,
+which was then not done. After a resize that is the new swapchain's
+first present: it got the old one's VK_ERROR_OUT_OF_DATE_KHR, was dropped,
+and its image stayed acquired for good. With an image less an acquire
+waits for one that only the present waiting for the chain's lock would
+free: until its timeout (wgpu: 1 s), or for ever.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/virtio/vulkan/vn_queue.h |  2 -
+ src/virtio/vulkan/vn_wsi.c   | 87 ++++++++++++++++++++++++++----------
+ 2 files changed, 64 insertions(+), 25 deletions(-)
+
+diff --git a/src/virtio/vulkan/vn_queue.h b/src/virtio/vulkan/vn_queue.h
+index 3ea6d9d..74466b0 100644
+--- a/src/virtio/vulkan/vn_queue.h
++++ b/src/virtio/vulkan/vn_queue.h
+@@ -72,8 +72,6 @@ struct vn_queue {
+       bool join;
+       /* This is a deep copy of the requested presentation. */
+       VkPresentInfoKHR *info;
+-      /* Track the result of the presentation. */
+-      VkResult result;
+       /* This is used by vtest to properly wait before present. */
+       VkFence fence;
+    } async_present;
+diff --git a/src/virtio/vulkan/vn_wsi.c b/src/virtio/vulkan/vn_wsi.c
+index 97f4ad3..071a298 100644
+--- a/src/virtio/vulkan/vn_wsi.c
++++ b/src/virtio/vulkan/vn_wsi.c
+@@ -63,6 +63,10 @@ struct vn_swapchain {
+    simple_mtx_t mutex;
+    /* sub-lock for image acquire */
+    simple_mtx_t acquire_mutex;
++   /* what the async presents of this chain said, for its next present
++    * (chain->mutex)
++    */
++   VkResult present_result;
+ 
+    struct list_head head;
+ };
+@@ -608,12 +612,9 @@ vn_wsi_clone_present_info(struct vn_device *dev, const VkPresentInfoKHR *pi)
+                      pi->swapchainCount);
+    vk_multialloc_add(&ma, &_pi_indices, __typeof__(*_pi_indices),
+                      pi->swapchainCount);
+-   if (pi->pResults) {
+-      vk_multialloc_add(&ma, &_pi_results, __typeof__(*_pi_results),
+-                        pi->swapchainCount);
+-   } else {
+-      _pi_results = NULL;
+-   }
++   /* always: the async present thread keeps each chain's result */
++   vk_multialloc_add(&ma, &_pi_results, __typeof__(*_pi_results),
++                     pi->swapchainCount);
+    if (dgpi) {
+       vk_multialloc_add(&ma, &_dgpi, __typeof__(*_dgpi), 1);
+       vk_multialloc_add(&ma, &_dgpi_masks, __typeof__(*_dgpi_masks),
+@@ -763,6 +764,45 @@ vn_wsi_clone_present_info(struct vn_device *dev, const VkPresentInfoKHR *pi)
+    return _pi;
+ }
+ 
++/* the first result that is not a success stays until it is reported */
++static void
++vn_wsi_chains_keep_results(struct vn_device *dev, const VkPresentInfoKHR *pi)
++{
++   for (uint32_t i = 0; i < pi->swapchainCount; i++) {
++      struct vn_swapchain *chain =
++         vn_wsi_chain_lookup(dev, pi->pSwapchains[i]);
++
++      if (chain->present_result == VK_SUCCESS)
++         chain->present_result = pi->pResults[i];
++   }
++}
++
++/* what the chains' earlier presents said, once: per chain into
++ * pi->pResults, the first that is not a success returned
++ */
++static VkResult
++vn_wsi_chains_take_results(struct vn_device *dev, const VkPresentInfoKHR *pi)
++{
++   VkResult result = VK_SUCCESS;
++
++   for (uint32_t i = 0; i < pi->swapchainCount; i++) {
++      struct vn_swapchain *chain =
++         vn_wsi_chain_lookup(dev, pi->pSwapchains[i]);
++
++      simple_mtx_lock(&chain->mutex);
++      const VkResult chain_result = chain->present_result;
++      chain->present_result = VK_SUCCESS;
++      simple_mtx_unlock(&chain->mutex);
++
++      if (pi->pResults)
++         pi->pResults[i] = chain_result;
++      if (result == VK_SUCCESS)
++         result = chain_result;
++   }
++
++   return result;
++}
++
+ static int
+ vn_wsi_present_thread(void *data)
+ {
+@@ -792,9 +832,9 @@ vn_wsi_present_thread(void *data)
+ 
+       queue->async_present.pending = false;
+ 
+-      queue->async_present.result =
+-         wsi_common_queue_present(queue_vk->base.device->physical->wsi_device,
+-                                  queue_vk, queue->async_present.info);
++      wsi_common_queue_present(queue_vk->base.device->physical->wsi_device,
++                               queue_vk, queue->async_present.info);
++      vn_wsi_chains_keep_results(dev, queue->async_present.info);
+ 
+       vn_wsi_chains_unlock(dev, queue->async_present.info, /*all=*/true);
+       simple_mtx_unlock(&queue->async_present.queue_mutex);
+@@ -812,8 +852,6 @@ vn_wsi_present_async(struct vn_device *dev,
+                      struct vn_queue *queue,
+                      const VkPresentInfoKHR *pi)
+ {
+-   VkResult result = VK_SUCCESS;
+-
+    if (unlikely(!queue->async_present.initialized)) {
+       simple_mtx_init(&queue->async_present.queue_mutex, mtx_plain);
+       mtx_init(&queue->async_present.mutex, mtx_plain);
+@@ -827,25 +865,27 @@ vn_wsi_present_async(struct vn_device *dev,
+    mtx_lock(&queue->async_present.mutex);
+    assert(!queue->async_present.info);
+    assert(!queue->async_present.pending);
+-   result = queue->async_present.result;
+-   if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+-      queue->async_present.info = vn_wsi_clone_present_info(dev, pi);
+-      queue->async_present.pending = true;
+-      cnd_signal(&queue->async_present.cond);
++   VkPresentInfoKHR *info = vn_wsi_clone_present_info(dev, pi);
++   if (!info) {
++      mtx_unlock(&queue->async_present.mutex);
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+-   queue->async_present.result = VK_SUCCESS;
++
++   /* The result of the earlier presents is reported with this one, and only
++    * for the chain it belongs to. This one is queued all the same: a present
++    * that says VK_ERROR_OUT_OF_DATE_KHR has given its image back and waited
++    * on its semaphores. Dropped, its image would stay acquired for good.
++    */
++   const VkResult result = vn_wsi_chains_take_results(dev, pi);
++   queue->async_present.info = info;
++   queue->async_present.pending = true;
++   cnd_signal(&queue->async_present.cond);
+    mtx_unlock(&queue->async_present.mutex);
+ 
+    /* Ensure async present thread has acquired the queue and present locks. */
+    while (queue->async_present.pending)
+       thrd_yield();
+ 
+-   if (pi->pResults) {
+-      /* TODO: fill present result for the corresponding chain */
+-      for (uint32_t i = 0; i < pi->swapchainCount; i++)
+-         pi->pResults[i] = result;
+-   }
+-
+    return result;
+ }
+ 
+@@ -876,6 +916,7 @@ vn_CreateSwapchainKHR(VkDevice device,
+    chain->handle = *pSwapchain;
+    simple_mtx_init(&chain->mutex, mtx_plain);
+    simple_mtx_init(&chain->acquire_mutex, mtx_plain);
++   chain->present_result = VK_SUCCESS;
+ 
+    simple_mtx_lock(&dev->mutex);
+    list_add(&chain->head, &dev->chains);

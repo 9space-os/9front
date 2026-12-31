@@ -541,6 +541,10 @@ if [ -r /dev/dri/renderD128 ] && [ -w /dev/dri/renderD128 ] &&
 			tr -d '\r' < "$TMPD/consolewsys" > "$TMPD/logdamage"
 			check "ui's damage reaches wsys (its bar: under 40000 of the window's 200000 pixels a frame)" \
 				bash -c "grep -a 'wsys: damage: ' '$TMPD/logdamage' | awk '{ if(\$5 + 0 > 0 && \$5 + 0 < 40000) ok = 1 } END { exit !ok }'"
+			# (and a window resized while it draws: no image acquired and
+			# never presented, no frame that failed)
+			check "ui resized while it draws: every image acquired is presented" \
+				bash -c "grep -a '^uidamage: resized: ' '$TMPD/logdamage' | awk '{ if(\$4 > 10 && \$6 > 40 && \$6 == \$8 && \$10 == 0) ok = 1 } END { exit !ok }'"
 			grep -a -E 'wsys: damage: |uidamage: ' "$TMPD/logdamage" | sed 's/^/  /'
 		fi
 		# the driver killed while wsys composes on the GPU and started again

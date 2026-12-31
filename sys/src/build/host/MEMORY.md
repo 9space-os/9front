@@ -2664,3 +2664,10 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Dabei behoben:** ging `setprot` mitten im Bereich der Speicher aus, blieben bei einem nicht geteilten Segment die alten Abbildungen der schon geänderten Seiten.
 - **Wirkung (Gast, amd64):** „Newspeak Source“ zum ersten Mal öffnen 1,78 → 1,14 s, Start der IDE 1,40 → 0,98 s, Tippen 22 → 12 ms.
 - **Tests:** `kernel/t_segprot` mit `stale`, `staleshared`, `kept`.
+
+## 2026-12-31: Fenster standen eine Sekunde (venus verwarf ein Present)
+- **Befund:** ein `ui`-Fenster stand gelegentlich genau 1 s (beim Start der Newspeak-IDE, beim Tippen): `ui: render: surface: A timeout was encountered`, wgpus Grenze für `acquire`. Nachgewiesen mit `WSI_PLAN9_DEBUG=1`: 21 von 40 Starts.
+- **Ursache:** venus zeigt in einem eigenen Thread an und merkte sich das Ergebnis je Warteschlange. Nach einer Größenänderung bekam das erste Present der neuen Swapchain das `VK_ERROR_OUT_OF_DATE_KHR` der alten und wurde verworfen; sein Bild blieb für immer belegt. Mit zwei statt drei Bildern wartet `acquire` mit der Sperre der Swapchain, die das ausstehende Present braucht.
+- **Jetzt** (Mesa-Patch 0052): das Ergebnis gehört zur Swapchain, jedes Present wird ausgeführt.
+- **ui** merkte sich auch ein nicht gezeichnetes Bild als gezeigt, die Änderung fehlte im Fenster: `Painter::paint` sagt nun, ob es da ist; sonst wird alles neu gezeichnet (bis fünfmal sofort).
+- **Test:** `gpu/uidamage.rc` ändert die Größe eines zeichnenden Fensters 40-mal: jedes geholte Bild muss angezeigt werden.

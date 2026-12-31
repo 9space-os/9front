@@ -72,8 +72,6 @@ struct vn_queue {
       bool join;
       /* This is a deep copy of the requested presentation. */
       VkPresentInfoKHR *info;
-      /* Track the result of the presentation. */
-      VkResult result;
       /* This is used by vtest to properly wait before present. */
       VkFence fence;
    } async_present;
