@@ -1123,23 +1123,27 @@ impl Painter {
     }
 
     /// frame (fw x fh) into the window: all of it, or only part (x y w h:
-    /// what changed), the rest as it was
-    fn paint(&mut self, frame: PreparedFrame<'_>, fw: u32, fh: u32, part: Option<(u32, u32, u32, u32)>) {
+    /// what changed), the rest as it was; false: it is not there (the window
+    /// shows what it did)
+    #[must_use]
+    fn paint(&mut self, frame: PreparedFrame<'_>, fw: u32, fh: u32, part: Option<(u32, u32, u32, u32)>) -> bool {
         match self {
             #[cfg(feature = "gpu")]
             Painter::Gpu(g) => {
                 if let Err(e) = g.render(frame, fw, fh, part) {
                     eprintln!("ui: render: {e}");
+                    return false;
                 }
+                true
             }
             Painter::Cpu { surface, renderer, partr, rgba, size } => {
                 let (Some(w), Some(h)) = (NonZeroU32::new(fw), NonZeroU32::new(fh)) else {
-                    return;
+                    return false;
                 };
                 if surface.resize(w, h).is_err() {
-                    return;
+                    return false;
                 }
-                let Ok(mut buf) = surface.buffer_mut() else { return };
+                let Ok(mut buf) = surface.buffer_mut() else { return false };
                 // the buffer keeps the last frame (age 1): else all of it
                 let (x, y, pw, ph) = match part {
                     Some(p) if buf.age() == 1 => {
@@ -1163,7 +1167,7 @@ impl Painter {
                 let (mut frame, r) = if (pw, ph) == (fw, fh) { (frame, renderer) } else { (frame.region(x, y, pw, ph), partr) };
                 if let Err(e) = r.render_source_into(&mut frame, target) {
                     eprintln!("ui: render: {e}");
-                    return;
+                    return false;
                 }
                 for (row, src) in rgba.chunks_exact(pw as usize * 4).enumerate() {
                     let o = (y as usize + row) * fw as usize + x as usize;
@@ -1177,11 +1181,14 @@ impl Painter {
                     width: NonZeroU32::new(pw).unwrap(),
                     height: NonZeroU32::new(ph).unwrap(),
                 };
-                let _ = buf.present_with_damage(&[damage]);
+                buf.present_with_damage(&[damage]).is_ok()
             }
         }
     }
 }
+
+/// frames in a row that fail and are drawn again at once (redraw)
+const MISSED: u32 = 5;
 
 /// a window: the root's (the process's) or a window node's
 struct Gui {
@@ -1193,6 +1200,7 @@ struct Gui {
     reducer: WindowEventReducer,
     background: masonry::peniko::Color, // the frame's, the theme's window colour (look.rs)
     drawn: Option<(u32, u32, [f32; 4])>, // the size and background of the picture shown: the same, only what changed is drawn again
+    missed: u32,                         // frames in a row that did not get into the window
     hidden: bool,                        // hidden by the window system (winit's Occluded): not drawn meanwhile
     asked: Option<(f64, f64)>,           // the size its node (root or window) asked for last, logical: asked again only when it changes
     pointer: (f64, f64),                 // where the pointer is in the window
@@ -1823,6 +1831,7 @@ impl App {
             reducer: WindowEventReducer::default(),
             background: palette.background,
             drawn: None,
+            missed: 0,
             hidden: false,
             asked: None,
             pointer: (0.0, 0.0),
@@ -3065,9 +3074,19 @@ impl App {
         };
         if let Some(part) = part {
             let frame = PreparedFrame::new(fw, fh, scale, g.background, base, &overlays);
-            g.painter.paint(frame, fw, fh, part);
-            g.drawn = Some((fw, fh, g.background.components));
-            self.fs.frames += 1;
+            if g.painter.paint(frame, fw, fh, part) {
+                g.drawn = Some((fw, fh, g.background.components));
+                g.missed = 0;
+                self.fs.frames += 1;
+            } else {
+                // what changed is not in the window (the damage is taken): all of
+                // it again, at once a few times, then with the next change
+                g.drawn = None;
+                g.missed += 1;
+                if g.missed <= MISSED {
+                    g.window.request_redraw();
+                }
+            }
             let a2 = allocs::now();
             // the allocations of each frame (Plan 9's pool: one lock for all
             // procs): Masonry's, the painter's
