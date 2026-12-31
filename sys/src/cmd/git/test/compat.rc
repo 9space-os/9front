@@ -131,6 +131,90 @@ q git clone down again
 q git -C again checkout --force $c2
 is 'clone of a clone' two `$nl{cat again/file}
 
+# what an IDE does with a repository of its own
+cd $wrk/scratch
+mkdir ide
+cd ide
+rec='--format=%H%x1f%an%x1f%ae%x1f%P%x1f%B%x1e'
+who=(-c 'user.name=A Bé' -c 'user.email=a@example.org')
+fn recs { git log $rec $* | tr '\037\036' '|;' }
+q git init -q -b main
+qq git rev-parse --verify --quiet HEAD && is 'no commit yet' failure success
+mkdir dir
+f='dir/at:put:<|>*.ns'
+echo grün >$f
+is 'untracked' $f `$nl{all git ls-files --others --exclude-standard -- dir}
+q git add -A -- $f
+is 'added' 'A	'^$f `$nl{all git diff HEAD --name-status --no-renames -- dir}
+q git $who commit -q --allow-empty --allow-empty-message -m 'Eins "ä"
+
+zwei  '
+i1=`{git rev-parse HEAD}
+is 'its log' $i1'|A Bé|a@example.org||Eins "ä" zwei ;' `$nl{all recs}
+is 'its time' 1 `{git log '--format=%at' | grep -c '^[0-9]+$'}
+is 'its file' grün `$nl{git show $i1:$f}
+is 'its files' $f `$nl{all git ls-tree -r --name-only $i1}
+is 'clean' '' `$nl{all git status --porcelain}
+qq git show $i1:nothing && is 'show, not there' failure success
+echo mehr >>$f
+echo neu >'dir/b c'
+echo weg >dir/weg
+is 'modified' 'M	'^$f `$nl{all git diff HEAD --name-status --no-renames -- dir}
+is 'others' 'dir/b c dir/weg' `$nl{all git ls-files --others --exclude-standard -- dir}
+q git add -A -- dir
+q git $who commit -q -m zwei
+i2=`{git rev-parse HEAD}
+is 'its parent' $i2' '$i1 `$nl{git log -n 1 '--format=%H %P'}
+is 'log of a file' $i2 `{git log '--format=%H' -- dir/weg}
+is 'log of a commit' $i1 `{git log '--format=%H' -n 5 $i1}
+is 'log -n' $i2 `{git log '--format=%H' -n 1 main}
+rm dir/weg
+is 'removed' 'D	dir/weg' `$nl{all git diff HEAD --name-status --no-renames -- dir}
+q git rm -q --cached --ignore-unmatch -r -- 'dir/b c' dir/nothing
+is 'the file stays' neu `$nl{cat 'dir/b c'}
+is 'but not in the index' 'D	dir/b c D	dir/weg' `$nl{all git diff HEAD --name-status --no-renames -- dir}
+is 'so it is another' 'dir/b c' `$nl{all git ls-files --others --exclude-standard -- dir}
+q git add -A -- dir/weg
+q git $who commit -q -m drei
+i3=`{git rev-parse HEAD}
+is 'files then' $f `$nl{all git ls-tree -r --name-only HEAD}
+is 'and' '?? dir/b c' `$nl{all git status --porcelain}
+qq git $who commit -m nothing && is 'commit of nothing' failure success
+q git $who commit -q --allow-empty --allow-empty-message -m ''
+is 'empty commit' $i3 `{git log -n 1 '--format=%P'}
+qq git add -- nothing && is 'add, not there' failure success
+q git update-ref refs/heads/other $i1
+is 'update-ref' $i1 `{git rev-parse --verify --quiet 'refs/heads/other^{commit}'}
+qq git update-ref refs/heads/other nothing && is 'update-ref, not there' failure success
+q git checkout -q -f other
+is 'checkout' grün `$nl{cat $f}
+q git checkout -q -f main
+q git init --bare ../bare
+url=$wrk/scratch/bare
+q git -c credential.helper'=' push -q $url refs/heads/main:refs/heads/main
+is 'push' `{git rev-parse HEAD}^'	refs/heads/main' `$nl{all git ls-remote $url main}
+mkdir ../idecopy
+q git -C ../idecopy -c credential.helper'=' clone -q --single-branch --branch main --depth 1 $url .
+is 'clone into .' $f `$nl{all git -C ../idecopy ls-files}
+cd ../idecopy
+echo vier >$f
+q git add -A -- $f
+q git $who commit -q -m vier
+i4=`{git rev-parse HEAD}
+q git push -q $url refs/heads/main:refs/heads/main
+is 'the remote has it' $i4 `{git rev-parse refs/remotes/origin/main}
+cd ../ide
+q git fetch -q $url '+refs/heads/main:refs/remotes/origin/main'
+is 'fetch of an address' $i4 `{git rev-parse refs/remotes/origin/main}
+q git $who commit -q --allow-empty -m fünf
+qq git push -q $url refs/heads/main:refs/heads/main && is 'push of what differs' failure success
+q git push -q --force $url refs/heads/main:refs/heads/main
+is 'push --force' `{git rev-parse HEAD}^'	refs/heads/main' `$nl{all git ls-remote $url main}
+# an empty first commit
+q git init -q -b main ../leer
+q git -C ../leer $who commit -q --allow-empty -m leer
+is 'an empty first commit' leer `$nl{git -C ../leer log '--format=%s'}
+
 cd $wrk
 if(~ $#fail 0)
 	rm -rf scratch

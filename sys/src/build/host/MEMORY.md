@@ -2652,4 +2652,7 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Neu in ui(4):** Knotenart `canvas` (`cmd/ui/src/canvas.rs`): der Klient zeichnet selbst, Flicken nach `nodes/id/draw`, ui behält die Liste; `measure` misst Text mit demselben Satz wie beim Zeichnen; `input 1` gibt rohe Eingabe als Ereignisse `input id …`; `popup` und `tip` öffnen Menü und Tooltip vom Programm aus; `drawn`/`redraw` als Takt; `margin` am Fenster.
 - **Text der canvas** hat einen eigenen Schriftbestand (alle Dateien von `/lib/font/ttf` sofort): Masonrys lädt die übrigen Schriften nach, gemessene Breiten würden sich dann ändern.
 - **masonry_core:** `request_paint_part` (Schaden nur ein Rechteck des Widgets).
+- **svg in der canvas:** `image` zeichnet auch `svg`-Knoten (doppelt so groß gerastert, gemerkt).
+- **Schrift Symbols** (`/lib/font/ttf/Symbols-Regular.ttf`, eigene Zeichnung, `sys/src/build/host/fonts/symbols.py`): ▾ ▴ ▸ ◂ ✕ ❚ ☰ ◫ ⊟ ✦ ✎ ◉ ⌕ ⋮ ⇄, die weder Inter noch Go haben.
+- **git/compat** kann, was die IDE ruft: add, rm, commit -m, diff HEAD --name-status, ls-files --others, log --format, update-ref, push, `-c user.*` und `-c http.extraHeader` (Schlüssel in einem factotum nur für den Aufruf). Test `git/test/compat.rc`.
 - **Tests:** `tests/uiserver/canvas.rc`, auf Prozessor und GPU, allein mit `run.sh canvas`. `uipeek -s` liest `/mnt/wsys/screen`: auf der GPU hat der draw(3)-Schirm die Pixel der GPU-Fenster nicht.

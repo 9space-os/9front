@@ -7,6 +7,10 @@ rfork e
 
 opts=()
 args=()
+# from -c, before the command
+username=()
+useremail=()
+header=()
 nl='
 '
 
@@ -70,6 +74,70 @@ fn settree{@{
 	sed 's/^/T NOQID 0 /' .git/compat.new > .git/INDEX9
 	rm -f .git/compat.new
 }}
+
+# what is staged: added or removed in the index since the last commit. The
+# index has no contents, so that a commit takes the files as they are then.
+fn staged{
+	awk '{
+		s = $1
+		sub(/^[^ ]+ +[^ ]+ +[^ ]+ +/, "")
+		st[$0] = s
+	}
+	END{
+		for(f in st)
+			if(st[f] == "A" || st[f] == "R")
+				print f
+	}' $gitroot/.git/INDEX9 | sort
+}
+
+# the files of the index that are $1, or in it
+fn trackedin{
+	p=$1
+	tracked | awk '
+	BEGIN{p = ENVIRON["p"]}
+	p == "." || $0 == p || index($0, p "/") == 1'
+}
+
+# with the name and password of -c http.extraHeader='Authorization: Basic ...',
+# for the server of $1 only: a factotum and a webfs for this call alone
+# (rfork n). The realm is what preauth asks for, whatever the server's is.
+fn withkey{
+	if(~ $1 http://* https://*)
+	if(~ $#header 1){
+		site=`$nl{echo $1 | sed 's@^([a-z]*://)([^/]*\@)?([^/]*).*@\1\3/@'}
+		host=`$nl{echo $site | sed 's@^[a-z]*://@@; s@(:[0-9]*)?/$@@'}
+		auth/factotum -n </dev/null >/dev/null || die factotum: $status
+		awk 'BEGIN{
+			d = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+			h = ENVIRON["header"]
+			sub(/^.*[Bb]asic +/, "", h)
+			for(i = 1; i <= length(h); i++){
+				c = index(d, substr(h, i, 1)) - 1
+				if(c < 0)
+					break
+				n = n*64 + c
+				bits += 6
+				if(bits >= 8){
+					bits -= 8
+					p = 2^bits
+					s = s sprintf("%c", int(n/p))
+					n %= p
+				}
+			}
+			i = index(s, ":")
+			q = "\047"
+			user = substr(s, 1, i-1)
+			pass = substr(s, i+1)
+			gsub(q, q q, user)
+			gsub(q, q q, pass)
+			printf "key proto=pass service=http realm=git server=%s user=%s !password=%s\n",
+				ENVIRON["host"], q user q, q pass q
+		}' >/mnt/factotum/ctl || die the key: $status
+		webfs -m /mnt/web </dev/null >/dev/null || die webfs: $status
+		echo preauth $site git >/mnt/web/ctl || die the key: $status
+	}
+	status=''
+}
 
 fn needclean{
 	if(! ~ `$nl{cd $gitroot && git/walk -cfRMA} '')
@@ -144,6 +212,7 @@ fn cmd_clone{
 	}
 	if(test -d $args(1))	# git/clone looks at it from the new directory
 		args=(`$nl{cleanname -d $wdir $args(1)} $args(2-))
+	withkey $args(1)
 	git/clone $opts $args || die $status
 	if(~ $#branch 1){
 		dir=$args(2)
@@ -155,9 +224,18 @@ fn cmd_clone{
 	}
 }
 
+# of the remote $1, which may be one itself
+fn urlof{
+	url=`$nl{git/conf 'remote "'$1'".url'}
+	if(~ $#url 0)
+		url=$1
+	echo $url
+}
+
 fn cmd_pull{
 	if(~ $1 -*)
 		die unknown options for pull $*
+	withkey `$nl{urlof origin}
 	git/pull
 }
 
@@ -185,8 +263,10 @@ fn cmd_fetch{
 	if(~ $#remotes 0)
 		remotes=origin
 	if(! ~ $remotes(1) .)
-		for(up in $remotes)
+		for(up in $remotes){
+			withkey `$nl{urlof $up}
 			@{cd $gitroot && git/pull -f -u $up >[1=2]} || die $up: $status
+		}
 	up=$remotes(1)
 	# what was asked for: into FETCH_HEAD, and where src:dst says
 	first=()
@@ -485,10 +565,13 @@ fn cmd_ls-tree{
 }
 
 fn cmd_ls-files{
+	others=()
 	while(~ $1 -*){
 		switch($1){
-		case -- -c --cached
-			# as without
+		case -- -c --cached --exclude-standard
+			# as without; there is no .gitignore
+		case -o --others
+			others=1
 		case *
 			die unknown option for ls-files $1
 		}
@@ -497,6 +580,21 @@ fn cmd_ls-files{
 	if(~ $#* 0)
 		*=.
 	here=`$nl{relpath .}
+	if(~ $#others 1){
+		# those that only the index has lost are others, too
+		{
+			git/walk -cfU $*
+			for(f in `$nl{git/walk -cfR $*})
+				test -e $gitroot/$f && echo $f
+		} | sort | awk '
+		BEGIN{here = ENVIRON["here"] "/"}
+		{
+			if(index($0, here) == 1)
+				$0 = substr($0, length(here)+1)
+			print
+		}'
+		exit ''
+	}
 	for(f in $*){
 		p=`$nl{relpath $f}
 		tracked | awk '
@@ -597,35 +695,129 @@ fn cmd_remote{
 	}
 }
 
+# commits as --format says: %H %h %P %an %ae %at %ct %s %B %n %x00 and %%;
+# the hashes are read. The committer is not asked for: %ct is as %at.
+fn format{
+	fmt=$1
+	hashes=/tmp/gitcompat.$pid.h
+	times=/tmp/gitcompat.$pid.t
+	cat >$hashes
+	>$times
+	if(~ $fmt *%at* *%ct*)
+		sed 's@.*@'$gitroot'/.git/fs/object/&/msg@' $hashes | xargs -n 100 mtime >$times
+	awk '
+	function first(f,	l){
+		l = ""
+		getline l <f
+		close(f)
+		return l
+	}
+	function all(f, sep,	l, t){
+		t = ""
+		while((getline l <f) > 0)
+			t = t l sep
+		close(f)
+		return t
+	}
+	BEGIN{
+		root = ENVIRON["gitroot"] "/.git/fs/object/"
+		fmt = ENVIRON["fmt"]
+		end = "\n"
+		if(sub(/^format:/, "", fmt))
+			end = ""
+		else
+			sub(/^tformat:/, "", fmt)
+		while((getline l <ENVIRON["times"]) > 0){
+			n = split(l, f, "/")
+			sub(/^ */, "", l)
+			sub(/ .*/, "", l)
+			time[f[n-1]] = l
+		}
+		while((getline h <ENVIRON["hashes"]) > 0){
+			d = root h "/"
+			if(end == "" && some++)
+				printf "\n"
+			who = ""
+			for(i = 1; i <= length(fmt); i++){
+				c = substr(fmt, i, 1)
+				if(c != "%"){
+					printf "%s", c
+					continue
+				}
+				r = substr(fmt, i+1)
+				if(r ~ /^a[ne]/ && who == "")
+					who = first(d "author")
+				if(r ~ /^H/){ printf "%s", h; i++ }
+				else if(r ~ /^h/){ printf "%s", substr(h, 1, 7); i++ }
+				else if(r ~ /^P/){
+					p = all(d "parent", " ")
+					sub(/ +$/, "", p)
+					printf "%s", p
+					i++
+				}
+				else if(r ~ /^an/){ n = who; sub(/ *<[^<]*$/, "", n); printf "%s", n; i += 2 }
+				else if(r ~ /^ae/){ n = who; sub(/^.*</, "", n); sub(/>.*$/, "", n); printf "%s", n; i += 2 }
+				else if(r ~ /^[ac]t/){ printf "%s", time[h]; i += 2 }
+				else if(r ~ /^s/){ printf "%s", first(d "msg"); i++ }
+				else if(r ~ /^B/){ printf "%s", all(d "msg", "\n"); i++ }
+				else if(r ~ /^n/){ printf "\n"; i++ }
+				else if(r ~ /^%/){ printf "%%"; i++ }
+				else if(r ~ /^x[0-9a-fA-F][0-9a-fA-F]/){
+					n = 16*(index("0123456789abcdef", tolower(substr(r, 2, 1)))-1)
+					n += index("0123456789abcdef", tolower(substr(r, 3, 1)))-1
+					printf "%c", n
+					i += 3
+				}
+				else
+					printf "%%"
+			}
+			printf "%s", end
+		}
+	}'
+	rm -f $hashes $times
+}
+
 fn cmd_log{
 	count=()
 	format=''
-	while(~ $1 -*){
+	from=()
+	files=()
+	while(~ $1 -* && ! ~ $1 --){
 		switch($1){
-		case --format
+		case --format --pretty
 			format=$2
 			shift
-		case '--format='*
-			format=`{echo $1 | sed 's/--format=//g'}
+		case '--format='* '--pretty='*
+			format=`$nl{echo $1 | sed 's/^--[a-z]*=//'}
 		case -n
 			count=-n$2
 			shift
 		case -n*
 			count=$1
 		case *
-			dprint option $opt
+			# there is no such order or look
 		}
 		shift
 	}
+	if(! ~ $#* 0 && ! ~ $1 --){
+		h=`{rev $1} || die $1: no such revision
+		from=(-c $h)
+		shift
+	}
+	if(~ $1 --)
+		shift
+	files=$*
 	switch($format){
 	case ''
-		git/log $count
+		git/log $count $from $files
 	case '%H:%ct'
-		for(c in `{git/log -s $count| awk '{print $1}'})
+		for(c in `{git/log -s $count $from $files | awk '{print $1}'})
 			echo $c:`{mtime $gitroot/.git/fs/object/$c/msg}
 	case '%h %cd'
-		for(c in `{git/log -s $count| awk '{print $1}'})
+		for(c in `{git/log -s $count $from $files | awk '{print $1}'})
 			echo $c `{date `{mtime $gitroot/.git/fs/object/$c/msg}}
+	case *
+		git/log -s $count $from $files | sed 's/ .*//' | format $format
 	}
 
 }
@@ -673,6 +865,7 @@ fn cmd_ls-remote{
 		tmp=/tmp/gitcompat.$pid
 		mkdir -p $tmp/.git && cd $tmp || die $tmp: $status
 	}
+	withkey $remote
 	refs=`$nl{git/get -l $remote}
 	st=$status
 	~ $#tmp 1 && rm -rf $tmp
@@ -724,6 +917,284 @@ fn cmd_for-each-ref{
 				print
 			}'
 	}
+}
+
+fn cmd_add{
+	all=()
+	while(~ $1 -* && ! ~ $1 --){
+		switch($1){
+		case -A --all
+			all=1
+		case -u --update
+			all=update
+		case -f --force -v
+			# there is no .gitignore
+		case *
+			die unknown option for add $1
+		}
+		shift
+	}
+	if(~ $1 --)
+		shift
+	if(~ $#* 0){
+		if(~ $#all 0)
+			die nothing to add
+		*=$gitroot
+	}
+	for(f in $*){
+		p=`$nl{relpath $f}
+		if(! test -e $f && ~ `$nl{trackedin $p | sed 1q} '')
+			die $f did not match any files
+	}
+	what=RMAU
+	if(~ $all update)
+		what=RMA
+	git/walk -f $what $* | sed -n 's/^([RMAU]) +/\1 /p' >/tmp/gitcompat.$pid
+	# one that is there comes back, though the index has lost it
+	gone=()
+	for(f in `$nl{sed -n 's/^R //p' /tmp/gitcompat.$pid}){
+		if(test -e $gitroot/$f)
+			echo A NOQID 0 $f >>$gitroot/.git/INDEX9
+		if not
+			echo R NOQID 0 $f >>$gitroot/.git/INDEX9
+	}
+	sed -n 's/^[MAU] /A NOQID 0 /p' /tmp/gitcompat.$pid >>$gitroot/.git/INDEX9
+	rm -f /tmp/gitcompat.$pid
+}
+
+fn cmd_rm{
+	cached=()
+	unmatch=()
+	rec=()
+	while(~ $1 -* && ! ~ $1 --){
+		switch($1){
+		case --cached
+			cached=1
+		case --ignore-unmatch
+			unmatch=1
+		case -r
+			rec=1
+		case -q --quiet -f --force
+			# ignore
+		case *
+			die unknown option for rm $1
+		}
+		shift
+	}
+	if(~ $1 --)
+		shift
+	for(f in $*){
+		p=`$nl{relpath $f}
+		files=`$nl{trackedin $p}
+		if(~ $#files 0 && ~ $#unmatch 0)
+			die $f did not match any files
+		if(! ~ $#files 0 && ! ~ $p $files(1) && ~ $#rec 0)
+			die not removing $f recursively without -r
+		for(i in $files){
+			echo R NOQID 0 $i >>$gitroot/.git/INDEX9
+			if(~ $#cached 0)
+				rm -f $gitroot/$i
+		}
+	}
+}
+
+fn cmd_commit{
+	msg=()
+	empty=()
+	nomsg=()
+	quiet=()
+	while(~ $1 -* && ! ~ $1 --){
+		switch($1){
+		case -m --message
+			if(~ $#msg 0)
+				msg=$2
+			if not
+				msg=$msg^$nl^$nl^$2
+			shift
+		case --message'='*
+			msg=`''{echo -n $1 | sed '1s/^--message=//'}
+		case -a --all
+			cmd_add -u
+		case --allow-empty
+			empty=1
+		case --allow-empty-message
+			nomsg=1
+		case -q --quiet
+			quiet=1
+		case --no-verify --no-gpg-sign --no-edit
+			# ignore
+		case *
+			die unknown option for commit $1
+		}
+		shift
+	}
+	if(~ $1 --)
+		shift
+	if(! ~ $#* 0)
+		cmd_add $*
+	~ $#msg 1 || die only commit -m is there
+	# as git does: no blanks at the ends of lines, no empty lines at both ends,
+	# no more than one between others
+	msg=`''{echo -n $msg | awk '
+		/^[ 	]*$/ {empty = 1; next}
+		wet && empty {printf "\n"}
+		{wet = 1; empty = 0; sub(/[ 	]+$/, ""); print}'}
+	if(~ $#msg 0)
+		msg=''
+	if(~ $msg '' && ~ $#nomsg 0)
+		die an empty message
+	if(~ $#username 0)
+		username=`$nl{git/conf user.name}
+	if(~ $#useremail 0)
+		useremail=`$nl{git/conf user.email}
+	~ $#username 1 && ~ $#useremail 1 || die user.name or user.email is not set
+	cd $gitroot || die $gitroot: $status
+	files=`$nl{staged}
+	if(~ $#empty 0)
+		if(~ $#files 0 || ~ `$nl{git/walk -cfRMA $files} '')
+			die nothing to commit
+	parents=()
+	if(test -f .git/merge-parents)
+		parents=`{sort -u .git/merge-parents}
+	if not
+		parents=`{rev HEAD}
+	if(! ~ $#parents 0)
+		parents=-p^$parents
+	# git/save wants a file for the first commit; one that is not there is none
+	if(~ $#files 0)
+		files=.gitcompat.none
+	h=`{git/save -n $username -e $useremail -m $msg $parents $files}
+	~ $#h 1 || die could not commit
+	sethead $h
+	rm -f .git/merge-parents
+	awk '{
+		s = $1
+		l = $0
+		sub(/^[^ ]+ +[^ ]+ +[^ ]+ +/, "")
+		st[$0] = s
+		line[$0] = l
+	}
+	END{
+		for(f in st)
+			if(st[f] == "A")
+				print "T NOQID 0 " f
+			else if(st[f] != "R")
+				print line[f]
+	}' .git/INDEX9 | sort +3 >.git/INDEX9.new && mv .git/INDEX9.new .git/INDEX9 || die the index: $status
+	if(~ $#quiet 0)
+		echo $h
+}
+
+# the branch that HEAD names, or HEAD itself, to commit $1
+fn sethead{
+	head=`{cat $gitroot/.git/HEAD}
+	ref=HEAD
+	if(~ $head(1) ref:)
+		ref=$head(2)
+	mkdir -p `$nl{basename -d $gitroot/.git/$ref}
+	echo $1 >$gitroot/.git/$ref || die $ref: $status
+}
+
+fn cmd_update-ref{
+	if(~ $1 -d){
+		~ $2 refs/* || die $2: not a ref
+		rm -f $gitroot/.git/$2
+		exit ''
+	}
+	~ $#* 2 3 || die git update-ref ref commit
+	h=`{rev $2} || die $2: no such revision
+	switch($1){
+	case HEAD
+		sethead $h
+	case *..*
+		die $1: not a ref
+	case refs/*
+		mkdir -p `$nl{basename -d $gitroot/.git/$1}
+		echo $h >$gitroot/.git/$1 || die $1: $status
+	case *
+		die $1: not a ref
+	}
+}
+
+fn cmd_diff{
+	names=()
+	while(~ $1 -* HEAD && ! ~ $1 --){
+		switch($1){
+		case --name-status
+			names=1
+		case --no-renames HEAD
+			# as without
+		case *
+			die unknown option for diff $1
+		}
+		shift
+	}
+	if(~ $1 --)
+		shift
+	~ $#names 1 || die only diff HEAD --name-status is there
+	@{cd $wdir && git/walk -fRMA $*} | sed 's/^R +/D	/; s/^([MA]) +/\1	/' | sort -t'	' +1
+}
+
+fn cmd_push{
+	force=()
+	quiet=()
+	while(~ $1 -*){
+		switch($1){
+		case -f --force
+			force=-f
+		case -q --quiet
+			quiet=1
+		case -u --set-upstream --no-verify --porcelain --
+			# ignore
+		case *
+			die unknown option for push $1
+		}
+		shift
+	}
+	up=$1
+	if(~ $#up 0)
+		up=origin
+	url=`$nl{urlof $up}
+	specs=$*(2-)
+	if(~ $#specs 0)
+		specs=`$nl{git/branch}
+	what=()
+	for(spec in $specs){
+		if(~ $spec +*)
+			force=-f
+		src=`$nl{echo $spec | sed 's/^\+//; s/:.*//; s@^(refs/)?heads/@@'}
+		dst=`$nl{echo $spec | sed 's/^\+//; s/^[^:]*://; s@^(refs/)?heads/@@'}
+		if(~ $src HEAD)
+			src=`$nl{git/branch | sed 's@^heads/@@'}
+		if(~ $dst HEAD)
+			dst=$src
+		if(~ $#src 0 || ~ $src '')
+			what=($what -r refs/heads/$dst)
+		if not {
+			~ $src $dst || die $spec: only to a branch of the same name
+			test -f $gitroot/.git/refs/heads/$src || die $src: no such branch
+			what=($what -b refs/heads/$src)
+		}
+	}
+	withkey $url
+	cd $gitroot || die $gitroot: $status
+	done=`$nl{git/send $force $what $url} || die $url: $status
+	# what a remote of that address has now
+	for(name in `$nl{cmd_remote})
+		if(~ `$nl{urlof $name} $url)
+			for(l in $done){
+				w=`{echo $l}
+				b=`$nl{echo $w(2) | sed 's@^refs/heads/@@'}
+				if(~ $w(1) update uptodate && test -f .git/refs/heads/$b){
+					mkdir -p `$nl{basename -d .git/refs/remotes/$name/$b}
+					cp .git/refs/heads/$b .git/refs/remotes/$name/$b
+				}
+				if not if(~ $w(1) update)
+					rm -f .git/refs/remotes/$name/$b
+			}
+	if(~ $#quiet 0)
+		for(l in $done)
+			echo $l >[1=2]
 }
 
 fn cmd_version{
@@ -783,6 +1254,15 @@ while(~ $1 -*)
 		cd $2 || die $2: no such directory
 		shift 2
 	case -c
+		switch($2){
+		case user.name'='*
+			username=`$nl{echo $2 | sed 's/^[^=]*=//'}
+		case user.email'='*
+			useremail=`$nl{echo $2 | sed 's/^[^=]*=//'}
+		case http.extra[Hh]eader'='*
+			header=`$nl{echo $2 | sed 's/^[^=]*=//'}
+			~ $header *[Aa]uthorization:*[Bb]asic* || die only a header Authorization: Basic is there
+		}
 		shift 2
 	case -c* --no-pager
 		shift

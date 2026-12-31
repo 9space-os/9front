@@ -618,6 +618,42 @@ Every clone and fetch gets the whole history:
 is taken and ignored, as are
 .BR --recurse-submodules ;
 there are no submodules.
+.IP
+.B Add
+and
+.B rm
+mark files in the index, which has no contents:
+.B commit
+.B -m
+takes the files as they are then.
+There is no
+.BR .gitignore .
+.B Log
+.B --format
+knows
+.BR %H ,
+.BR %h ,
+.BR %P ,
+.BR %an ,
+.BR %ae ,
+.BR %at ,
+.BR %s ,
+.BR %B ,
+.B %n
+and
+.BI %x NN\fR.
+.B Push
+goes only to a branch of the same name.
+Before the command,
+.B -c
+takes
+.BR user.name ,
+.B user.email
+and, as
+.BR "http.extraHeader='Authorization: Basic \fI...\fP'" ,
+the key for this call's server, which gets into a
+.IR factotum (4)
+of its own; other settings are ignored.
 .PP
 .I Git/hist
 provides the diffs of specific
