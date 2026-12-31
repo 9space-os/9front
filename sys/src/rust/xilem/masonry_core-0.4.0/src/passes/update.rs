@@ -432,6 +432,7 @@ fn update_stashed_for_widget(
             state.set_needs_layout(true);
             state.request_layout = true;
             state.request_paint = true;
+            state.paint_part = None;
             state.needs_paint = true;
             state.needs_accessibility = true;
             state.request_accessibility = true;

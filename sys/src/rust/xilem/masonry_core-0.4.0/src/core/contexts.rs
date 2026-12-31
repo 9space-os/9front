@@ -766,6 +766,7 @@ impl LayoutCtx<'_> {
     pub fn request_paint_only(&mut self) {
         trace!("request_paint_only");
         self.widget_state.request_paint = true;
+        self.widget_state.paint_part = None;
         self.widget_state.needs_paint = true;
     }
 
@@ -1497,6 +1498,7 @@ impl_context_method!(
             trace!("request_render");
             self.widget_state.request_pre_paint = true;
             self.widget_state.request_paint = true;
+            self.widget_state.paint_part = None;
             self.widget_state.request_post_paint = true;
             self.widget_state.needs_paint = true;
             self.widget_state.needs_accessibility = true;
@@ -1525,7 +1527,23 @@ impl_context_method!(
         pub fn request_paint_only(&mut self) {
             trace!("request_paint_only");
             self.widget_state.request_paint = true;
+            self.widget_state.paint_part = None;
             self.widget_state.needs_paint = true;
+        }
+
+        /// 9space: as [`request_paint_only`](Self::request_paint_only) for a widget
+        /// whose picture changes only inside `part` (its content box's
+        /// coordinates): the damage is `part`, not the whole widget. Nothing
+        /// narrower than what was asked for already.
+        pub fn request_paint_part(&mut self, part: Rect) {
+            trace!("request_paint_part");
+            let s = &mut self.widget_state;
+            if s.request_paint && s.paint_part.is_none() {
+                return;
+            }
+            s.paint_part = Some(s.paint_part.map_or(part, |p| p.union(part)));
+            s.request_paint = true;
+            s.needs_paint = true;
         }
 
         /// Requests a paint pass for the [`post_paint`](crate::core::Widget::post_paint) method.

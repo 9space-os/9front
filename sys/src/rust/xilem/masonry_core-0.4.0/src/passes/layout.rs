@@ -384,6 +384,7 @@ pub(crate) fn run_layout_on(
         state.needs_paint = true;
         state.request_pre_paint = true;
         state.request_paint = true;
+        state.paint_part = None;
         state.request_post_paint = true;
     }
     state.needs_compose = true;
@@ -462,6 +463,7 @@ pub(crate) fn run_layout_on(
         state.needs_paint = true;
         state.request_pre_paint = true;
         state.request_paint = true;
+        state.paint_part = None;
         state.request_post_paint = true;
     }
 

@@ -206,7 +206,20 @@ ui ends),
 .BI close " id
 (the user closes the window of window node
 .IR id :
-the client deletes the node, or keeps it, a dialog asking first).
+the client deletes the node, or keeps it, a dialog asking first),
+.BI drawn " id
+(a frame shows what was last written to canvas
+.IR id 's
+.BR draw ),
+.BI redraw " id
+(canvas
+.I id
+keeps too much: write it whole),
+.BI input " id ...
+(a canvas with
+.B input
+1: see
+.IR Canvases ).
 A read waits for one; a flush (an interrupt) ends the wait.
 .TP
 .B tree
@@ -272,6 +285,30 @@ An image node's picture: written, PNG or
 .IR image (6)
 (compressed or not, any channels), shown when the file is closed (a picture
 it cannot read: the close's error); read, its width and height.
+.TP
+.BI nodes/ id /draw
+A canvas' patches, written (see
+.IR Canvases );
+read: how many patches and operations it keeps.
+.TP
+.B measure
+Text measured as a canvas draws it: written, lines
+.IP
+.EX
+\fIsize weight italic\fP '\fIfamilies\fP' '\fItext\fP'
+.EE
+.IP
+(as the operation
+.B text
+has them); read through the same open file, for each a line
+.IP
+.EX
+\fIwidth ascent descent\fP
+.EE
+.IP
+in logical pixels: the text's advance, blanks at its end too, and the
+font's own ascent and descent. Each answer is read once. Many lines in one
+write cost one message.
 .PD
 .SS Ctl's language
 .TF "move id parent [index]"
@@ -466,6 +503,20 @@ open, it closes),
 1 (greyed, picked never); picked:
 .BI click " id" ,
 the menus closed),
+.B canvas
+(what the client draws itself, see
+.IR Canvases ;
+as big as its place, or
+.B width
+and
+.BR height ;
+.B input
+1: its raw input as events; in it only
+.BR image ,
+.B svg
+and
+.B canvas
+nodes to draw with, shown nowhere else),
 .B window
 (a window of its own under
 .IR wsys (4),
@@ -508,7 +559,9 @@ and
 .B height
 size ui's window, as a window node's do: the window system's size until
 they are set; the program asks for what its contents need, ui does not fit
-the window to them) at
+the window to them; its
+.B margin
+and a window node's: the pixels around the contents, 8 if unset) at
 .I index
 (default: the end).
 Ids are letters, digits and
@@ -724,6 +777,186 @@ a check box's
 .BR checked ,
 a slider's
 .BR value .
+.SS Canvases
+A
+.B canvas
+is for a program with a layout and an editor of its own. What is written to
+its
+.B draw
+stays, a list of patches; ui draws it again by itself when it must. A
+patch is lines from
+.B begin
+to
+.BR end ;
+it may take several writes, and a write may have several patches: up to the last
+.B end
+all of them are taken, or none, and the error names the line. The unit is the
+logical pixel, with decimals, from the canvas' top left; colours are as in
+.BR background .
+.TF "gradient\ c0\ c1\ path"
+.TP
+.BI begin " x y w h"
+This rectangle anew: nothing is drawn outside it, and older patches wholly
+inside it are dropped. Paint it all, a background first: an older patch it
+covers only in part would show through.
+.TP
+.BI add " x y w h"
+Drawn over what is there, which stays.
+.TP
+.BR save ", " restore
+The transformation and the clip; each
+.B save
+needs its
+.BR restore .
+.TP
+.BI concat " a b c d tx ty"
+From here on
+.IR x "' = " "ax" + "cy" + tx ,
+.IR y "' = " "bx" + "dy" + ty ,
+within the transformation there was.
+.TP
+.BI clip " x y w h"
+.TP
+.BI fill " colour path"
+.I Path
+is
+.BI m " x y"
+(move),
+.BI l " x y"
+(line),
+.BI c " x1 y1 x2 y2 x y"
+(a cubic curve),
+.B z
+(closed) and
+.BI r " x y w h"
+(a rectangle), blank-separated.
+.TP
+.BI gradient " c0 c1 path"
+Filled from
+.I c0
+at the top of the path's bounds to
+.I c1
+at their bottom.
+.TP
+.BI stroke " colour width \fR[\fBdash\fP \fIon\fB,\fIoff\fB,\fR...] \fIpath"
+.TP
+.BI text " x y colour size weight italic \fB'\fIfamilies\fB' '\fItext\fB'"
+One line, its baseline at
+.IR y .
+Families as a label's
+.BR font ;
+quotes as in
+.BR set .
+.TP
+.BI image " node x y w h"
+The picture of an image or svg node, scaled to the rectangle.
+.TP
+.BI picture " node x y w h"
+What another canvas shows, scaled from its
+.B width
+and
+.B height
+to the rectangle; drawn again when that one changes.
+.TP
+.B end
+.PD
+.PP
+A client that draws often waits for
+.B drawn
+before it writes the next patch: what it writes faster than the display's
+rate nobody sees.
+After
+.B redraw
+(once, until it is done) it writes the canvas whole, a
+.B begin
+that covers all there was; without that a canvas refuses writes at 200,000
+operations.
+.PP
+Two properties of a canvas (of any node) are done once, as
+.BR focus :
+.B popup
+.RI ` "menu x y" '
+opens menu node
+.I menu
+at
+.IR x ,
+.I y
+in it (events
+.B menu
+and
+.BR click );
+.B tip
+.RI ` "x y text" '
+shows
+.I text
+there as a tooltip until the pointer moves off, empty takes it away.
+.PP
+With
+.B input
+1 a canvas takes the keyboard's focus (at a press on it, by
+.BR focus ,
+by Tab) and then every key, Tab too.
+Its events, each
+.BI input " id"
+and:
+.TF "wheel dx dy x y mods"
+.TP
+.BI down " b n x y mods"
+Button
+.I b
+(1 to 3) pressed at
+.IR x ,
+.IR y ;
+.I n
+2 for a second press soon at the same place, 3 for a third.
+.TP
+.BI up " b n x y mods"
+.TP
+.BI drag " b x y mods"
+The pointer moved while buttons are held,
+.I b
+the lowest of them; from the press to the last release also outside the canvas.
+.TP
+.BI move " x y mods"
+Without a button.
+.TP
+.B leave
+The pointer left it, or a menu is over it.
+.TP
+.BI wheel " dx dy x y mods"
+Pixels, positive towards the contents' end.
+.TP
+.BI key " mods name"
+A named key, the names as in
+.BR keys .
+.TP
+.BI text " mods \fB'\fIcharacters\fB'"
+What was typed, its case kept.
+.TP
+.BI size " w h scale"
+Its size and the window system's scale, once it is shown and when they change.
+.PD
+.PP
+.I Mods
+are letters of
+.B s
+(shift),
+.B c
+(control),
+.B a
+(alt) and
+.B m
+(mod4), or
+.BR - .
+A
+.BR move ,
+.B drag
+or
+.B size
+nobody has read yet is replaced by the next, a
+.B wheel
+added to; the others are kept, however late the read (up to 16384 lines;
+other events up to 256, then the oldest goes).
 .SH EXAMPLES
 A window with a button, from rc:
 .IP
@@ -733,6 +966,19 @@ mount /srv/hello /mnt/ui
 echo 'new b button
 set b text press me' >/mnt/ui/ctl
 cat /mnt/ui/event	# click b, when it is pressed
+.EE
+.PP
+A canvas in it, and how wide its text is:
+.IP
+.EX
+echo 'new c canvas
+set c width 200
+set c height 60' >/mnt/ui/ctl
+echo 'begin 0 0 200 60
+fill #ffffff r 0 0 200 60
+text 10 40 #800000 24 700 0 ''Inter'' ''drawn here''
+end' >/mnt/ui/nodes/c/draw
+{ echo '24 700 0 ''Inter'' ''drawn here''' >[1=3]; sed 1q <[0=3] } <>[3]/mnt/ui/measure
 .EE
 .SH ENVIRONMENT
 .TF UIDEBUG

@@ -29,7 +29,8 @@
 // stepper (a number and its buttons: value step min max, wrap 0 1) svg (its
 // picture, SVG, written to nodes/id/image) textarea (lines of text: text,
 // placeholder; Enter a new line) varlabel (text, weight 100..900, moved with
-// animate) pages (buttons for pages: count, page)
+// animate) pages (buttons for pages: count, page) canvas (what the client
+// draws, written to nodes/id/draw: canvas.rs; input 1: its raw input as events)
 // keys: text, placeholder (textbox), checked (checkbox: 0 1), value
 // (progress: 0..1, none; slider), min max step (slider), width height (box),
 // flex (a child's share of its row or column), gap (between a row's or
@@ -86,6 +87,9 @@ pub enum Kind {
     Menu,
     /// a menu's entry
     Item,
+    /// what the client draws itself (canvas.rs); its children images and
+    /// canvases it draws with, not laid out
+    Canvas,
 }
 
 impl Kind {
@@ -126,6 +130,7 @@ impl Kind {
             "window" => Kind::Window,
             "menu" => Kind::Menu,
             "item" => Kind::Item,
+            "canvas" => Kind::Canvas,
             _ => return None,
         })
     }
@@ -167,13 +172,14 @@ impl Kind {
             Kind::Window => "window",
             Kind::Menu => "menu",
             Kind::Item => "item",
+            Kind::Canvas => "canvas",
         }
     }
 
     /// how many children it takes
     pub fn holds(self) -> usize {
         match self {
-            Kind::Column | Kind::Row | Kind::List | Kind::Grid | Kind::ZStack | Kind::Stack | Kind::Menu => usize::MAX,
+            Kind::Column | Kind::Row | Kind::List | Kind::Grid | Kind::ZStack | Kind::Stack | Kind::Menu | Kind::Canvas => usize::MAX,
             Kind::Split => 2,
             Kind::Scroll | Kind::Box | Kind::Align | Kind::Badged | Kind::Collapse | Kind::RadioGroup | Kind::Window => 1,
             _ => 0,
@@ -365,6 +371,9 @@ impl Scene {
         }
         if k == Some(Kind::Item) && p.kind != Kind::Menu {
             return Err(format!("an item goes in a menu, {parent} is a {}", p.kind.name()));
+        }
+        if p.kind == Kind::Canvas && !matches!(k, Some(Kind::Image | Kind::Svg | Kind::Canvas)) && !k.is_some_and(|k| k.aside()) {
+            return Err(format!("{parent} (canvas) holds images and canvases to draw with"));
         }
         let aside = k.is_some_and(|k| k.aside()) && p.kind != Kind::Menu;
         let held = p.children.iter().filter(|c| self.nodes.get(*c).is_none_or(|n| !n.kind.aside())).count();

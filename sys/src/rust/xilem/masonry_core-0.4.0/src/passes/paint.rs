@@ -95,8 +95,19 @@ fn paint_widget(
     // 9space: damage regions (https://github.com/linebender/xilem/issues/789):
     // a widget painted again, or stashed or shown, changed its bounding box
     if state.request_pre_paint || state.request_paint || state.request_post_paint {
-        add_damage(global_state, state.bounding_box);
+        let part = state.paint_part.filter(|_| !state.request_pre_paint && !state.request_post_paint);
+        let damaged = match part {
+            // request_paint_part: only that, where it is in the window
+            Some(p) => state
+                .window_transform
+                .pre_translate(state.border_box_translation())
+                .transform_rect_bbox(p)
+                .intersect(state.bounding_box),
+            None => state.bounding_box,
+        };
+        add_damage(global_state, damaged);
     }
+    state.paint_part = None;
 
     state.paint_layer_mode = PaintLayerMode::Inline;
     if (state.request_pre_paint || state.request_paint || state.request_post_paint) && !is_stashed {

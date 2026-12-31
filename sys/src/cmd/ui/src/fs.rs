@@ -13,6 +13,10 @@
 //	nodes/id/props	its properties, "key value" a line; written: set
 //	nodes/id/children
 //	nodes/id/rect	where it is in the window: x0 y0 x1 y1 (after the last frame)
+//	measure		written: size weight italic 'families' 'text' lines; read: width
+//			ascent descent of each, as a canvas draws it
+//	nodes/id/draw	a canvas' patches, written (canvas.rs); read: how many
+//			patches and operations it keeps
 //	nodes/id/image	an image node's picture, written (PNG or image(6)), taken
 //			when the file is closed; read: its width and height
 //
@@ -21,9 +25,11 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use ninep::{self, Dir, Qid, R, T, DMDIR, QTDIR};
-use crate::scene::{Change, Scene, ROOT};
+use crate::canvas::{Canvases, num};
+use crate::scene::{Change, Kind, Scene, ROOT};
 
 const MAXEVENTS: usize = 256;
+const MAXINPUT: usize = 16384;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Path {
@@ -33,6 +39,7 @@ enum Path {
     Tree,
     Renderer,
     Frames,
+    Measure, // text measured as a canvas draws it (canvas.rs)
     Layers, // Masonry's layers open: a select's list, a tooltip (ui(4))
     Nodes,
     Node(String),
@@ -54,6 +61,12 @@ struct Fid {
     txn: bool,
 }
 
+impl Fid {
+    fn new(path: Path) -> Fid {
+        Fid { path, open: false, data: None, events: VecDeque::new(), picture: None, partial: Vec::new(), txn: false }
+    }
+}
+
 pub struct Fs {
     fids: HashMap<u32, Fid>,
     pending: Vec<(u16, u32, u32)>, // reads of event waiting: tag, fid, count
@@ -61,6 +74,7 @@ pub struct Fs {
     next: u64,
     pub scene: Scene,
     pub changes: Vec<Change>,
+    pub canvases: Canvases, // what canvas nodes draw (nodes/id/draw)
     pub size: (u32, u32),
     pub origin: (i32, i32),
     pub renderer: String, // "gpu adapter" or "cpu"
@@ -71,7 +85,7 @@ pub struct Fs {
     msize: u32,
 }
 
-const NODEFILES: [&str; 5] = ["kind", "props", "children", "rect", "image"];
+const NODEFILES: [&str; 6] = ["kind", "props", "children", "rect", "image", "draw"];
 
 impl Fs {
     pub fn new(uid: &str) -> Fs {
@@ -82,6 +96,7 @@ impl Fs {
             next: 100,
             scene: Scene::new(),
             changes: Vec::new(),
+            canvases: Canvases::default(),
             size: (0, 0),
             origin: (0, 0),
             renderer: String::new(),
@@ -111,6 +126,7 @@ impl Fs {
             Path::Renderer => (0, 6),
             Path::Frames => (0, 7),
             Path::Layers => (0, 8),
+            Path::Measure => (0, 9),
             Path::Nodes => (QTDIR, 5),
             Path::Node(id) => (QTDIR, self.num(id)),
             Path::NodeFile(id, f) => (0, self.num(id) + 1 + NODEFILES.iter().position(|x| x == f).unwrap() as u64),
@@ -127,6 +143,7 @@ impl Fs {
             Path::Renderer => "renderer".into(),
             Path::Frames => "frames".into(),
             Path::Layers => "layers".into(),
+            Path::Measure => "measure".into(),
             Path::Nodes => "nodes".into(),
             Path::Node(id) => id.clone(),
             Path::NodeFile(_, f) => f.to_string(),
@@ -137,7 +154,7 @@ impl Fs {
         let qid = self.qid(p);
         let mode = match p {
             Path::Root | Path::Nodes | Path::Node(_) => DMDIR | 0o555,
-            Path::Ctl | Path::NodeFile(_, "props") => 0o666,
+            Path::Ctl | Path::Measure | Path::NodeFile(_, "props" | "image" | "draw") => 0o666,
             _ => 0o444,
         };
         Dir { qid, mode, length: 0, name: Self::name(p), uid: self.uid.clone(), mtime: 0 }
@@ -166,6 +183,7 @@ impl Fs {
                 "renderer" => Path::Renderer,
                 "frames" => Path::Frames,
                 "layers" => Path::Layers,
+                "measure" => Path::Measure,
                 "nodes" => Path::Nodes,
                 _ => return None,
             },
@@ -181,7 +199,7 @@ impl Fs {
 
     fn children(&self, p: &Path) -> Vec<Path> {
         match p {
-            Path::Root => vec![Path::Ctl, Path::Event, Path::Tree, Path::Renderer, Path::Frames, Path::Layers, Path::Nodes],
+            Path::Root => vec![Path::Ctl, Path::Event, Path::Tree, Path::Renderer, Path::Frames, Path::Layers, Path::Measure, Path::Nodes],
             Path::Nodes => self.scene.nodes.keys().map(|k| Path::Node(k.clone())).collect(),
             Path::Node(id) => NODEFILES.iter().map(|f| Path::NodeFile(id.clone(), f)).collect(),
             _ => vec![],
@@ -216,6 +234,7 @@ impl Fs {
                         Some(r) => format!("{} {} {} {}\n", r[0], r[1], r[2], r[3]),
                         None => String::new(),
                     },
+                    "draw" if n.kind == Kind::Canvas => self.canvases.stat(id),
                     "image" => match (self.scene.images.get(id), self.scene.svgs.get(id)) {
                         (Some(p), _) => format!("{} {}\n", p.width, p.height),
                         (_, Some(t)) => format!("{} {}\n", t.size().width(), t.size().height()),
@@ -233,11 +252,48 @@ impl Fs {
     pub fn event(&mut self, line: String) -> Vec<Vec<u8>> {
         for f in self.fids.values_mut() {
             if f.open && f.path == Path::Event {
+                // the oldest goes; a canvas' input stays (a key or a release
+                // lost is worse than a late one) up to a bound of its own
                 if f.events.len() >= MAXEVENTS {
-                    f.events.pop_front();
+                    match f.events.iter().position(|e| !e.starts_with("input ")) {
+                        Some(i) => _ = f.events.remove(i),
+                        None if f.events.len() >= MAXINPUT => _ = f.events.pop_front(),
+                        None => {}
+                    }
                 }
                 f.events.push_back(line.clone());
             }
+        }
+        self.answer()
+    }
+
+    /// a canvas' event that replaces its last one while that is unread (the
+    /// pointer's place, the size): `input id what ...`, with key the words
+    /// that must be the same
+    pub fn latest(&mut self, key: &str, rest: &str) -> Vec<Vec<u8>> {
+        for f in self.fids.values_mut() {
+            if f.open && f.path == Path::Event && f.events.back().is_some_and(|e| e.starts_with(key)) {
+                f.events.pop_back();
+            }
+        }
+        self.event(format!("{key}{rest}"))
+    }
+
+    /// a canvas' wheel: added to the last event while that is unread
+    pub fn wheel(&mut self, id: &str, dx: f64, dy: f64, x: f64, y: f64, mods: &str) -> Vec<Vec<u8>> {
+        let key = format!("input {id} wheel ");
+        let tail = format!(" {} {} {mods}", num(x), num(y));
+        for f in self.fids.values_mut().filter(|f| f.open && f.path == Path::Event) {
+            let (mut dx, mut dy) = (dx, dy);
+            let last = f.events.back().and_then(|e| e.strip_prefix(&key)).map(|e| e.split(' ').collect::<Vec<_>>());
+            if let Some([a, b, _, _, m]) = last.as_deref() {
+                if *m == mods {
+                    dx += a.parse::<f64>().unwrap_or(0.0);
+                    dy += b.parse::<f64>().unwrap_or(0.0);
+                    f.events.pop_back();
+                }
+            }
+            f.events.push_back(format!("{key}{} {}{tail}", num(dx), num(dy)));
         }
         self.answer()
     }
@@ -304,7 +360,7 @@ impl Fs {
             T::Auth => r("ui: no authentication"),
             T::Attach { fid, .. } => {
                 let q = self.qid(&Path::Root);
-                self.fids.insert(fid, Fid { path: Path::Root, open: false, data: None, events: VecDeque::new(), picture: None, partial: Vec::new(), txn: false });
+                self.fids.insert(fid, Fid::new(Path::Root));
                 vec![R::new(105, tag).qid(q).done()]
             }
             T::Flush { oldtag } => {
@@ -332,7 +388,7 @@ impl Fs {
                     return r("file does not exist");
                 }
                 if qids.len() == names.len() {
-                    self.fids.insert(newfid, Fid { path: p, open: false, data: None, events: VecDeque::new(), picture: None, partial: Vec::new(), txn: false });
+                    self.fids.insert(newfid, Fid::new(p));
                 }
                 let mut rr = R::new(111, tag).u16(qids.len() as u16);
                 for q in qids {
@@ -347,7 +403,11 @@ impl Fs {
                     return r("file does not exist");
                 }
                 let write = mode & 3 != 0;
-                let writable = matches!(p, Path::Ctl | Path::NodeFile(_, "props") | Path::NodeFile(_, "image"));
+                let writable = match &p {
+                    Path::Ctl | Path::Measure | Path::NodeFile(_, "props" | "image") => true,
+                    Path::NodeFile(id, "draw") => self.scene.nodes.get(id).is_some_and(|n| n.kind == Kind::Canvas),
+                    _ => false,
+                };
                 if write && !writable {
                     return r("permission denied");
                 }
@@ -396,6 +456,13 @@ impl Fs {
                         self.pending.push((tag, fid, count));
                         self.answer()
                     }
+                    // the answers to what was written, once each, wherever
+                    // the offset is (it moved with the writes)
+                    Path::Measure => {
+                        let d = self.fids.get_mut(&fid).and_then(|f| f.data.as_mut());
+                        let b: Vec<u8> = d.map_or_else(Vec::new, |d| d.drain(..(count as usize).min(d.len())).collect());
+                        vec![R::new(117, tag).u32(b.len() as u32).bytes(&b).done()]
+                    }
                     _ => {
                         let d = f.data.as_deref().unwrap_or(&[]);
                         let o = (offset as usize).min(d.len());
@@ -417,6 +484,44 @@ impl Fs {
                     }
                     pic[o..o + data.len()].copy_from_slice(&data);
                     return vec![R::new(119, tag).u32(data.len() as u32).done()];
+                }
+                if let Path::NodeFile(id, "draw") = &f.path {
+                    // patches, gathered to an "end" (canvas.rs): all or none
+                    let id = id.clone();
+                    f.partial.extend_from_slice(&data);
+                    let begun = [&b"begin "[..], b"add "].iter().any(|w| f.partial.starts_with(&w[..w.len().min(f.partial.len())]));
+                    if !begun || f.partial.len() > 64 << 20 {
+                        f.partial.clear();
+                        return r(if begun { "write too long" } else { "draw: begin x y w h, or add, first" });
+                    }
+                    if !f.partial.ends_with(b"\nend\n") {
+                        return vec![R::new(119, tag).u32(data.len() as u32).done()];
+                    }
+                    let all = std::mem::take(&mut f.partial);
+                    if !self.scene.nodes.contains_key(&id) {
+                        return r("node gone");
+                    }
+                    return match self.canvases.write(&id, &String::from_utf8_lossy(&all)) {
+                        Ok(()) => vec![R::new(119, tag).u32(data.len() as u32).done()],
+                        Err(e) => r(&e),
+                    };
+                }
+                if matches!(f.path, Path::Measure) {
+                    f.partial.extend_from_slice(&data);
+                    if f.partial.len() > 64 << 20 {
+                        f.partial.clear();
+                        return r("write too long");
+                    }
+                    // whole lines; the rest comes with the next write
+                    let n = f.partial.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+                    let lines: Vec<u8> = f.partial.drain(..n).collect();
+                    return match self.canvases.measure(&String::from_utf8_lossy(&lines)) {
+                        Ok(s) => {
+                            f.data.get_or_insert_default().extend_from_slice(s.as_bytes());
+                            vec![R::new(119, tag).u32(data.len() as u32).done()]
+                        }
+                        Err(e) => r(&e),
+                    };
                 }
                 if matches!(f.path, Path::Ctl) && (f.txn || data.starts_with(b"begin\n")) {
                     // a framed transaction: gathered to its "end", applied whole

@@ -7,7 +7,8 @@
 # sys/src/libui/go), the widget demos (widgets.rc: Rust, Go, C++, rc), in a
 # guest of sys/src/build/host/guest/mcp-guest.sh; then, if the host has a render node,
 # ui across its GPU driver's restart (uilost.rc, venus) in a second guest.
-# usage: sys/src/build/host/tests/uiserver/run.sh   (needs the stage-1 rustc of toolchain/rust (RUST_DIR), a build: wsys)
+# canvas.rc (canvas nodes) runs in both guests, on the processor and on the GPU.
+# usage: sys/src/build/host/tests/uiserver/run.sh [canvas]   (canvas: only that; needs the stage-1 rustc of toolchain/rust (RUST_DIR), a build: wsys)
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../../../../.." && pwd)
@@ -52,6 +53,8 @@ cp "$HERE/widgets.rc" "$HERE/root/tests/widgets"
 cp "$ROOT/rc/bin/rcwidgets" "$HERE/root/tests/rcwidgets"
 chmod +x "$HERE/root/tests/widgets" "$HERE/root/tests/rcwidgets"
 cp "$HERE/uirestart.rc" "$HERE/root/tests/uirestart"
+cp "$HERE/canvas.rc" "$HERE/root/tests/canvas"
+chmod +x "$HERE/root/tests/canvas"
 cp "$HERE/uilost.rc" "$HERE/root/tests/uilost"
 chmod +x "$HERE/root/tests/uilost"
 # a plumber before wsys (its windows, ui among them, find it): plumbtest... to testport
@@ -63,15 +66,21 @@ UFS_EXTRA=$HERE/root MEM=1024 KARGS="vgasize=1024x768x32 monitor=vesa mouseport=
 	"bind -a '#i' /dev" "bind -a '#m' /dev" || { echo "FAIL no guest ($CLI_DIR/uiserverguest.log)"; exit 1; }
 M="timeout 1000 python3 $ROOT/sys/src/build/host/guest/mcp.py"
 $M wait 600 >/dev/null
+fail=0
+# canvas nodes, in a wsys of their own
+co=$($M rc 'bind /tests/ui /bin/ui; /tests/wsys -x -i /tests/canvas >/tmp/canvas.log >[2=1] </dev/null; cat /tmp/canvas.log' 200 2>&1) || true
+echo "$co" | grep -v -e '/srv/wsys'
+echo "$co" | grep -q '^canvas: all passed' || fail=1
+if [ "$1" != canvas ]; then
 $M rc 'bind /tests/ui /bin/ui; plumber -p /tests/plumbrules >/dev/null >[2=1] </dev/null; /tests/wsys -x -i /tests/uiserver >/tmp/wsys.log >[2=1] </dev/null' 900 >"$CLI_DIR/uiserver.out" || true
 out=$($M rc 'cat /tmp/wsys.log' 20) || true
 echo "$out" | grep -v -e '/srv/wsys'
-fail=0
 echo "$out" | grep -q '^uiserver: all passed' || fail=1
 # a ui program outlives its wsys, its state too (from the console: not in a wsys)
 ur=$($M rc '/tests/uirestart' 200 2>&1) || true
 echo "$ur" | grep -E '^(ok|FAIL)'
 echo "$ur" | grep -q '^uirestart: all passed' && echo "ok a ui program outlives its wsys, its count kept" || { echo "FAIL a ui program outlives its wsys"; fail=1; }
+fi
 deskguest_stop end	# a guest of its own may follow (venus)
 
 # ui across its GPU driver's restart (uilost.rc): venus (virtio-gpu-gl), wsys -g;
@@ -83,11 +92,16 @@ if ls /dev/dri/renderD* >/dev/null 2>&1; then
 		>"$CLI_DIR/uilostguest.log" 2>&1 &
 	guest=$!
 	$M wait 600 >/dev/null
+	co=$($M rc 'bind /tests/ui /bin/ui; /tests/wsys -g -x -i /tests/canvas >/tmp/canvas.log >[2=1] </dev/null; cat /tmp/canvas.log' 200 2>&1) || true
+	echo "$co" | grep -v -e '/srv/wsys' | sed 's/^\(ok\|FAIL\|canvas:\)/\1 GPU:/'
+	echo "$co" | grep -q '^canvas: all passed' || fail=1
+	if [ "$1" != canvas ]; then
 	lo=$($M rc 'bind /tests/ui /bin/ui; /tests/wsys -g -x -i /tests/uilost >/tmp/lost.log >[2=1] </dev/null; cat /tmp/lost.log' 300 2>&1) || true
 	echo "$lo" | grep -E '^lost: ' | sed 's/^lost: //'
 	echo "$lo" | grep -q '^lost: ok the GPU again' && echo "$lo" | grep -q '^lost: ok a click counts after it' &&
 		! echo "$lo" | grep -q '^lost: FAIL' && echo "ok ui across its GPU driver's restart: on the GPU again" ||
 		{ echo "FAIL ui across its GPU driver's restart"; fail=1; }
+	fi
 	kill -TERM -- -$guest 2>/dev/null || kill $guest 2>/dev/null
 	wait $guest 2>/dev/null || true
 else

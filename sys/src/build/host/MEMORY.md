@@ -2647,3 +2647,9 @@ nimble (Nims Paketverwaltung, `toolchain/nim`) brauchte dies im Baum:
 - **Geprüft:** `gcc`, `nix` (amd64, 386, arm64 gebaut), `main` (alle vier), `riscv` (riscv64); static, build, guest, boot; die Dateiserver-Tests auch auf 386, arm64 und riscv64. Nicht gelaufen: `check -gpu` (nichts davon geändert).
 - **Falle:** `ONLY='fs/'` nennt die Fälle `fs//t_dossrv:…`, dann passt die Liste `known` nicht und die fünf bekannten Abweichungen zählen als Fehler; `ONLY=fs` ist richtig.
 - **nix:** zwei Prüfungen fielen einmal durch, weil Kernelmeldungen mitten in der Konsolenzeile standen („u2:time-fsharingcore“); der Test zählt jetzt aus `/dev/nixctl`, eine Sekunde nach dem Umschalten (nur auf `nix`).
+
+## 2026-12-31: ui: canvas-Knoten (für die Newspeak-IDE)
+- **Neu in ui(4):** Knotenart `canvas` (`cmd/ui/src/canvas.rs`): der Klient zeichnet selbst, Flicken nach `nodes/id/draw`, ui behält die Liste; `measure` misst Text mit demselben Satz wie beim Zeichnen; `input 1` gibt rohe Eingabe als Ereignisse `input id …`; `popup` und `tip` öffnen Menü und Tooltip vom Programm aus; `drawn`/`redraw` als Takt; `margin` am Fenster.
+- **Text der canvas** hat einen eigenen Schriftbestand (alle Dateien von `/lib/font/ttf` sofort): Masonrys lädt die übrigen Schriften nach, gemessene Breiten würden sich dann ändern.
+- **masonry_core:** `request_paint_part` (Schaden nur ein Rechteck des Widgets).
+- **Tests:** `tests/uiserver/canvas.rc`, auf Prozessor und GPU, allein mit `run.sh canvas`. `uipeek -s` liest `/mnt/wsys/screen`: auf der GPU hat der draw(3)-Schirm die Pixel der GPU-Fenster nicht.

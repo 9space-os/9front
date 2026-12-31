@@ -14,6 +14,7 @@
 //	-p: on the processor, also with a GPU
 
 mod allocs;
+mod canvas;
 mod fs;
 
 #[global_allocator]
@@ -245,6 +246,7 @@ fn plumb(data: &str) {
 /// children a row's, column's, scroll's or box's widget has (sync)
 #[derive(Default)]
 struct Ids {
+    room: HashMap<String, WidgetId>, // each window's outermost widget, with its margin
     node: HashMap<WidgetId, String>,
     widget: HashMap<String, WidgetId>,
     shown: HashMap<String, Vec<String>>,
@@ -795,6 +797,8 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
         }
         // never laid out (laid): shown as a layer when opened (menu.rs)
         Kind::Menu | Kind::Item => NewWidget::new(SizedBox::empty()).erased(),
+        // its picture: App::canvases
+        Kind::Canvas => NewWidget::new(canvas::CanvasView::new(n)).erased(),
     };
     let mut w = w.with_props(styles(n, pickof(sc, id, ids)));
     w.options.disabled = n.prop("disabled") == Some("1");
@@ -807,6 +811,9 @@ fn build(sc: &Scene, id: &str, ids: &mut Ids) -> NewWidget<dyn Widget> {
 /// of their own, wherever they are in the tree) and menus (shown when opened)
 fn laid(sc: &Scene, id: &str) -> Vec<String> {
     let n = &sc.nodes[id];
+    if n.kind == Kind::Canvas {
+        return Vec::new(); // what it draws with, laid out nowhere
+    }
     n.children.iter().filter(|c| sc.nodes.get(*c).is_none_or(|k| !k.kind.aside())).cloned().collect()
 }
 
@@ -1015,9 +1022,15 @@ fn sync(root: &mut RenderRoot, sc: &Scene, ids: &mut Ids, created: &BTreeSet<Str
 /// room around it
 fn content(sc: &Scene, ids: &mut Ids, node: &str) -> NewWidget<dyn Widget> {
     let root = build(sc, node, ids);
-    NewWidget::new(SizedBox::new(root))
-        .with_props(Padding::all(Length::px(8.0)))
-        .erased()
+    let w = NewWidget::new(SizedBox::new(root)).with_props(margin(&sc.nodes[node])).erased();
+    ids.room.insert(node.to_string(), w.id());
+    w
+}
+
+/// the room around a window's contents: its margin (the root's, a window
+/// node's), else 8 pixels
+fn margin(n: &scene::Node) -> Padding {
+    Padding::all(len(n.num("margin")).unwrap_or(Length::px(8.0)))
 }
 
 /// how far an animation is, eased (slow at both ends)
@@ -1188,6 +1201,8 @@ struct Gui {
     layers: Vec<(WidgetId, &'static str)>, // Masonry's layers open (a select's list, a tooltip, a menu): their roots, kinds
     menus: Vec<Open>,                      // the menus open, the one opened first, then its submenus
     tip: Option<(WidgetId, (f64, f64))>,   // the tooltip shown (its layer), where the pointer was then
+    grab: Option<(String, u8, (f64, f64))>, // buttons pressed on a canvas with input 1: the node, which (bits), its place (window pixels)
+    over: Option<String>,                   // the canvas with input 1 the pointer is on
     held: Option<(String, u8, (f64, f64))>, // a button pressed on a node with mouse 2: the node, the button, the node's place (window pixels)
     picklist: Option<String>,               // the selectable list pressed in last: the arrow keys move its pick
     focused: Option<String>,                // the node with the keyboard's focus, as last told (focus, blur)
@@ -1413,6 +1428,39 @@ fn winrect(fs: &mut Fs, g: &Gui) {
     }
 }
 
+/// a named key's name in chord's names
+fn keyname(n: &NamedKey) -> Option<&'static str> {
+    Some(match n {
+        NamedKey::Escape => "esc",
+        NamedKey::Enter => "enter",
+        NamedKey::Tab => "tab",
+        NamedKey::Backspace => "bs",
+        NamedKey::Delete => "del",
+        NamedKey::Insert => "ins",
+        NamedKey::Home => "home",
+        NamedKey::End => "end",
+        NamedKey::PageUp => "pgup",
+        NamedKey::PageDown => "pgdown",
+        NamedKey::ArrowUp => "up",
+        NamedKey::ArrowDown => "down",
+        NamedKey::ArrowLeft => "left",
+        NamedKey::ArrowRight => "right",
+        NamedKey::F1 => "F1",
+        NamedKey::F2 => "F2",
+        NamedKey::F3 => "F3",
+        NamedKey::F4 => "F4",
+        NamedKey::F5 => "F5",
+        NamedKey::F6 => "F6",
+        NamedKey::F7 => "F7",
+        NamedKey::F8 => "F8",
+        NamedKey::F9 => "F9",
+        NamedKey::F10 => "F10",
+        NamedKey::F11 => "F11",
+        NamedKey::F12 => "F12",
+        _ => return None,
+    })
+}
+
 /// a key's name in a node's keys (ui(4)): ^s (control and s), alt-x, a
 /// named key (F1..F12 esc enter tab bs del ins home end pgup pgdown up down
 /// left right) with shift- too; none for the others
@@ -1420,39 +1468,7 @@ fn chord(k: &masonry::core::keyboard::KeyboardEvent) -> Option<String> {
     let m = &k.modifiers;
     let (name, named) = match &k.key {
         Key::Character(c) => (c.to_lowercase(), false),
-        Key::Named(n) => (
-            match n {
-                NamedKey::Escape => "esc",
-                NamedKey::Enter => "enter",
-                NamedKey::Tab => "tab",
-                NamedKey::Backspace => "bs",
-                NamedKey::Delete => "del",
-                NamedKey::Insert => "ins",
-                NamedKey::Home => "home",
-                NamedKey::End => "end",
-                NamedKey::PageUp => "pgup",
-                NamedKey::PageDown => "pgdown",
-                NamedKey::ArrowUp => "up",
-                NamedKey::ArrowDown => "down",
-                NamedKey::ArrowLeft => "left",
-                NamedKey::ArrowRight => "right",
-                NamedKey::F1 => "F1",
-                NamedKey::F2 => "F2",
-                NamedKey::F3 => "F3",
-                NamedKey::F4 => "F4",
-                NamedKey::F5 => "F5",
-                NamedKey::F6 => "F6",
-                NamedKey::F7 => "F7",
-                NamedKey::F8 => "F8",
-                NamedKey::F9 => "F9",
-                NamedKey::F10 => "F10",
-                NamedKey::F11 => "F11",
-                NamedKey::F12 => "F12",
-                _ => return None,
-            }
-            .to_string(),
-            true,
-        ),
+        Key::Named(n) => (keyname(n)?.to_string(), true),
     };
     let mut c = String::new();
     if m.alt() {
@@ -1591,6 +1607,38 @@ fn within(sc: &Scene, id: &str, r: &str) -> bool {
     false
 }
 
+/// a canvas node shown: the widget that has its picture, its size as told
+/// last, and whether a picture given to the widget is still to be drawn
+struct CanvasState {
+    widget: WidgetId,
+    size: (f64, f64, f64), // logical width and height, the scale
+    pending: bool,
+}
+
+/// whether node id is a canvas whose client takes its raw input
+fn rawinput(sc: &Scene, id: &str) -> bool {
+    sc.nodes.get(id).is_some_and(|n| n.kind == Kind::Canvas && n.prop("input") == Some("1") && n.prop("disabled") != Some("1"))
+}
+
+/// the modifiers in a canvas' events: letters of s c a m, or -
+fn modnames(m: winit::keyboard::ModifiersState) -> String {
+    let s: String = [(m.shift_key(), 's'), (m.control_key(), 'c'), (m.alt_key(), 'a'), (m.super_key(), 'm')]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, c)| *c)
+        .collect();
+    if s.is_empty() { "-".into() } else { s }
+}
+
+/// a key in a canvas' event: key mods name, or text mods 'characters'
+fn rawkey(k: &masonry::core::keyboard::KeyboardEvent, m: winit::keyboard::ModifiersState) -> Option<String> {
+    let m = modnames(m);
+    match &k.key {
+        Key::Character(c) => Some(format!("text {m} '{}'", c.replace('\\', "\\\\").replace('\n', "\\n").replace('\'', "''"))),
+        Key::Named(n) => keyname(n).map(|n| format!("key {m} {n}")),
+    }
+}
+
 /// a window node's role, modal, and where it asked to be (x y), as made
 fn winkind(n: &scene::Node) -> (String, bool, Option<(f64, f64)>) {
     let at = match (n.num("x"), n.num("y")) {
@@ -1601,6 +1649,8 @@ fn winkind(n: &scene::Node) -> (String, bool, Option<(f64, f64)>) {
 }
 
 struct App {
+    canvas: HashMap<String, CanvasState>, // the canvas nodes shown
+    mods: winit::keyboard::ModifiersState,
     anims: HashMap<(String, &'static str), Anim>,
     shownv: HashMap<(String, &'static str), f64>, // the animated properties as the widgets show them
     fs: Fs,
@@ -1619,6 +1669,7 @@ struct App {
     proxy: EventLoopProxy<UserEvent>,      // for the threads that read the fonts
     device: Option<Device>,                // the GPU's device the windows share (the first made it)
     lastpress: Option<(String, u8, std::time::Instant, (f64, f64))>, // the last press on a node with mouse 1: a second one soon is a double click
+    lastdown: Option<(String, u8, std::time::Instant, (f64, f64), u8)>, // the last press on a canvas and its count (1 to 3)
     #[cfg(feature = "gpu")]
     early: Option<std::thread::JoinHandle<Result<gpu::Parts, String>>>, // that device, being made since main
     fonts: Option<(String, Vec<Blob<u8>>)>, // the theme's UI font and its family as read, for the next window
@@ -1780,6 +1831,8 @@ impl App {
             layers: Vec::new(),
             menus: Vec::new(),
             tip: None,
+            grab: None,
+            over: None,
             held: None,
             picklist: None,
             focused: None,
@@ -1950,17 +2003,55 @@ impl App {
         }
         let Some(n) = self.fs.scene.nodes.get(id) else { return };
         let text = n.prop("tooltip").unwrap_or("").to_string();
-        let w = NewWidget::new(masonry::layers::Tooltip::new(NewWidget::new(Label::new(text))));
-        let lid = w.id();
-        let g = &mut self.guis[gi];
         let sf = g.root.scale_factor();
         // under the pointer, clear of its arrow
         let at = masonry::kurbo::Point::new(g.pointer.0 / sf, g.pointer.1 / sf + 20.0);
+        self.tooltip(gi, &text, at);
+    }
+
+    /// a tooltip with text at at (logical) in window gi
+    fn tooltip(&mut self, gi: usize, text: &str, at: masonry::kurbo::Point) {
+        let w = NewWidget::new(masonry::layers::Tooltip::new(NewWidget::new(Label::new(text))));
+        let lid = w.id();
+        let g = &mut self.guis[gi];
         g.root.add_layer(w, at);
         g.layers.push((lid, "tooltip"));
         fit(g, lid, at, None);
         g.tip = Some((lid, g.pointer));
         g.window.request_redraw();
+    }
+
+    /// node id's window, and x y (the first words of s, logical pixels in the
+    /// node) in it, and the rest of s
+    fn placein<'a>(&self, id: &str, s: &'a str) -> Option<(usize, masonry::kurbo::Point, &'a str)> {
+        let o = owner(&self.fs.scene, id);
+        let gi = self.guis.iter().position(|g| g.node == o)?;
+        let (x, r) = s.split_once(' ')?;
+        let (y, r) = r.split_once(' ').unwrap_or((r, ""));
+        let k = self.guis[gi].root.scale_factor();
+        let n = self.fs.rects.get(id)?;
+        let at = masonry::kurbo::Point::new(n[0] as f64 / k + x.parse::<f64>().ok()?, n[1] as f64 / k + y.parse::<f64>().ok()?);
+        Some((gi, at, r))
+    }
+
+    /// popup "menu x y": menu node menu opened at x y in node id
+    fn popup(&mut self, id: &str, s: &str) {
+        let Some((m, at)) = s.split_once(' ') else { return };
+        let Some((gi, at, _)) = self.placein(id, at) else { return };
+        let gw = self.guis[gi].node.clone();
+        untip(&mut self.guis[gi]);
+        self.openmenu(&gw, m, Some(id), at, 0, false, false);
+    }
+
+    /// tip "x y text": text shown at x y in node id; empty: gone
+    fn tip(&mut self, id: &str, s: &str) {
+        let o = owner(&self.fs.scene, id);
+        if let Some(g) = self.guis.iter_mut().find(|g| g.node == o) {
+            untip(g);
+        }
+        if let Some((gi, at, text)) = self.placein(id, s).filter(|p| !p.2.is_empty()) {
+            self.tooltip(gi, text, at);
+        }
     }
 
     /// what a menu of window node gw tells (menu.rs): an item picked (click
@@ -1987,6 +2078,10 @@ impl App {
     /// what the clients changed, into the widgets
     fn apply_changes(&mut self, el: &ActiveEventLoop) {
         let changes = std::mem::take(&mut self.fs.changes);
+        for ch in &changes {
+            ch.created.iter().for_each(|id| self.fs.canvases.forget(id));
+            ch.props.iter().for_each(|id| self.fs.canvases.changed(id));
+        }
         if self.guis.is_empty() {
             return;
         }
@@ -2135,6 +2230,11 @@ impl App {
                     // node's title, place; another role or modal: made anew
                     let n = n.clone();
                     if let Some(g) = self.guis.iter_mut().find(|g| g.node == id) {
+                        if let Some(&room) = self.ids.room.get(&id) {
+                            g.root.edit_widget(room, |mut w| {
+                                w.insert_prop(margin(&n));
+                            });
+                        }
                         asksize(g, &n);
                         if n.kind == Kind::Window {
                             g.window.set_title(n.prop("title").unwrap_or(&id));
@@ -2347,6 +2447,7 @@ impl App {
                         Pagination::set_page_count(&mut pg, count);
                         Pagination::set_active_page(&mut pg, n.num("page").map_or(0, |p| p.max(0.0) as usize).min(count - 1));
                     }
+                    Kind::Canvas => canvas::CanvasView::set(&mut w.downcast::<canvas::CanvasView>(), &n),
                     Kind::Scroll | Kind::List | Kind::Divider | Kind::Spinner | Kind::RadioGroup | Kind::Window | Kind::Menu | Kind::Item => {}
                     }
                 });
@@ -2356,6 +2457,16 @@ impl App {
             let want: Vec<String> = focus.into_iter().chain(created.iter().cloned()).collect();
             // reveal 1: the node scrolled into view, once, as focus
             for id in &want {
+                let Some(n) = self.fs.scene.nodes.get_mut(id) else { continue };
+                // a canvas' client opens a menu, shows a text at a place in it
+                // (once each)
+                let (menu, tip) = (n.props.remove("popup"), n.props.remove("tip"));
+                if let Some(m) = menu {
+                    self.popup(id, &m);
+                }
+                if let Some(t) = tip {
+                    self.tip(id, &t);
+                }
                 let Some(n) = self.fs.scene.nodes.get_mut(id) else { continue };
                 if n.props.remove("reveal").as_deref() == Some("1") && !self.reveal(id) {
                     self.reveals.retain(|r| r.0 != *id);
@@ -2479,6 +2590,196 @@ impl App {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// the pictures of the canvases changed (written, their widgets made
+    /// anew) to their widgets; canvases asked to be drawn anew
+    fn canvases(&mut self) {
+        if self.guis.is_empty() {
+            return;
+        }
+        for (id, n) in &self.fs.scene.nodes {
+            if n.kind != Kind::Canvas {
+                continue;
+            }
+            // (one in a canvas has no widget)
+            let Some(&w) = self.ids.widget.get(id) else { continue };
+            match self.canvas.get_mut(id) {
+                Some(c) if c.widget == w => continue,
+                Some(c) => c.widget = w,
+                None => _ = self.canvas.insert(id.clone(), CanvasState { widget: w, size: (0.0, 0.0, 0.0), pending: false }),
+            }
+            self.fs.canvases.dirty.insert(id.clone(), None);
+        }
+        let sc = &self.fs.scene;
+        self.canvas.retain(|id, _| sc.nodes.contains_key(id));
+        self.fs.canvases.retain(sc);
+        for (id, part) in std::mem::take(&mut self.fs.canvases.dirty) {
+            let Some(c) = self.canvas.get_mut(&id) else { continue };
+            let o = owner(&self.fs.scene, &id);
+            let Some(g) = self.guis.iter_mut().find(|g| g.node == o) else { continue };
+            let p = self.fs.canvases.picture(&id, &self.fs.scene);
+            g.root.edit_widget(c.widget, |mut w| canvas::CanvasView::show(&mut w.downcast::<canvas::CanvasView>(), p, part));
+            c.pending = true;
+            g.window.request_redraw();
+        }
+        for id in std::mem::take(&mut self.fs.canvases.asks) {
+            self.event(format!("redraw {id}"));
+        }
+    }
+
+    /// after a frame of window gi: its canvases' sizes when they changed, and
+    /// drawn id for those whose last picture it shows
+    fn canvas_shown(&mut self, gi: usize) {
+        let g = &self.guis[gi];
+        let scale = g.root.scale_factor();
+        let (mut sizes, mut drawn) = (Vec::new(), Vec::new());
+        for (id, c) in &mut self.canvas {
+            if owner(&self.fs.scene, id) != g.node {
+                continue;
+            }
+            let Some(w) = g.root.get_widget(c.widget) else { continue };
+            let s = w.ctx().content_box().size();
+            if c.size != (s.width, s.height, scale) {
+                c.size = (s.width, s.height, scale);
+                sizes.push((id.clone(), c.size));
+            }
+            if std::mem::take(&mut c.pending) {
+                drawn.push(id.clone());
+            }
+        }
+        for (id, (w, h, k)) in sizes {
+            if rawinput(&self.fs.scene, &id) {
+                let r = self.fs.latest(&format!("input {id} size "), &format!("{} {} {k}", canvas::num(w), canvas::num(h)));
+                self.send(r);
+            }
+        }
+        for id in drawn {
+            self.event(format!("drawn {id}"));
+        }
+    }
+
+    /// a step of the wheel over a canvas with input 1: its client's; whether it was
+    fn canvas_wheel(&mut self, gi: usize, event: &WinitWindowEvent, popup: bool) -> bool {
+        let WinitWindowEvent::MouseWheel { delta, .. } = event else { return false };
+        if popup {
+            return false;
+        }
+        let g = &self.guis[gi];
+        let Some((id, x, y)) = self.canvas_at(gi, g.pointer) else { return false };
+        let k = g.root.scale_factor();
+        let (dx, dy) = match delta {
+            winit::event::MouseScrollDelta::LineDelta(x, y) => (*x as f64 * WHEELLINE, *y as f64 * WHEELLINE),
+            winit::event::MouseScrollDelta::PixelDelta(p) => (p.x / k, p.y / k),
+        };
+        // positive: towards the contents' end
+        let r = self.fs.wheel(&id, -dx, -dy, x, y, &modnames(self.mods));
+        self.send(r);
+        true
+    }
+
+    /// the canvas with input 1 of window gi at p (its pixels), p in it
+    /// (logical); none under a widget laid over it
+    fn canvas_at(&self, gi: usize, p: (f64, f64)) -> Option<(String, f64, f64)> {
+        let g = &self.guis[gi];
+        let k = g.root.scale_factor();
+        let hit = g.root.get_layer_root(0).find_widget_under_pointer(masonry::kurbo::Point::new(p.0 / k, p.1 / k))?.id();
+        let id = self.ids.node.get(&hit).filter(|id| rawinput(&self.fs.scene, id))?;
+        let r = self.fs.rects.get(id)?;
+        Some((id.clone(), (p.0 - r[0] as f64) / k, (p.1 - r[1] as f64) / k))
+    }
+
+    /// the pointer's events of the canvases with input 1 in window gi: down,
+    /// drag and up (a button pressed on one: its, wherever the pointer goes),
+    /// move, leave
+    fn canvas_pointer(&mut self, gi: usize, event: &WinitWindowEvent, popup: bool) {
+        let m = modnames(self.mods);
+        let k = self.guis[gi].root.scale_factor();
+        if self.guis[gi].grab.as_ref().is_some_and(|h| !rawinput(&self.fs.scene, &h.0)) {
+            self.guis[gi].grab = None; // the node gone meanwhile
+        }
+        let at = |p: (f64, f64), o: (f64, f64)| format!("{} {}", canvas::num((p.0 - o.0) / k), canvas::num((p.1 - o.1) / k));
+        match event {
+            WinitWindowEvent::MouseInput { state, button, .. } => {
+                let b: u8 = match button {
+                    winit::event::MouseButton::Left => 1,
+                    winit::event::MouseButton::Middle => 2,
+                    winit::event::MouseButton::Right => 3,
+                    _ => return,
+                };
+                let p = self.guis[gi].pointer;
+                if state.is_pressed() {
+                    if self.guis[gi].grab.is_none() {
+                        if popup {
+                            return; // it closed the menu
+                        }
+                        let Some((id, ..)) = self.canvas_at(gi, p) else { return };
+                        let r = self.fs.rects[&id];
+                        self.guis[gi].grab = Some((id, 0, (r[0] as f64, r[1] as f64)));
+                    }
+                    let Some((id, down, o)) = &mut self.guis[gi].grab else { return };
+                    *down |= 1 << b;
+                    let (id, o) = (id.clone(), *o);
+                    let now = std::time::Instant::now();
+                    let n = match &self.lastdown {
+                        Some((lid, lb, t, l, n))
+                            if *lid == id && *lb == b && now.duration_since(*t) < DOUBLE && (l.0 - p.0).abs() < 4.0 && (l.1 - p.1).abs() < 4.0 =>
+                        {
+                            n % 3 + 1
+                        }
+                        _ => 1,
+                    };
+                    self.lastdown = Some((id.clone(), b, now, p, n));
+                    self.event(format!("input {id} down {b} {n} {} {m}", at(p, o)));
+                } else {
+                    let Some((id, down, o)) = self.guis[gi].grab.clone() else { return };
+                    if down & (1 << b) == 0 {
+                        return;
+                    }
+                    let left = down & !(1 << b);
+                    self.guis[gi].grab = (left != 0).then(|| (id.clone(), left, o));
+                    let n = self.lastdown.as_ref().filter(|l| l.0 == id && l.1 == b).map_or(1, |l| l.4);
+                    self.event(format!("input {id} up {b} {n} {} {m}", at(p, o)));
+                }
+            }
+            // the buttons held are let go: their releases go elsewhere
+            WinitWindowEvent::Focused(false) => {
+                let p = self.guis[gi].pointer;
+                if let Some((id, down, o)) = self.guis[gi].grab.take() {
+                    for b in (1..=3).filter(|b| down & (1 << b) != 0) {
+                        self.event(format!("input {id} up {b} 1 {} {m}", at(p, o)));
+                    }
+                }
+            }
+            WinitWindowEvent::CursorMoved { position, .. } => {
+                let p = (position.x, position.y);
+                if let Some((id, down, o)) = self.guis[gi].grab.clone() {
+                    let b = down.trailing_zeros();
+                    let r = self.fs.latest(&format!("input {id} drag {b} "), &format!("{} {m}", at(p, o)));
+                    self.send(r);
+                    return;
+                }
+                let on = if popup { None } else { self.canvas_at(gi, p) };
+                self.canvas_leave(gi, on.as_ref().map(|o| o.0.as_str()));
+                if let Some((id, x, y)) = on {
+                    let r = self.fs.latest(&format!("input {id} move "), &format!("{} {} {m}", canvas::num(x), canvas::num(y)));
+                    self.send(r);
+                    self.guis[gi].over = Some(id);
+                }
+            }
+            WinitWindowEvent::CursorLeft { .. } if self.guis[gi].grab.is_none() => self.canvas_leave(gi, None),
+            _ => {}
+        }
+    }
+
+    /// the canvas the pointer was on told that it left, unless it is on it still
+    fn canvas_leave(&mut self, gi: usize, on: Option<&str>) {
+        if self.guis[gi].over.as_deref() == on {
+            return;
+        }
+        if let Some(o) = self.guis[gi].over.take().filter(|o| rawinput(&self.fs.scene, o)) {
+            self.event(format!("input {o} leave"));
         }
     }
 
@@ -2863,6 +3164,7 @@ impl App {
             }
         }
         self.fs.layers.insert(node.clone(), ls);
+        self.canvas_shown(gi);
         let sc = &self.fs.scene;
         self.fs.layers.retain(|w, _| w == ROOT || sc.nodes.get(w).is_some_and(|n| n.kind == Kind::Window));
         if moving {
@@ -2935,6 +3237,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let r = self.fs.handle(&m);
                 self.send(r);
                 self.apply_changes(el);
+                self.canvases();
                 self.signals(el);
             }
             UserEvent::Hangup => {}
@@ -2971,6 +3274,15 @@ impl ApplicationHandler<UserEvent> for App {
             untip(g);
             self.tipdue = None;
         }
+        if let WinitWindowEvent::ModifiersChanged(m) = &event {
+            self.mods = m.state();
+        }
+        // a menu or a select's list open takes the pointer, not the canvas under it
+        let popup = !g.menus.is_empty() || g.layers.iter().any(|l| l.1 != "tooltip");
+        if self.canvas_wheel(gi, &event, popup) {
+            return;
+        }
+        let g = &mut self.guis[gi];
         // the wheel's steps (lines) given to the widgets a part each frame (redraw)
         if let WinitWindowEvent::MouseWheel { delta: winit::event::MouseScrollDelta::LineDelta(x, y), .. } = event {
             // a line in physical pixels at the window system's scale (Masonry's
@@ -3015,6 +3327,22 @@ impl ApplicationHandler<UserEvent> for App {
                         for m in self.fs.event(format!("key {id} {c}")) {
                             if self.out.write1(&m).is_err() {
                                 break;
+                            }
+                        }
+                        return;
+                    }
+                    // a canvas with input 1 and the focus: every key its client's
+                    // (Tab too, which would move the focus)
+                    if let Some(id) = g
+                        .root
+                        .focused_widget()
+                        .and_then(|f| self.ids.node.get(&f))
+                        .filter(|id| rawinput(&self.fs.scene, id))
+                        .cloned()
+                    {
+                        if k.state == KeyState::Down {
+                            if let Some(l) = rawkey(&k, self.mods) {
+                                self.event(format!("input {id} {l}"));
                             }
                         }
                         return;
@@ -3198,8 +3526,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
+        let gw = g.node.clone();
+        self.canvas_pointer(gi, &event, popup);
         if let Some((m, by, p)) = opens {
-            let gw = g.node.clone();
             self.openmenu(&gw, &m, Some(&by), p, 0, false, true);
         }
         if let Some((l, i)) = picks {
@@ -3429,6 +3758,8 @@ fn main() {
     std::thread::spawn(move || reader(input, proxy));
     let (signal_tx, signals) = mpsc::channel();
     let mut app = App {
+        canvas: HashMap::new(),
+        mods: Default::default(),
         anims: HashMap::new(),
         shownv: HashMap::new(),
         fs: Fs::new(user.trim()),
@@ -3447,6 +3778,7 @@ fn main() {
         proxy: fontproxy,
         device: None,
         lastpress: None,
+        lastdown: None,
         #[cfg(feature = "gpu")]
         early: (!cpu && gpu::present()).then(|| std::thread::spawn(gpu::early)),
         fonts: None,

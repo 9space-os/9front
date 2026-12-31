@@ -199,6 +199,9 @@ pub(crate) struct WidgetState {
     pub(crate) request_pre_paint: bool,
     /// The `paint` method must be called on this widget
     pub(crate) request_paint: bool,
+    /// 9space: the part of the content box a requested paint changes
+    /// (`request_paint_part`): the damage; `None`: all of the widget
+    pub(crate) paint_part: Option<Rect>,
     /// The `post_paint` method must be called on this widget
     pub(crate) request_post_paint: bool,
     /// A painting method must be called on this widget or a descendant
@@ -323,6 +326,7 @@ impl WidgetState {
             needs_compose: true,
             request_pre_paint: true,
             request_paint: true,
+            paint_part: None,
             request_post_paint: true,
             needs_paint: true,
             paint_layer_mode: PaintLayerMode::Inline,
