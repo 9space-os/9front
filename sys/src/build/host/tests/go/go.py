@@ -54,9 +54,7 @@ try:
 
 	# standard Go only: cgo is not part of the port (toolchain/go's README)
 	out = run('go env CGO_ENABLED', 'cgo-done', 60)
-	result('
-0
-' in out.replace('', ''), 'no cgo: go env CGO_ENABLED is 0')
+	result(out.replace('\r', '').startswith('0\ncgo-done'), 'no cgo: go env CGO_ENABLED is 0')
 
 	# a module from the module proxy over https: the CD's CA roots (/sys/lib/tls/ca.pem,
 	# stage-dist.sh, read by crypto/x509) and QEMU's user network (DHCP, its DNS)
